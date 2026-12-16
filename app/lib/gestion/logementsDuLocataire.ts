@@ -56,12 +56,18 @@ export function motLogementsEtAnnexes(logements: number, annexes: number): strin
   return `${l} et ${a}`;
 }
 
-/** L'accord de « occupé » avec ce compte : « 1 logement occupé », « 2 annexes occupées », « 1 logement et 2 annexes occupés ». PUR. */
-export function accordOccupe(logements: number, annexes: number): string {
-  if (annexes === 0) return logements > 1 ? 'occupés' : 'occupé';
-  if (logements === 0) return annexes > 1 ? 'occupées' : 'occupée';
-  return 'occupés';
+/**
+ * L'accord d'un participe (« occupé », « concerné ») avec ce compte : « 1 logement concerné », « 2 annexes concernées », « 1 logement et 2 annexes
+ * concernés » (le masculin l'emporte). PUR.
+ */
+export function accorde(logements: number, annexes: number, participe: string): string {
+  if (annexes === 0) return `${participe}${logements > 1 ? 's' : ''}`;
+  if (logements === 0) return `${participe}${annexes > 1 ? 'es' : 'e'}`;
+  return `${participe}s`;
 }
+
+/** L'accord de « occupé » avec ce compte : « 1 logement occupé », « 2 annexes occupées », « 1 logement et 2 annexes occupés ». PUR. */
+export const accordOccupe = (logements: number, annexes: number): string => accorde(logements, annexes, 'occupé');
 
 /** Le mot devant la liste des lots occupés : « Logements occupés : » (comme avant), « Annexes occupées : », « Logements et annexes occupés : ». PUR. */
 export function motLotsOccupes(lots: readonly { annexe?: string | null }[]): string {

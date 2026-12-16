@@ -7,7 +7,7 @@
  */
 import { cleComparable } from '../gestion/adresseCoproExclusivite';
 import { trierAdresses } from '../gestion/ordreAdresses';
-import { biensDesLots, detailVacants, type DetailVacants, type LotPourVacance } from './lotsVacants';
+import { biensDesLots, detailEnGestion, type DetailVacants, type LotPourVacance } from './lotsVacants';
 import type { FicheSyndic } from '../gestion/syndics';
 
 /* ══ 🔴🔴 Arno (28/11/2026, 12h17, point 3) — LE BLOC « COPROPRIÉTÉS SUIVIES » DE LA FICHE SYNDIC ════════════════════════════════════════════════════════
@@ -15,7 +15,9 @@ import type { FicheSyndic } from '../gestion/syndics';
  * position le nom de la résidence s'il existe, ensuite l'adresse principale, ensuite les adresses complémentaires, et en face de chaque adresse le nombre
  * de lots en gestion à cette adresse, avec le total des lots en gestion de la copropriété […] Au compteur, ajouter le nombre de lots concernés en tout,
  * avec le même système de comptage que le résumé des lots vacants (a5107e9c), appliqué à la totalité des lots en gestion, occupés ou vacants. »
- *   · les BIENS (`biensDesLots`, ad11dca5) : un lot principal et ses annexes rattachées = 1 ; leur type est celui du lot de tête (a5107e9c) ;
+ *   · les BIENS (`biensDesLots`, ad11dca5) : un lot principal et ses annexes rattachées = 1 bien, à l'adresse de son lot de tête ;
+ *   · 🔴 (Arno, 16/12/2026 : « même règle que partout, afficher « N logements et M annexes » ») le TOTAL compte leurs LOTS, chaque annexe (rattachée
+ *     comprise) dans « annexes », jamais en logement (`detailEnGestion`) — avant : le type de la tête seul (a5107e9c), l'annexe rattachée ne se voyait pas ;
  *   · seuls les biens EN GESTION comptent (choix de Claude : pas la location seule, pas l'ancienne gestion), occupés ou vacants ;
  *   · un bien compte UNE fois, à l'adresse de son lot de tête ; les adresses d'une copropriété ne sont jamais répétées (clé de la 522), la principale
  *     en tête, les autres triées comme dans la fiche copropriété (3583a9f4). PUR. */
@@ -61,10 +63,10 @@ export function resumerCoprosSyndic(copros: readonly CoproPourResume[], lots: re
       a.biens += 1; a.teteIds.push(b.teteId);
     }
     return { id: c.id, cle: c.cle, nom: (c.nom ?? '').trim() || null,
-      adresses: liste.map(({ cles: _c, ...x }) => x), detail: detailVacants(siens),
+      adresses: liste.map(({ cles: _c, ...x }) => x), detail: detailEnGestion(siens),
       biens: siens.map((b) => ({ teteId: b.teteId, lotIds: b.lots.map((l) => l.id) })) };
   });
-  return { copros: resumes, detail: detailVacants(tous) };
+  return { copros: resumes, detail: detailEnGestion(tous) };
 }
 
 /** La fiche syndic de la Location : celle de la Gestion, plus le résumé des copropriétés suivies (absent si la lecture des lots échoue). */

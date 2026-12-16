@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bilanEnvoi, bonjour, codesEnLigne, mailGestion, mailLocataire, resumeChangements, mailProprietaire, objetChangement, proprietairesRegroupes, regleDepart, type ApercuEnvoi, type LogementDest } from './digicodesEnvoi';
+import { bilanEnvoi, bonjour, codesEnLigne, mailGestion, mailLocataire, motConcernes, motLotsConcernes, resumeChangements, mailProprietaire, objetChangement, proprietairesRegroupes, regleDepart, totalSelection, type ApercuEnvoi, type LogementDest } from './digicodesEnvoi';
 
 /** 🔴🔴 Arno (16/11/2026, « Digicodes unifiés », lot 6) — les destinataires et les mails du changement de digicode. */
 const L = (o: Partial<LogementDest>): LogementDest => ({ lotId: 1, libelle: '1 rue Essai — lot 1', batiment: 'A', locataires: [], proprietaires: [],
@@ -164,5 +164,28 @@ describe('🔴 le mail, écrit pour un être humain', () => {
     const m = mailLocataire(a, a.logements[0], a.logements[0].locataires[0], C)!;
     const sansDonnees = m.texte.replace(/\d{2}\/\d{2}\/\d{4}( à \d{2}:\d{2})?/g, '').replace(/C0MM|A111|1 rue Essai/g, '');
     expect(sansDonnees).not.toMatch(/\d/);
+  });
+});
+
+/**
+ * 🔴🔴 Arno (16/12/2026) — « même règle que partout, afficher « N logements et M annexes » (annexes jamais comptées comme logements) ». La liste ne porte
+ * jamais une annexe RATTACHÉE (ses locataires sont ceux du logement) ; un garage, un parking loué à part, si : il se compte en annexe.
+ */
+describe('🔴 « N logements et M annexes concernés » (décision d’Arno du 16/12/2026)', () => {
+  const garage = L({ lotId: 3, libelle: '1 rue Essai — lot 3', annexe: true, locataires: [loc(3)] });
+  it('le total : logements seuls, annexes seules, les deux (le masculin l’emporte)', () => {
+    expect(motConcernes([L({}), L({ lotId: 2 })])).toBe('2 logements concernés');
+    expect(motConcernes([L({})])).toBe('1 logement concerné');
+    expect(motConcernes([garage])).toBe('1 annexe concernée');
+    expect(motConcernes([garage, { ...garage, lotId: 4 }])).toBe('2 annexes concernées');
+    expect(motConcernes([L({}), L({ lotId: 2 }), garage])).toBe('2 logements et 1 annexe concernés');
+    expect(motLotsConcernes([L({}), garage])).toBe('1 logement et 1 annexe');
+  });
+  it('la sélection (« B. Écrire aux locataires ») : les lots qui ont un locataire coché, l’annexe à part', () => {
+    const a = A([L({ locataires: [loc(1)] }), L({ lotId: 2, locataires: [] }), garage]);
+    expect(totalSelection(a, new Set()).phrase).toBe('1 logement et 1 annexe · 2 locataires sélectionnés');
+    expect(totalSelection(a, new Set([103])).phrase).toBe('1 logement · 1 locataire sélectionné');
+    // le nombre reste celui des lots qui ont un locataire sélectionné
+    expect(totalSelection(a, new Set()).logements).toBe(2);
   });
 });

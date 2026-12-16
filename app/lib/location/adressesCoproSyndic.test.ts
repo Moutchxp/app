@@ -5,6 +5,7 @@ import { libelleEnGestion, type LotPourVacance } from './lotsVacants';
 /**
  * 🔴🔴 Arno (28/11/2026, 12h17, points 3 et 4) — le bloc « Copropriétés suivies » de la fiche syndic : un encadré par copropriété, ses adresses (jamais
  * répétées), « N lots » en face de chacune, le total ; le compteur général. Comptage par BIENS (ad11dca5 / a5107e9c), biens en gestion seulement.
+ * 🔴 (Arno, 16/12/2026) le TOTAL : « N logements et M annexes », chaque annexe comptée (rattachée comprise), jamais en logement.
  */
 const L = (id: number, o: Partial<LotPourVacance> = {}): LotPourVacance => ({ id, parentId: null, detachee: false, regroupement: null, occupations: [], ...o });
 const LOT = (id: number, cleImmeuble: string, statut = 'en_gestion') => ({ id, cleImmeuble, statut });
@@ -24,9 +25,12 @@ describe('resumerCoprosSyndic', () => {
     expect(c.adresses.map((a) => [a.libelle, a.principale, a.biens])).toEqual([
       ['43 Avenue Marceau', true, 2], // 1 (avec sa cave 3) et 2 : deux biens, la cave rattachée ne compte pas à part
       ['74 Rue De Normandie', false, 0], ['76 Rue De Normandie', false, 0], ['80 rue de Normandie', false, 2]]);
-    expect(libelleEnGestion(c.detail)).toBe('4 lots en gestion dont 3 logements et 1 parking');
+    // 🔴🔴 (Arno, 16/12/2026) « même règle que partout, afficher « N logements et M annexes » (annexes jamais comptées comme logements) » : le TOTAL compte
+    //    les LOTS — la cave rattachée (3) et le parking (5) sont deux annexes. Avant : « 4 lots en gestion dont 3 logements et 1 parking » (la cave invisible).
+    //    Les adresses, elles, comptent toujours les BIENS (ci-dessus).
+    expect(libelleEnGestion(c.detail)).toBe('3 logements et 2 annexes en gestion');
     // seuls les biens EN GESTION : ni la location seule (6), ni l'ancienne gestion (7)
-    expect(r.detail.total).toBe(4);
+    expect(r.detail.total).toBe(5);
   });
   it('une adresse n’est jamais répétée (clé de la 522 : « 70 ter » = « 70ter ») ; ses biens comptent une fois', () => {
     const c = resumerCoprosSyndic([{ id: 279, cle: '70 ter rue de la republique', libelle: '70 ter rue de la République',
@@ -36,9 +40,22 @@ describe('resumerCoprosSyndic', () => {
   });
   it('le compteur général : toutes les copropriétés, chaque bien une fois ; un seul type, aucun lot', () => {
     const r = resumerCoprosSyndic([COPRO, { id: 2, cle: '1 rue x', libelle: '1 rue X', lots: [LOT(20, '1 rue x')] }], [...LOTS, L(20, { categorie: 'logement' })]);
-    expect(libelleEnGestion(r.detail)).toBe('5 lots en gestion dont 4 logements et 1 parking');
+    expect(libelleEnGestion(r.detail)).toBe('4 logements et 2 annexes en gestion'); // avant : « 5 lots en gestion dont 4 logements et 1 parking »
     expect(libelleEnGestion(resumerCoprosSyndic([{ id: 2, cle: '1 rue x', libelle: '1 rue X', lots: [LOT(20, '1 rue x')] }], [L(20)]).detail)).toBe('1 lot à renseigner en gestion');
     expect(libelleEnGestion(resumerCoprosSyndic([{ id: 3, cle: 'y', libelle: 'Y', lots: [] }], []).detail)).toBe('0 lot en gestion');
+  });
+  it('🔴 (Arno, 16/12/2026) jamais une annexe en logement : rattachée, détachée, « Autre », garage de l’import ; les autres types gardent leur nom', () => {
+    const copro = (lots: number[]) => ({ id: 9, cle: '9 rue z', libelle: '9 rue Z', lots: lots.map((id) => LOT(id, '9 rue z')) });
+    // un logement, sa cave et son parking rattachés (le cas du 16/12)
+    expect(libelleEnGestion(resumerCoprosSyndic([copro([30])], [L(30, { categorie: 'logement' }), L(31, { parentId: 30, categorie: 'cave' }),
+      L(32, { parentId: 30, categorie: 'parking' })]).detail)).toBe('1 logement et 2 annexes en gestion');
+    // une cave DÉTACHÉE (bien à part), un cellier « Autre », un garage de l'import : trois annexes
+    expect(libelleEnGestion(resumerCoprosSyndic([copro([40, 41, 42, 43])], [L(40, { categorie: 'logement' }), L(41, { parentId: 40, detachee: true, categorie: 'cave' }),
+      L(42, { categorie: 'autre', nomAnnexe: 'Cellier' }), L(43, { nature: 'Garage' })]).detail)).toBe('1 logement et 3 annexes en gestion');
+    // seulement des annexes ; un local commercial garde son nom (ce n'est ni un logement ni une annexe)
+    expect(libelleEnGestion(resumerCoprosSyndic([copro([50])], [L(50, { nature: 'Box' })]).detail)).toBe('1 annexe en gestion');
+    expect(libelleEnGestion(resumerCoprosSyndic([copro([60, 61, 62])], [L(60, { categorie: 'logement' }), L(61, { categorie: 'local' }), L(62, { parentId: 60, categorie: 'cave' })]).detail))
+      .toBe('3 lots en gestion dont 1 logement, 1 local commercial et 1 annexe');
   });
 });
 

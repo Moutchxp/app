@@ -146,13 +146,51 @@ export function detailEnMots(d: DetailVacants): string {
 export function libelleVacants(d: DetailVacants): string {
   return `Lots vacants : ${detailEnMots(d)}`;
 }
+/** 🔴 (Arno, 16/12/2026) le type commun de toutes les annexes d'un décompte « en gestion » : « 3 logements et 2 annexes ». */
+export const TYPE_ANNEXE = 'annexe';
+const TYPES_ANNEXE = new Set(['parking', 'cave', 'box', TYPE_ANNEXE]);
 /**
- * 🔴 (Arno, 28/11/2026, 12h17, point 3) le même décompte, pour les lots EN GESTION : « 14 lots en gestion dont 10 logements et 4 parkings » ; un seul
- * type : « 3 logements en gestion » ; aucun : « 0 lot en gestion ». PUR.
+ * Le lot est-il une ANNEXE ? Rattaché à un lot principal (même détaché : c'est un parking, une cave…), ou d'un type d'annexe — catégorie « Autre » de la
+ * Location, parking / garage / stationnement, cave / cellier, box, « Annexe » (la règle des fiches, `estLotAnnexe`). PUR.
+ */
+export function estAnnexeEnGestion(l: Pick<LotPourVacance, 'parentId' | 'categorie' | 'nomAnnexe' | 'nature' | 'typeBien'>): boolean {
+  if (l.parentId !== null && l.parentId !== undefined) return true;
+  if (propre(l.categorie).toLowerCase() === 'autre') return true;
+  return TYPES_ANNEXE.has(typeDuLotVacant(l));
+}
+
+/**
+ * 🔴🔴 (Arno, 16/12/2026) « même règle que partout, afficher « N logements et M annexes » (annexes jamais comptées comme logements) » — le décompte des
+ * lots EN GESTION d'un ensemble de biens, LOT PAR LOT : chaque annexe (rattachée à son logement, détachée, ou de type annexe) compte dans « annexes » ;
+ * les autres lots sous leur type (logement, local commercial, lot à renseigner…), dans cet ordre : logements, autres types, annexes.
+ * CE QU'IL Y AVAIT (`detailVacants`, a5107e9c) : un bien = 1, du type de sa tête — l'annexe rattachée ne se comptait pas, l'annexe à part se lisait
+ * « parking », « cave ». `detailVacants` reste celui des lots VACANTS (règle du 28/11, inchangée). PUR.
+ */
+export function detailEnGestion(biens: readonly BienPourVacance[]): DetailVacants {
+  const compte = new Map<string, number>();
+  let total = 0;
+  for (const b of biens) {
+    for (const l of b.lots) {
+      const t = estAnnexeEnGestion(l) ? TYPE_ANNEXE : typeDuLotVacant(l);
+      compte.set(t, (compte.get(t) ?? 0) + 1);
+      total += 1;
+    }
+  }
+  const rang = (t: string): number => (t === 'logement' ? 0 : t === TYPE_ANNEXE ? 2 : 1);
+  const parType = [...compte.entries()].map(([type, n]) => ({ type, n }))
+    .sort((a, b) => rang(a.type) - rang(b.type) || a.type.localeCompare(b.type, 'fr'));
+  return { total, parType };
+}
+
+/**
+ * 🔴 (Arno, 28/11/2026, 12h17, point 3) le même décompte, pour les lots EN GESTION : « 14 lots en gestion dont 10 logements et 4 annexes » ; un seul
+ * type : « 3 logements en gestion » ; aucun : « 0 lot en gestion ». 🔴 (Arno, 16/12/2026) des logements et des annexes SEULEMENT : « 3 logements et 2
+ * annexes en gestion ». PUR.
  */
 export function libelleEnGestion(d: DetailVacants): string {
   if (d.total === 0 || d.parType.length === 0) return `${d.total} lot en gestion`;
   const parts = d.parType.map((x) => nombreEtType(x.n, x.type));
+  if (d.parType.length === 2 && d.parType[0].type === 'logement' && d.parType[1].type === TYPE_ANNEXE) return `${parts[0]} et ${parts[1]} en gestion`;
   return d.parType.length === 1 ? `${parts[0]} en gestion` : `${nombreEtType(d.total, 'lot')} en gestion dont ${enumerer(parts)}`;
 }
 

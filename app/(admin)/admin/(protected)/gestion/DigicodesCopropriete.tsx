@@ -9,7 +9,7 @@ import { adresseImmeuble } from '../../../../lib/gestion/syndics';
 import { codeDigicodeTropLong, majusculesBatiment, majusculesDigicode, MAX_CODE_DIGICODE, TEXTE_LIMITE_CODE_DIGICODE } from '../../../../lib/location/digicodeImmeuble';
 import type { EtatPlaceDigicode, FicheCopropriete, MailGestionHisto } from '../../../../lib/gestion/copropriete';
 import { dateHeure, instantDepuisParis } from '../../../../lib/gestion/digicodes';
-import { bilanEnvoi, codesEnLigne, enteteLogement, locataireCochable, proprietairesRegroupes, resumeChangements, totalSelection, type ApercuEnvoi, type IssueEnvoi, type LogementDest, type ModePrevenir } from '../../../../lib/gestion/digicodesEnvoi';
+import { bilanEnvoi, codesEnLigne, enteteLogement, locataireCochable, motConcernes, motLotsConcernes, proprietairesRegroupes, resumeChangements, totalSelection, type ApercuEnvoi, type IssueEnvoi, type LogementDest, type ModePrevenir } from '../../../../lib/gestion/digicodesEnvoi';
 import { adressesUniques, prenomNom } from '../../../../lib/location/mailsPreavisSortie';
 
 /**
@@ -635,7 +635,8 @@ function EcranDestinataires({ a, mode, decoches, onDecoches, proprietaires, onPr
         <p className="dcp-alerte-texte">{a.adresse} — {resumeChangements(a)}. {locataires
           ? 'Seuls les locataires cochés reçoivent SON mail, à leur nom, sans autre destinataire, avec seulement le digicode copropriété et celui de leur bâtiment (une personne qui a plusieurs adresses e-mail reçoit un mail à chacune, séparément). Ensuite, la Gestion reçoit un mail qui liste les locataires prévenus.'
           : `Le changement est enregistré et un mail interne part à la Gestion (${a.adresseGestion ?? 'adresse des préférences'}) avec la date et la liste des logements concernés : la Gestion écrit elle-même aux locataires. AUCUN mail aux locataires.`}</p>
-        <p className="dcp-total" data-dcp-total>{locataires ? t.phrase : `${a.logements.length} logement${a.logements.length > 1 ? 's' : ''} concerné${a.logements.length > 1 ? 's' : ''}`}</p>
+        {/* 🔴 (Arno, 16/12/2026) « N logements et M annexes » : un garage loué à part n'est jamais compté en logement */}
+        <p className="dcp-total" data-dcp-total>{locataires ? t.phrase : motConcernes(a.logements)}</p>
         <ul className="dcp-dest-blocs">{a.logements.map((l) => (
           <li key={l.lotId} className="dcp-dest-logement" data-dcp-dest-logement={l.lotId} data-dcp-dest-batiment={l.batiment ?? 'sans'}>
             <p className="dcp-dest-entete"><strong>{enteteLogement(l)}</strong></p>
@@ -654,7 +655,7 @@ function EcranDestinataires({ a, mode, decoches, onDecoches, proprietaires, onPr
           <label className="dcp-aucun"><input type="checkbox" checked={proprietaires} disabled={envoi} onChange={(e) => onProprietaires(e.target.checked)} data-dcp-proprietaires />
             <span>Prévenir aussi les propriétaires</span></label>
           {proprietaires && <ul className="dcp-arbitrer-liste" data-dcp-liste-proprietaires>{proprietairesRegroupes(a).map((p) => (
-            <li key={p.personne.id}>{prenomNom(p.personne)} — {p.logements.length} logement{p.logements.length > 1 ? 's' : ''} ({adressesUniques(p.personne.emails).length > 1 ? `${adressesUniques(p.personne.emails).length} mails, un par adresse` : 'un seul mail'}){p.personne.emails.length === 0 ? <span className="dcp-a-arbitrer"> — pas d’e-mail — à prévenir autrement</span> : null}</li>))}</ul>}
+            <li key={p.personne.id}>{prenomNom(p.personne)} — {motLotsConcernes(p.logements)} ({adressesUniques(p.personne.emails).length > 1 ? `${adressesUniques(p.personne.emails).length} mails, un par adresse` : 'un seul mail'}){p.personne.emails.length === 0 ? <span className="dcp-a-arbitrer"> — pas d’e-mail — à prévenir autrement</span> : null}</li>))}</ul>}
           <p className="dcp-total" data-dcp-bilan>{t.mails} mail{t.mails > 1 ? 's' : ''} aux locataires{proprietaires ? ` · ${b.mailsProprietaires} aux propriétaires` : ''}{b.sansEmail.length > 0 ? ` · ${b.sansEmail.length} à prévenir autrement` : ''} · puis 1 mail à la Gestion</p>
         </>}
         {erreur !== null && <p className="cp-refus dcp-refus" role="alert" data-dcp-envoi-erreur>{erreur}</p>}

@@ -14,6 +14,7 @@ import { placeBatiment, validerChangements } from './digicodes';
 import { batimentDe } from './batimentsCopropriete';
 import { bilanEnvoi, locataireSelectionne, mailGestion, mailLocataire, mailProprietaire, proprietairesRegroupes, regleDepart, type ApercuEnvoi, type CodeChange, type IssueEnvoi, type LogementDest, type ModePrevenir, type PersonneDest } from './digicodesEnvoi';
 import { cleImmeuble } from './syndics';
+import { estLotAnnexe } from './annexesBien';
 
 /**
  * ══ 🔴🔴 LE CHANGEMENT DE DIGICODE : L'ÉCRAN DES DESTINATAIRES, PUIS L'ENVOI (Arno, 16/11/2026, « Digicodes unifiés », lot 6). IMPUR. ════════════
@@ -80,9 +81,13 @@ export async function apercuChangement(brut: unknown): Promise<Issue<ApercuEnvoi
              ${avecCo ? 'UNION SELECT lot_id, proprietaire_id FROM gestion_annuaire_lot_proprietaire WHERE lot_id = ANY($1::bigint[]) AND jusqu_a IS NULL' : ''}) x
        JOIN gestion_annuaire_proprietaire p ON p.id = x.pid AND p.supprime_le IS NULL
       ORDER BY p.id`, [ids]);
-  // 🔴 (Arno, 17/11/2026) l'étage et la porte de chaque logement (l'en-tête de son bloc)
-  const { rows: places } = ids.length === 0 ? { rows: [] as { id: string; etage: string | null; porte: string | null }[] } : await query<{ id: string; etage: string | null; porte: string | null }>(
-    'SELECT id::text, etage::text, porte::text FROM gestion_annuaire_lot WHERE id = ANY($1::bigint[])', [ids]);
+  // 🔴 (Arno, 17/11/2026) l'étage et la porte de chaque logement (l'en-tête de son bloc) ; 🔴 (Arno, 16/12/2026) et son TYPE : un garage, un parking
+  //    loué à part est compté en annexe, jamais en logement (« N logements et M annexes ») — catégorie sondée, nature et type de l'import
+  type Place = { id: string; etage: string | null; porte: string | null; categorie: string | null; nature: string | null; type_bien: string | null };
+  const avecCategorie = await colonneExisteMemo('gestion_annuaire_lot', 'categorie');
+  const { rows: places } = ids.length === 0 ? { rows: [] as Place[] } : await query<Place>(
+    `SELECT id::text, etage::text, porte::text, ${avecCategorie ? 'categorie' : 'NULL::text AS categorie'}, nature, type_bien
+       FROM gestion_annuaire_lot WHERE id = ANY($1::bigint[])`, [ids]);
   // ④ chaque logement : ses locataires, ses propriétaires, SES codes à la date d'application (le nouveau s'il change, sinon celui alors en vigueur)
   const logements: LogementDest[] = [];
   // 🔴 (Arno, 17/11/2026 : « Chaque code bascule à sa propre date. ») un code qui ne change pas : celui en vigueur quand TOUS auront basculé
@@ -96,6 +101,7 @@ export async function apercuChangement(brut: unknown): Promise<Issue<ApercuEnvoi
       lotId: l.id, libelle: [l.adresse ?? '', l.numero && !l.numero.startsWith('app-') ? `lot ${l.numero}` : ''].filter(Boolean).join(' — ') || `Bien ${l.id}`,
       batiment: d?.batiment?.libelle ?? null,
       etage: places.find((x) => Number(x.id) === l.id)?.etage ?? null, porte: places.find((x) => Number(x.id) === l.id)?.porte ?? null,
+      annexe: (() => { const p = places.find((x) => Number(x.id) === l.id); return p !== undefined && estLotAnnexe({ categorie: p.categorie, nature: p.nature, typeBien: p.type_bien }); })(),
       locataires: occ.filter((o) => Number(o.lot) === l.id).map((o) => {
         const x = locs.find((y) => y.occupationId === Number(o.id));
         const r = regleDepart(appliqueLe, o.depart);

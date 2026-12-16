@@ -378,6 +378,24 @@ describe('🔴🔴 (« Digicodes unifiés », lot 6) « Modifier » → l’écr
     expect($('[data-dcp-compte-rendu]').textContent).toContain('1 mail parti sur 1');
     expect($('[data-dcp-cr-sans-email]').textContent).toBe('À prévenir autrement (pas d’e-mail) : Paul MARTIN.');
   });
+  it('🔴 (Arno, 16/12/2026 : « N logements et M annexes ») un garage loué à part se compte en annexe : au total, et chez le propriétaire', async () => {
+    const garage = { lotId: 3, libelle: 'Résidence Les Tilleuls — lot 3', batiment: 'A', annexe: true, proprietaires: [p], codes: APERCU.logements[0].codes,
+      locataires: [{ id: 4, occupationId: 14, nom: 'PETIT', prenom: 'Max', emails: ['m@exemple.test'], depart: null, inclus: true, raison: null }] };
+    const apercu = { ...APERCU, logements: [APERCU.logements[0], garage] };
+    function HoteGarage() {
+      const [s, setS] = useState(saisieDigicodesInitiale(F as never));
+      return createElement(DigicodesCopropriete, { s, onChange: setS, connus: CONNUS, nomenclature: 'lettres', desactive: false, onPlanifier: async () => null,
+        onApercu: async () => apercu as never, onEnvoyer: async () => null as never });
+    }
+    await act(async () => { root.render(createElement(HoteGarage)); });
+    await clic($('[data-dcp-commun] [data-dcp-modifier]'));
+    await saisir($('[data-dcp-modifier-place="commun"] [data-dcp-modifier-code]'), 'Z7');
+    await act(async () => { const d = $('[data-dcp-modifier-date]') as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(d, '2099-06-01'); d.dispatchEvent(new Event('input', { bubbles: true })); });
+    await clic($('[data-dcp-modifier-suivant]'));
+    expect($('[data-dcp-total]').textContent).toBe('1 logement et 1 annexe · 2 locataires sélectionnés'); // avant : « 2 logements · … »
+    await clic($('[data-dcp-proprietaires]'));
+    expect($('[data-dcp-liste-proprietaires]').textContent).toContain('Jean PROPRIO — 1 logement et 1 annexe (un seul mail)'); // avant : « 2 logements »
+  });
 });
 
 /** 🔴🔴 Arno (17/11/2026) : « DEUX CHOIX, obligatoires, après la saisie : A. « Prévenir la Gestion seulement » […] B. « Écrire maintenant aux locataires » : […] une case cochée par défaut, décochable une à une ; total « N logements · M locataires sélectionnés » mis à jour en direct […] « Valider la mise à jour et envoyer ». » */

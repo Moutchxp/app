@@ -2,6 +2,7 @@ import { adressesUniques, composerMailLocation, prenomNom, type MailAvis, type P
 import { majusculesDigicode } from '../location/digicodeImmeuble';
 import type { IdentiteEnvoi } from '../location/mentionEnvoyePar';
 import { quandChangement } from './digicodes';
+import { accorde, motLogementsEtAnnexes } from './logementsDuLocataire';
 
 /**
  * ══ 🔴🔴 LE CHANGEMENT DE DIGICODE : LES DESTINATAIRES ET LES MAILS (Arno, 16/11/2026, « Digicodes unifiés », lot 6). MODULE PUR. ═══════════════
@@ -24,6 +25,8 @@ export interface PersonneDest { id: number; nom: string; prenom: string | null; 
 export interface LocataireDest extends PersonneDest { occupationId: number; depart: string | null; inclus: boolean; raison: string | null }
 export interface LogementDest {
   lotId: number; libelle: string; batiment: string | null;
+  /** 🔴 (Arno, 16/12/2026) un lot de TYPE annexe (garage, parking… loué à part ; les annexes rattachées ne sont pas dans la liste) : compté en annexe */
+  annexe?: boolean;
   /** 🔴 (Arno, 17/11/2026) l'étage et la porte du logement (en-tête de son bloc), s'ils sont connus */
   etage?: string | null; porte?: string | null;
   locataires: LocataireDest[]; proprietaires: PersonneDest[];
@@ -55,7 +58,20 @@ export function totalSelection(a: ApercuEnvoi, decoches: ReadonlySet<number>): {
   const logements = sel.filter((x) => x.length > 0).length;
   const locataires = sel.reduce((n, x) => n + x.length, 0);
   const mails = sel.flat().reduce((n, x) => n + adressesUniques(x.emails).length, 0);
-  return { logements, locataires, mails, phrase: `${logements} logement${logements > 1 ? 's' : ''} · ${locataires} locataire${locataires > 1 ? 's' : ''} sélectionné${locataires > 1 ? 's' : ''}` };
+  // 🔴 (Arno, 16/12/2026) « N logements et M annexes » : `logements` (nombre) reste celui des lots qui ont un locataire sélectionné, la phrase les sépare
+  const lots = a.logements.filter((_l, i) => sel[i].length > 0);
+  return { logements, locataires, mails, phrase: `${motLotsConcernes(lots)} · ${locataires} locataire${locataires > 1 ? 's' : ''} sélectionné${locataires > 1 ? 's' : ''}` };
+}
+
+/** 🔴 (Arno, 16/12/2026 : « afficher « N logements et M annexes » (annexes jamais comptées comme logements) ») les lots d'une liste. PUR. */
+export function motLotsConcernes(lots: readonly Pick<LogementDest, 'annexe'>[]): string {
+  const annexes = lots.filter((l) => l.annexe === true).length;
+  return motLogementsEtAnnexes(lots.length - annexes, annexes);
+}
+/** « 3 logements concernés », « 1 annexe concernée », « 2 logements et 1 annexe concernés ». PUR. */
+export function motConcernes(lots: readonly Pick<LogementDest, 'annexe'>[]): string {
+  const annexes = lots.filter((l) => l.annexe === true).length;
+  return `${motLogementsEtAnnexes(lots.length - annexes, annexes)} ${accorde(lots.length - annexes, annexes, 'concerné')}`;
 }
 /** L'en-tête d'un logement : « 7 rue … — lot 12 · bâtiment A · étage 2 · porte 21 ». PUR. */
 export const enteteLogement = (l: LogementDest): string => [l.libelle, l.batiment !== null ? `bâtiment ${l.batiment}` : null,
