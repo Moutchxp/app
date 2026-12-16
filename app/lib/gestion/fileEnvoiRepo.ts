@@ -248,7 +248,7 @@ export async function mettreEnFile(
 
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026) UN MAIL DE SERVICE ENTRE EN FILE après un envoi direct refusé ════════════════════════════════════════════════════════════
- * « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Le message est celui
+ * « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Le message est celui
  * que le service a construit (destinataires, objet, corps, HTML) ; son expéditeur et son Message-ID voyagent dans `transport` (571) pour repartir tels
  * quels. Clé d'idempotence = le Message-ID : un service qui réessaie le même message n'en met pas deux en file.
  *

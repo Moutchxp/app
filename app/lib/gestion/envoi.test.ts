@@ -126,7 +126,7 @@ describe('🔴 ② LA LIGNE EST ÉCRITE AVANT L’APPEL RÉSEAU', () => {
 });
 
 /**
- * ══ 🔴🔴 Arno (16/12/2026) — « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur
+ * ══ 🔴🔴 Arno (16/12/2026) — « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur
  * contenu. » Un mail de service repris par la file part avec SON expéditeur et SON Message-ID, et sans le classement du composeur.
  */
 describe('🔴🔴 ②ter un mail de SERVICE repris par la file : son expéditeur, son Message-ID, pas de classement exigé', () => {

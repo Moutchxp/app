@@ -26,7 +26,7 @@ export type EtatPiece = 'prete' | 'attente' | 'echec';
 
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026) UN MAIL DE SERVICE MIS EN FILE — ce que le travailleur reprend TEL QUEL ════════════════════════════════════════════════════
- * « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Un mail de service
+ * « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Un mail de service
  * (tout ce qui part par `transportParDefaut`) est tenté tout de suite ; s'il échoue, il entre en file avec SON expéditeur et SON Message-ID — celui que
  * le service a journalisé, c'est par lui qu'il reconnaît les réponses. `origine` : le service, pour l'écran et le journal (facultatif).
  */

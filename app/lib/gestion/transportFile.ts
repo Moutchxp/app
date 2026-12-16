@@ -3,8 +3,8 @@ import type { MessageAEnvoyer } from './envoiGmail';
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026, 21h36) LE TRANSPORT DES MAILS DE SERVICE, AVEC LA FILE DERRIÈRE — module PUR (types seuls en import) ═══════════════════
  *
- * « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Les mails de service
- * (complément propriétaire, Addoc/Monga, tâches, portefeuille, préavis, invitations, compromis… — tout ce qui part par `transportParDefaut`) partaient en
+ * « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Les mails de service
+ * (complément propriétaire, [de la nouvelle location], tâches, portefeuille, préavis, invitations, compromis… — tout ce qui part par `transportParDefaut`) partaient en
  * DIRECT par l'API Gmail de gestion@ : un refus, un jeton en panne ou une coupure, et le mail était perdu, le service se contentant de le dire.
  *
  * ICI : l'envoi est tenté TOUT DE SUITE, comme avant — le service garde l'identifiant Gmail et ses mots « envoyé » quand tout va bien. S'il ÉCHOUE, le

@@ -337,7 +337,9 @@ describe('🔒 ⑤ les deux routes', () => {
    */
   it('🔴🔴 l’envoi refuse toujours un mail non classé, des deux côtés', () => {
     const moteur = readFileSync('app/lib/gestion/envoi.ts', 'utf8');
-    expect(moteur).toContain('const nonClasse = refusSiNonClasse(d);');
+    // 🔴 (Arno, 16/12/2026) un mail de SERVICE repris par la file (`transport`) n'a jamais été soumis au classement du composeur : la règle vaut pour
+    //    la boîte seule — un envoi du composeur (sans `transport`) est refusé exactement comme avant (voir envoi.test.ts, « ②ter »)
+    expect(moteur).toContain('const nonClasse = d.transport ? null : refusSiNonClasse(d);');
     expect(moteur).toContain("return { ok: false, code: 'invalide', motif: nonClasse };");
     const route = readFileSync('app/(admin)/api/admin/gestion/envois/route-logique.ts', 'utf8');
     expect(route).toContain('const nonClasse = refusSiNonClasse(demande);');

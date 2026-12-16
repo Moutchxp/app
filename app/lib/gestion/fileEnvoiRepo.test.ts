@@ -43,7 +43,7 @@ import {
 beforeEach(() => { requetes.length = 0; colonne570 = true; colonne571 = true; lignesSelect = [LIGNE_7]; lignesTouchees = 1; q.mockClear(); });
 
 /**
- * 🔴🔴 Arno (16/12/2026) — « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. »
+ * 🔴🔴 Arno (16/12/2026) — « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur contenu. »
  */
 describe('🔴🔴 un mail de service entre en file après un envoi direct refusé (571)', () => {
   const m = { de: 'gestion@criterimmo.fr', deNom: 'Gestion', a: ['proprietaire@exemple.test'], cc: ['copie@exemple.test'], cci: [], objet: 'Décompte', corps: 'Bonjour', corpsHtml: '<p>Bonjour</p>', messageId: '<m-1@criterimmo.fr>' };

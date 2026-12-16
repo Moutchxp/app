@@ -42,7 +42,7 @@ export const envoiGmailDirect: TransportDemande = {
 };
 
 /**
- * 🔴🔴 (Arno, 16/12/2026) « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur
+ * 🔴🔴 (Arno, 16/12/2026) « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur
  * contenu. » L'envoi direct d'abord, comme avant ; s'il échoue, la FILE D'ENVOI reprend le message tel quel (voir `transportFile.ts`).
  */
 export const transportReel: TransportDemande = transportAvecFile(envoiGmailDirect, (m) => mettreEnFileTransport(m, null));

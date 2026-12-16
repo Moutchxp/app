@@ -103,7 +103,7 @@ export interface DemandeEnvoi {
   rattachement?: RattachementBrouillon | null;
   /**
    * ══ 🔴🔴 (Arno, 16/12/2026) UN ENVOI DE SERVICE, VENU D'UN TRANSPORT (`transportParDefaut`) ═══════════════════════════════════════════════════════
-   * « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Un mail de service
+   * « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Un mail de service
    * mis en file après un échec garde SON expéditeur et SON Message-ID (celui que le service a journalisé : c'est par lui qu'il reconnaît les réponses),
    * et n'est pas soumis au classement du composeur (il n'y a jamais été). Absent ⇒ un envoi de la boîte, comme avant.
    */

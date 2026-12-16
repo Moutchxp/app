@@ -4,7 +4,7 @@ import { transportAvecFile, type IssueTransport, type TransportDemande } from '.
 import type { MessageAEnvoyer } from './envoiGmail';
 
 /**
- * 🔴🔴 Arno (16/12/2026, 21h36) — « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur
+ * 🔴🔴 Arno (16/12/2026, 21h36) — « Le complément propriétaire et les mails [de la nouvelle location] passent aussi par cette file (mêmes garanties), sans changer leur
  * contenu. » Éprouvé sans réseau ni base : le transport direct et la mise en file sont simulés.
  */
 const MESSAGE: MessageAEnvoyer = {
