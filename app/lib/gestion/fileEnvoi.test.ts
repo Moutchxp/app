@@ -198,6 +198,30 @@ describe('🔴🔴 ④ bis — réessayer d’envoyer un MAIL : 5 s, 20 s, 60 s,
     expect(doitAlerterAttente({ ...base, maintenant: t(45), estUneAlerte: true })).toBe(false);
   });
 
+  /** 🔴🔴 Arno (16/12/2026) — « états clairs et sans jargon : « Envoi en cours » → « Envoyé à 14h32 » ; ou « Envoi en attente — il partira automatiquement »
+   *  avec l'heure de la prochaine tentative et un bouton « Réessayer maintenant » […] pastille rouge dans la boîte » */
+  it('🔴🔴 ce que la personne lit : en cours, envoyé à 14h32, en attente (orange, puis rouge à 30 min) avec la prochaine tentative, non envoyé (avant)', async () => {
+    const { etatAffiche, heureCourteFr, motEnAttente } = await import('./fileEnvoi');
+    const t = (h: number, m: number) => new Date(Date.UTC(2026, 11, 16, h - 1, m)).toISOString(); // Paris = UTC + 1 en décembre
+    const base = { essais: 0, cause: null, demandeLe: t(14, 30), prochaineTentativeLe: null, termineLe: null };
+    const a = (l: Partial<Parameters<typeof etatAffiche>[0]>, quand = t(14, 31)) => etatAffiche({ etat: 'attente', ...base, ...l }, new Date(quand));
+    expect(heureCourteFr(t(14, 32))).toBe('14h32');
+    expect(a({})).toEqual({ mot: 'Envoi en cours', ton: 'neutre', note: null, reessayable: false });
+    expect(a({ etat: 'en_cours', essais: 1 })).toMatchObject({ mot: 'Envoi en cours', ton: 'neutre' });
+    expect(a({ etat: 'envoye', termineLe: t(14, 32) })).toEqual({ mot: 'Envoyé à 14h32', ton: 'vert', note: null, reessayable: false });
+    // une tentative a échoué : en attente, orange, la prochaine tentative à l'heure dite, réessayable
+    expect(a({ essais: 1, cause: 'Gmail a refusé l’envoi : HTTP 429.', prochaineTentativeLe: t(14, 35) }))
+      .toEqual({ mot: 'Envoi en attente', ton: 'orange', note: 'Il partira automatiquement — prochaine tentative à 14h35.', reessayable: true });
+    // la prochaine tentative est déjà passée (ou inconnue, sans la 570) : « dans quelques secondes »
+    expect(a({ essais: 2, cause: 'x', prochaineTentativeLe: t(14, 30) }).note).toBe('Il partira automatiquement — nouvelle tentative dans quelques secondes.');
+    expect(a({ essais: 2, cause: 'x' }).note).toBe('Il partira automatiquement — nouvelle tentative dans quelques secondes.');
+    // 30 min d'attente : ROUGE — la pastille rouge de la boîte, au même seuil que l'alerte
+    expect(a({ essais: 9, cause: 'x', prochaineTentativeLe: t(15, 2) }, t(15, 0))).toMatchObject({ mot: 'Envoi en attente', ton: 'rouge', reessayable: true });
+    // les lignes d'avant ce lot
+    expect(a({ etat: 'echec', essais: 1, cause: 'x' })).toEqual({ mot: 'Non envoyé', ton: 'rouge', note: null, reessayable: false });
+    expect([0, 1, 3].map(motEnAttente)).toEqual(['0 mails en attente d’envoi', '1 mail en attente d’envoi', '3 mails en attente d’envoi']);
+  });
+
   it('le corps de l’alerte d’attente : quoi, à qui, quand, pourquoi, combien de tentatives — et il rassure : ça repartira tout seul', async () => {
     const { corpsAlerteAttente } = await import('./fileEnvoi');
     const c = corpsAlerteAttente({

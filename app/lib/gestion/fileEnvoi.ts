@@ -211,6 +211,49 @@ export function doitAlerterAttente(l: { demandeLe: Date; alerteLe: Date | null; 
   return l.maintenant.getTime() - l.demandeLe.getTime() >= ATTENTE_ALERTE_MINUTES * 60_000;
 }
 
+/** « 14h32 », en heure de PARIS, quel que soit le fuseau de la machine (même règle que `heureFr`). PUR. */
+export function heureCourteFr(d: Date | string): string {
+  const date = typeof d === 'string' ? new Date(d) : d;
+  if (Number.isNaN(date.getTime())) return '';
+  const p: Record<string, string> = {};
+  for (const x of new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date)) p[x.type] = x.value;
+  return `${p.hour}h${p.minute}`;
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) CE QUE LA PERSONNE QUI ÉCRIT DOIT LIRE — « états clairs et sans jargon » ═══════════════════════════════════════════════
+ * « Envoi en cours » → « Envoyé à 14h32 » ; ou « Envoi en attente — il partira automatiquement » avec l'heure de la prochaine tentative et un bouton
+ * « Réessayer maintenant ». Aucun message d'erreur technique brut : la cause, déjà en français (`causeEnFrancais`), est montrée à part.
+ *   · `attente` / `en_cours` sans tentative échouée → « Envoi en cours » (neutre : quelques secondes) ;
+ *   · `attente` après un échec → « Envoi en attente » : orange, puis ROUGE au-delà de 30 min (le seuil de l'alerte : c'est la pastille rouge de la
+ *     boîte), avec la prochaine tentative et « Réessayer maintenant » ;
+ *   · `envoye` → « Envoyé à 14h32 » (vert, quelques minutes, le temps que la relève le range dans « Envoyés ») ;
+ *   · `echec` → « Non envoyé » (rouge) : les lignes d'AVANT ce lot, que « Ignorer » et « Rouvrir le brouillon » servent encore.
+ * Le mot porte l'information, jamais la couleur seule — règle du module. PUR.
+ */
+export interface EnvoiAffiche { mot: string; ton: 'neutre' | 'orange' | 'rouge' | 'vert'; note: string | null; reessayable: boolean }
+export function etatAffiche(l: {
+  etat: EtatFile; essais: number; cause: string | null; demandeLe: string; prochaineTentativeLe: string | null; termineLe: string | null;
+}, maintenant: Date): EnvoiAffiche {
+  if (l.etat === 'envoye') {
+    const h = heureCourteFr(l.termineLe ?? l.demandeLe);
+    return { mot: h === '' ? 'Envoyé' : `Envoyé à ${h}`, ton: 'vert', note: null, reessayable: false };
+  }
+  if (l.etat === 'echec') return { mot: motEtatFile('echec'), ton: 'rouge', note: null, reessayable: false };
+  const unEchec = l.cause !== null && l.essais > 0;
+  if (!unEchec) return { mot: 'Envoi en cours', ton: 'neutre', note: null, reessayable: false };
+  const attenteMs = maintenant.getTime() - new Date(l.demandeLe).getTime();
+  const longue = Number.isFinite(attenteMs) && attenteMs >= ATTENTE_ALERTE_MINUTES * 60_000;
+  const prochaine = l.prochaineTentativeLe !== null && new Date(l.prochaineTentativeLe).getTime() > maintenant.getTime()
+    ? `prochaine tentative à ${heureCourteFr(l.prochaineTentativeLe)}` : 'nouvelle tentative dans quelques secondes';
+  return { mot: 'Envoi en attente', ton: longue ? 'rouge' : 'orange', note: `Il partira automatiquement — ${prochaine}.`, reessayable: true };
+}
+
+/** « 3 mails en attente d’envoi » — le compteur de la boîte. PUR. */
+export function motEnAttente(n: number): string {
+  return n === 1 ? '1 mail en attente d’envoi' : `${n} mails en attente d’envoi`;
+}
+
 /**
  * LE CORPS DE L'ALERTE D'ATTENTE : QUOI, À QUI, QUAND on a cliqué, POURQOI ça ne part pas encore, combien de tentatives — et ce qui rassure : le mail
  * repartira TOUT SEUL (plus de retour en brouillon), et où le voir (« En attente d'envoi », en tête de la boîte). PUR.

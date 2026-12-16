@@ -127,11 +127,19 @@ export interface LigneFileAffichee {
   filId: number | null;
   objet: string;
   destinataires: string[];
-  etat: 'attente' | 'en_cours' | 'echec';
+  /** 🔴 (16/12/2026) `envoye` : parti il y a quelques minutes (« Envoyé à 14h32 »), le temps que la relève le range dans « Envoyés ». */
+  etat: 'attente' | 'en_cours' | 'echec' | 'envoye';
   demandeLe: string;
   cause: string | null;
   brouillonId: number | null;
+  /** 🔴 (16/12/2026) les tentatives faites, la prochaine (570 ; `null` sans elle), et l'heure du départ. */
+  essais: number;
+  prochaineTentativeLe: string | null;
+  termineLe: string | null;
 }
+
+/** Combien de temps un envoi parti reste dit « Envoyé à … » en tête de la boîte. */
+export const MINUTES_ENVOYE_VISIBLE = 15;
 
 /**
  * 🔴 LE MARQUEUR D'UNE ALERTE. Une alerte est un mail comme un autre : elle passe par la même file. Ce préfixe
@@ -452,6 +460,8 @@ export async function etatDesPieces(
 export async function envoisEnCours(filId?: number | null): Promise<LigneFileAffichee[]> {
   if (!(await fileEnvoiDisponible())) return [];
   const avecIgnore = await envoiIgnoreDisponible();
+  // 🔴 (16/12/2026, 570) la prochaine tentative ; sans la colonne : `null` (l'écran dit « nouvelle tentative dans quelques secondes »)
+  const avecAttente = await envoiFileAttenteDisponible();
   /**
    * 🔴 LOT LIGNE-NON-ENVOYE — UN ÉCHEC RÉPARÉ NE S'AFFICHE PLUS ICI NON PLUS.
    *
@@ -463,26 +473,60 @@ export async function envoisEnCours(filId?: number | null): Promise<LigneFileAff
    * ⚠️ ELLE NE S'APPLIQUE QU'AUX ÉCHECS : un envoi encore en route (`attente`, `en_cours`) n'a rien à réparer, et
    * doit se montrer tel quel — c'est lui qui comble l'intervalle entre le clic et la capture par la relève.
    */
-  const { rows } = await query<LigneBrute>(
+  // 🔴🔴 (Arno, 16/12/2026) « Envoi en cours » → « Envoyé à 14h32 » : un envoi PARTI reste dit quelques minutes en tête de la boîte (le temps que la
+  //    relève le range dans « Envoyés ») — ce que la personne qui a cliqué attend de lire. Il n'entre pas dans les listes (il y serait en double).
+  const { rows } = await query<LigneBrute & { prochaine_tentative_le: string | null; termine_le: string | null }>(
     `SELECT f.id::text, f.cle_idempotence, f.brouillon_id::text, f.fil_id::text, f.objet,
             f.dest_a, f.dest_cc, f.dest_cci, f.demande_le::text AS demande_le, f.essais,
-            f.alerte_le::text AS alerte_le, f.etat, f.derniere_erreur
+            f.alerte_le::text AS alerte_le, f.etat, f.derniere_erreur, f.termine_le::text AS termine_le,
+            ${avecAttente ? 'f.prochaine_tentative_le::text' : 'NULL::text'} AS prochaine_tentative_le
        FROM gestion_envoi_file f
-      WHERE (f.etat IN ('attente', 'en_cours') OR (${sqlEchecNonResolu(avecIgnore)}))
+      WHERE (f.etat IN ('attente', 'en_cours') OR (${sqlEchecNonResolu(avecIgnore)})
+             OR (f.etat = 'envoye' AND f.termine_le > now() - ($2 || ' minutes')::interval))
         AND ($1::bigint IS NULL OR f.fil_id = $1)
       ORDER BY f.demande_le DESC
       LIMIT 50`,
-    [filId ?? null]);
+    [filId ?? null, String(MINUTES_ENVOYE_VISIBLE)]);
   return rows.map((r) => ({
     id: Number(r.id),
     filId: r.fil_id === null ? null : Number(r.fil_id),
     objet: r.objet,
     destinataires: [...listeDe(r.dest_a), ...listeDe(r.dest_cc)],
-    etat: (r.etat === 'echec' ? 'echec' : r.etat === 'en_cours' ? 'en_cours' : 'attente'),
+    etat: (r.etat === 'echec' ? 'echec' : r.etat === 'en_cours' ? 'en_cours' : r.etat === 'envoye' ? 'envoye' : 'attente'),
     demandeLe: r.demande_le,
     cause: r.derniere_erreur,
     brouillonId: r.brouillon_id === null ? null : Number(r.brouillon_id),
+    essais: r.essais,
+    prochaineTentativeLe: r.prochaine_tentative_le,
+    termineLe: r.termine_le,
   }));
+}
+
+/** 🔴 (Arno, 16/12/2026) LE COMPTEUR de la boîte : les mails pas encore partis (en attente ou en cours d'envoi). LECTURE SEULE. */
+export async function compterEnAttente(): Promise<number> {
+  if (!(await fileEnvoiDisponible())) return 0;
+  const { rows } = await query<{ n: string }>(`SELECT count(*)::text AS n FROM gestion_envoi_file WHERE etat IN ('attente', 'en_cours')`);
+  return Number(rows[0]?.n ?? '0');
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) « RÉESSAYER MAINTENANT » ══════════════════════════════════════════════════════════════════════════════════════════════
+ * La ligne en attente est rendue prenable TOUT DE SUITE (sa prochaine tentative : maintenant), et les pièces de son brouillon déclarées perdues
+ * (trois essais) reçoivent une nouvelle chance (remises « en attente », compteur à zéro). Rien d'autre ne change : ni la cause (le travailleur
+ * l'écrasera à la prochaine tentative), ni le compte des tentatives, ni le brouillon. Une ligne partie, en cours de prise ou en échec d'avant ce lot
+ * n'est pas touchée. Rend `true` si la ligne a été relancée. Sans la 570 : la ligne est déjà prenable à chaque passe — seules les pièces sont remises.
+ */
+export async function reessayerMaintenant(id: number): Promise<boolean> {
+  if (!Number.isSafeInteger(id) || id <= 0 || !(await fileEnvoiDisponible())) return false;
+  const avecAttente = await envoiFileAttenteDisponible();
+  const { rowCount } = await query(
+    `UPDATE gestion_envoi_file SET ${avecAttente ? 'prochaine_tentative_le = now()' : 'pris_le = pris_le'} WHERE id = $1 AND etat = 'attente'`, [id]);
+  if ((rowCount ?? 0) === 0) return false;
+  await query(
+    `UPDATE gestion_brouillon_piece SET etat = 'attente', essais = 0, pris_le = NULL, derniere_erreur = NULL
+      WHERE etat = 'echec' AND retire_le IS NULL
+        AND brouillon_id = (SELECT brouillon_id FROM gestion_envoi_file WHERE id = $1 AND brouillon_id IS NOT NULL)`, [id]);
+  return true;
 }
 
 /** Le contenu complet d'une ligne, pour l'envoi réel. Lu au dernier moment, comme les pièces. */

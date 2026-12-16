@@ -1,6 +1,7 @@
 import 'server-only';
 import { exigerCompteActif } from '../../../../../lib/admin/garde';
-import { envoisEnCours, ignorerEchecEnvoi } from '../../../../../lib/gestion/fileEnvoiRepo';
+import { compterEnAttente, envoisEnCours, ignorerEchecEnvoi, reessayerMaintenant } from '../../../../../lib/gestion/fileEnvoiRepo';
+import { lancerPasseEnFond } from '../../../../../lib/gestion/travailleurEnvoiReel';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { envoiIgnoreDisponible } from '../../../../../lib/gestion/schema';
 
@@ -12,9 +13,10 @@ import { envoiIgnoreDisponible } from '../../../../../lib/gestion/schema';
  * « Envoyés » qu'une fois capturé par la relève — jusqu'à une minute plus tard. Entre les deux, sans cette route,
  * il n'est nulle part : on croit le clic perdu, et on réécrit le message.
  *
- * 🔴 ET SURTOUT : C'EST ELLE QUI PORTE « NON ENVOYÉ ». Un envoi qui a échoué est remis en brouillon et une alerte
- * part — mais l'alerte se lit dans une boîte mail, pas ici. La capsule rouge est ce qui le DIT à l'écran, à
- * l'endroit où l'on travaille.
+ * 🔴🔴 (Arno, 16/12/2026) ET C'EST ELLE QUI PORTE « EN ATTENTE D'ENVOI ». Un envoi dont une tentative a échoué n'est plus remis en brouillon :
+ * il reste en file, repart tout seul (5 s, 20 s, 60 s, puis 2 min), et l'écran le dit — avec l'heure de la prochaine tentative, le compteur des
+ * mails en attente (`enAttente`), et « Réessayer maintenant » (PATCH `{ id, reessayer: true }`). Les envois PARTIS depuis quelques minutes sont
+ * rendus aussi (« Envoyé à 14h32 »). « Non envoyé » (lignes d'avant ce lot) et « Ignorer » restent.
  *
  * ⚠️ SANS LA MIGRATION 271, elle rend une liste vide et `disponible: false` : l'écran n'affiche alors rien du tout,
  * ce qui est juste — sans file, il n'y a pas d'envoi en attente.
@@ -31,13 +33,15 @@ export async function GET(request: Request): Promise<Response> {
   const fil = filId !== null && Number.isInteger(filId) && filId > 0 ? filId : null;
 
   try {
-    const lignes = await envoisEnCours(fil);
+    const [lignes, enAttente] = await Promise.all([envoisEnCours(fil), compterEnAttente()]);
     /**
      * 🔴 LOT BANDEAU-ET-BROUILLONS — `ignorable` dit à l'écran s'il peut offrir le lien « Ignorer ». Sans la
      * migration 284, il vaut `false` et le bandeau est EXACTEMENT celui d'avant : un lien qui ne fait rien est
      * pire que pas de lien.
+     * 🔴 (16/12/2026) `maintenant` : l'heure du serveur, pour que l'écran juge « en attente depuis 30 min » et « prochaine tentative à » avec la
+     * même horloge que la file (jamais celle du navigateur).
      */
-    return Response.json({ etat: 'ok', lignes, ignorable: await envoiIgnoreDisponible() },
+    return Response.json({ etat: 'ok', lignes, enAttente, ignorable: await envoiIgnoreDisponible(), maintenant: new Date().toISOString() },
       { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e) {
     // Pas de catch muet : une liste vide se lirait « tout est parti », ce qui serait exactement le mensonge à
@@ -49,9 +53,11 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 /**
- * ══ 🔴🔴 IGNORER UN ÉCHEC — LOT BANDEAU-ET-BROUILLONS ═════════════════════════════════════════════════════════
+ * ══ 🔴🔴 IGNORER UN ÉCHEC — LOT BANDEAU-ET-BROUILLONS ; RÉESSAYER MAINTENANT — Arno, 16/12/2026 ═════════════════════════════════════════════════
  *
- * Arno : « un lien “Ignorer” qui masque le bandeau durablement pour cet échec, SANS RIEN SUPPRIMER ».
+ * Arno : « un lien “Ignorer” qui masque le bandeau durablement pour cet échec, SANS RIEN SUPPRIMER ». Et (16/12/2026) : « un bouton “Réessayer
+ * maintenant” » sur un envoi en attente — la ligne est rendue prenable tout de suite, ses pièces perdues reçoivent une nouvelle chance, et une passe
+ * de la file part dans la foulée, sans attendre le minuteur (15 s).
  *
  * 🔒 `PATCH`, ET NON `DELETE` : le verbe dit ce qui se passe. Rien n'est supprimé — la ligne de file garde sa
  * cause, son heure et ses destinataires ; on pose une date de mise en sourdine, et `{ ignorer: false }` la retire.
@@ -64,10 +70,16 @@ export async function PATCH(request: Request): Promise<Response> {
   if (refus) return refus;
 
   try {
-    const corps = (await request.json().catch(() => null)) as { id?: unknown; ignorer?: unknown } | null;
+    const corps = (await request.json().catch(() => null)) as { id?: unknown; ignorer?: unknown; reessayer?: unknown } | null;
     const id = Number(corps?.id);
     if (!Number.isInteger(id) || id <= 0) {
       return Response.json({ etat: 'invalide', message: 'Envoi inconnu.' }, { status: 400 });
+    }
+    if (corps?.reessayer === true) {
+      const relance = await reessayerMaintenant(id);
+      // sans attendre : la réponse part, la passe tourne derrière (la ligne reste en base quoi qu'il arrive)
+      if (relance) lancerPasseEnFond();
+      return Response.json({ etat: relance ? 'ok' : 'sans_effet' }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
     // ⚠️ `ignorer` ABSENT VAUT « ignorer » : c'est le geste du lien, et le seul que l'écran envoie sans le dire.
     const ignorer = corps?.ignorer !== false;

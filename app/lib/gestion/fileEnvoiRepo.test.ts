@@ -7,13 +7,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const requetes: { sql: string; params: unknown[] }[] = [];
 let colonne570 = true;
+const LIGNE_7: Record<string, unknown> = {
+  id: '7', cle_idempotence: 'k7', brouillon_id: '42', fil_id: '3', objet: 'Relance', dest_a: ['a@b.fr'], dest_cc: [], dest_cci: [],
+  demande_le: '2026-12-16T14:00:00Z', essais: 2, alerte_le: null, etat: 'attente', derniere_erreur: 'Gmail a refusé l’envoi : HTTP 429.',
+  termine_le: null, prochaine_tentative_le: null,
+};
+/** ce que la base simulée rend aux SELECT, et le nombre de lignes touchées par les UPDATE — chaque test règle ce qu'il éprouve */
+let lignesSelect: Record<string, unknown>[] = [LIGNE_7];
+let lignesTouchees = 1;
 const q = vi.fn(async (sql: string, params: unknown[] = []) => {
   requetes.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
-  if (/^SELECT/i.test(sql.trim())) {
-    return { rows: [{ id: '7', cle_idempotence: 'k7', brouillon_id: '42', fil_id: '3', objet: 'Relance', dest_a: ['a@b.fr'], dest_cc: [], dest_cci: [],
-      demande_le: '2026-12-16T14:00:00Z', essais: 2, alerte_le: null, etat: 'attente', derniere_erreur: 'Gmail a refusé l’envoi : HTTP 429.' }] };
-  }
-  return { rows: [], rowCount: 1 };
+  if (/^SELECT/i.test(sql.trim())) return { rows: lignesSelect, rowCount: lignesSelect.length };
+  return { rows: [] as Record<string, unknown>[], rowCount: lignesTouchees };
 });
 vi.mock('../db/client', () => ({
   query: (sql: string, params?: unknown[]) => q(sql, params),
@@ -28,9 +33,9 @@ vi.mock('./schema', () => ({
   envoiFileRattachementDisponible: async () => false,
 }));
 
-import { lignesAPrendre, marquerEchec, remettreEnBrouillon, reporterTentative } from './fileEnvoiRepo';
+import { compterEnAttente, envoisEnCours, lignesAPrendre, marquerEchec, MINUTES_ENVOYE_VISIBLE, reessayerMaintenant, remettreEnBrouillon, reporterTentative } from './fileEnvoiRepo';
 
-beforeEach(() => { requetes.length = 0; colonne570 = true; q.mockClear(); });
+beforeEach(() => { requetes.length = 0; colonne570 = true; lignesSelect = [LIGNE_7]; lignesTouchees = 1; q.mockClear(); });
 
 describe('🔴🔴 prendre des lignes : une tentative échouée attend son heure (570)', () => {
   it('avec la 570, une ligne « attente » n’est prise que si sa prochaine tentative est passée (ou jamais posée) ; le bail des « en cours » reste', async () => {
@@ -76,6 +81,39 @@ describe('🔴🔴 reporter une tentative : la ligne reste en file, avec sa caus
     await reporterTentative(7, 'x'.repeat(3000), Number.NaN);
     expect((requetes[0].params[1] as string).length).toBe(2000);
     expect(requetes[0].params[2]).toBe('0');
+  });
+
+  it('🔴 ce que l’écran lit : les lignes en attente, les échecs d’avant, ET les envois partis depuis peu (« Envoyé à … »), avec la prochaine tentative', async () => {
+    const lignes = await envoisEnCours(null);
+    const sql = requetes[0].sql;
+    expect(sql).toContain("f.etat IN ('attente', 'en_cours')");
+    expect(sql).toContain("OR (f.etat = 'envoye' AND f.termine_le > now() - ($2 || ' minutes')::interval)");
+    expect(sql).toContain('f.prochaine_tentative_le::text AS prochaine_tentative_le');
+    expect(sql).toContain('f.termine_le::text AS termine_le');
+    expect(requetes[0].params).toEqual([null, String(MINUTES_ENVOYE_VISIBLE)]);
+    expect(lignes[0]).toMatchObject({ id: 7, etat: 'attente', essais: 2, cause: 'Gmail a refusé l’envoi : HTTP 429.' });
+    colonne570 = false; requetes.length = 0;
+    await envoisEnCours(3);
+    expect(requetes[0].sql).toContain('NULL::text AS prochaine_tentative_le');
+    expect(requetes[0].params).toEqual([3, String(MINUTES_ENVOYE_VISIBLE)]);
+  });
+
+  it('le compteur : les mails pas encore partis', async () => {
+    lignesSelect = [{ n: '3' }];
+    expect(await compterEnAttente()).toBe(3);
+    expect(requetes[0].sql).toContain("count(*)::text AS n FROM gestion_envoi_file WHERE etat IN ('attente', 'en_cours')");
+  });
+
+  it('🔴 « Réessayer maintenant » : la ligne en attente devient prenable tout de suite, ses pièces perdues reçoivent une nouvelle chance ; une ligne partie : sans effet', async () => {
+    expect(await reessayerMaintenant(7)).toBe(true);
+    expect(requetes[0].sql).toContain("UPDATE gestion_envoi_file SET prochaine_tentative_le = now() WHERE id = $1 AND etat = 'attente'");
+    expect(requetes[0].params).toEqual([7]);
+    expect(requetes[1].sql).toContain("UPDATE gestion_brouillon_piece SET etat = 'attente', essais = 0, pris_le = NULL, derniere_erreur = NULL");
+    expect(requetes[1].sql).toContain("WHERE etat = 'echec' AND retire_le IS NULL AND brouillon_id = (SELECT brouillon_id FROM gestion_envoi_file WHERE id = $1");
+    requetes.length = 0; lignesTouchees = 0;
+    expect(await reessayerMaintenant(7)).toBe(false);
+    expect(requetes).toHaveLength(1); // rien d'autre n'est touché
+    expect(await reessayerMaintenant(0)).toBe(false);
   });
 
   it('les gestes d’avant (« marquer en échec », « remettre en brouillon ») existent toujours — à la main, jamais par le travailleur', async () => {
