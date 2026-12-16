@@ -77,9 +77,17 @@ export function derniereAgTenue(entrees: readonly EntreeAg[]): EntreeAg | null {
   return [...candidats].sort((a, b) => (b.date as string).localeCompare(a.date as string) || b.saisieLe.localeCompare(a.saisieLe) || b.id - a.id)[0];
 }
 
-/** La prochaine AG OFFICIELLE À VENIR (date ≥ aujourd'hui), la plus récemment saisie ; sinon `null`. PUR. */
-export function prochaineAgOfficielle(entrees: readonly EntreeAg[], aujourdhui: string): EntreeAg | null {
-  return recentes(entrees).find((e) => e.type === 'prochaine' && natureDe(e) === 'ago' && e.statut === 'officielle' && e.date !== null && e.date >= aujourdhui) ?? null;
+/**
+ * ══ 🔴🔴 LA PROCHAINE AGO — UNE SEULE RÈGLE PARTOUT (Arno, 16/12/2026, 17h18, réponse 4 : « la plus proche AGO future de l'historique de la copropriété ») ══
+ * L'AGO OFFICIELLE à venir la plus PROCHE (date ≥ aujourd'hui : le jour même, elle est encore la prochaine — « dès que la date […] est dépassée par la date
+ * du jour », elle devient la dernière, donc le lendemain) ; à date égale, la plus récemment saisie. Une AGE n'y entre jamais, une date projetée non plus.
+ * La lisent : la fiche copropriété (`resumeAgCopropriete`, règle du 29/11/2026), « Valider la sortie » (`propositionAg`), la fiche du bien
+ * (`lireProchaineAg`) et le cadre du 20 % (`datesAgoDuCadre`). CE QU'IL Y AVAIT sur la fiche du bien : la plus récemment SAISIE (`prochaineAgOfficielle`,
+ * retirée) — deux AGO futures saisies dans le désordre n'y donnaient pas la même date qu'ailleurs. PUR.
+ */
+export function prochaineAgoLaPlusProche(entrees: readonly EntreeAg[], aujourdhui: string): EntreeAg | null {
+  return entrees.filter((e) => e.type === 'prochaine' && natureDe(e) === 'ago' && e.statut === 'officielle' && e.date !== null && e.date >= aujourdhui)
+    .sort((a, b) => (a.date as string).localeCompare(b.date as string) || b.saisieLe.localeCompare(a.saisieLe) || b.id - a.id)[0] ?? null;
 }
 
 /** La date + 1 an (le 29 février devient le 28). PUR. */
@@ -356,8 +364,8 @@ export const AG_EN_ATTENTE_MAX = 10;
 export interface ResumeAgCopropriete { prochaine: EntreeAg | null; derniere: EntreeAg | null; historique: EntreeAg[] }
 export function resumeAgCopropriete(entrees: readonly EntreeAg[], aujourdhui: string): ResumeAgCopropriete {
   const officiellesAgo = entrees.filter((e) => e.type === 'prochaine' && natureDe(e) === 'ago' && e.statut === 'officielle' && e.date !== null);
-  const prochaine = officiellesAgo.filter((e) => (e.date as string) >= aujourdhui)
-    .sort((a, b) => (a.date as string).localeCompare(b.date as string) || b.saisieLe.localeCompare(a.saisieLe) || b.id - a.id)[0] ?? null;
+  // 🔴 (Arno, 16/12/2026, réponse 4) LA règle de la prochaine AGO, la même partout
+  const prochaine = prochaineAgoLaPlusProche(entrees, aujourdhui);
   const tenue = derniereAgTenue(entrees);
   const passees = officiellesAgo.filter((e) => (e.date as string) < aujourdhui);
   const derniere = [...(tenue !== null ? [tenue] : []), ...passees]

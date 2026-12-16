@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resumeAgCopropriete, type EntreeAg } from './agCopropriete';
+import { prochaineAgoLaPlusProche, propositionAg, resumeAgCopropriete, type EntreeAg } from './agCopropriete';
+import { datesAgoDuCadre } from './vingtDates';
 
 /**
  * 🔴🔴 (Arno, 29/11/2026, 12h44) « quand la date de la ligne Prochaine AGO est dépassée, cette AGO passe automatiquement […] à la deuxième ligne (Dernière
@@ -61,13 +62,47 @@ describe('🔴 (décision d’Arno, 29/11/2026, 12h57, point 4) une seule règle
     expect(ecran).toContain('const resume = resumeAgCopropriete(entrees, jour);');
     // (décision d'Arno, 29/11/2026) le bloc AG du bien : le résumé (ses deux lignes) par la même règle ; « Dernière AGO, pour information » retirée
     expect(ecran).toContain('const resume = resumeAgCopropriete(d?.entrees ?? [], aujourdhui());');
+    // 🔴🔴 (Arno, 16/12/2026, 17h18, réponse 4) la PROCHAINE AGO : une seule fonction — le résumé de la fiche copropriété, la fiche du bien (bloc
+    // « Assemblée générale (AGO) », `lireProchaineAg`) et le cadre du 20 % (`datesAgoDuCadre`) ; l'ancienne règle « la plus récemment saisie » n'existe plus
+    const regles = lire('app/lib/location/agCopropriete.ts');
+    expect(regles).toContain('const prochaine = prochaineAgoLaPlusProche(entrees, aujourdhui);');
+    expect(regles).not.toMatch(/function prochaineAgOfficielle\b/); // retirée (elle n'est plus citée que dans les commentaires « CE QU'IL Y AVAIT »)
+    expect(lire('app/lib/location/immeubleAgRepo.ts')).toContain('return prochaineAgoLaPlusProche(await entreesAg(');
+    expect(lire('app/lib/location/immeubleAgRepo.ts')).not.toContain('prochaineAgOfficielle(');
+    expect(lire('app/lib/location/vingtDates.ts')).toContain('const r = resumeAgCopropriete(entrees, aujourdhui);');
+  });
+  it('🔴🔴 réponse 4 (Arno, 16/12/2026, 17h18) — deux AGO futures saisies DANS LE DÉSORDRE : la même prochaine AGO sur la fiche copropriété, la fiche du bien, le cadre du 20 % et « Valider la sortie »', () => {
+    const PROCHE = '2027-05-11'; const LOIN = '2028-05-16'; const J = '2026-12-16';
+    const tenue = E({ id: 1, date: '2026-05-12' });
+    // la plus PROCHE saisie d'abord, la plus lointaine ensuite (l'ancienne règle de la fiche du bien prenait la plus récemment SAISIE : 2028) — puis l'inverse
+    const ordres = [
+      [tenue, E({ id: 2, type: 'prochaine', date: PROCHE, saisieLe: '2026-06-01T10:00:00.000Z' }), E({ id: 3, type: 'prochaine', date: LOIN, saisieLe: '2026-09-01T10:00:00.000Z' })],
+      [tenue, E({ id: 2, type: 'prochaine', date: LOIN, saisieLe: '2026-06-01T10:00:00.000Z' }), E({ id: 3, type: 'prochaine', date: PROCHE, saisieLe: '2026-09-01T10:00:00.000Z' })],
+    ];
+    for (const h of ordres) {
+      expect({
+        ficheCopropriete: resumeAgCopropriete(h, J).prochaine?.date,
+        ficheDuBien: prochaineAgoLaPlusProche(h, J)?.date,
+        cadreDuVingt: datesAgoDuCadre(h, J).prochaine,
+        validerLaSortie: propositionAg(h, J).prochaine?.date,
+      }).toEqual({ ficheCopropriete: PROCHE, ficheDuBien: PROCHE, cadreDuVingt: PROCHE, validerLaSortie: PROCHE });
+      // la dernière aussi : la même partout (jamais la même date que la prochaine)
+      expect(datesAgoDuCadre(h, J).derniere).toBe(resumeAgCopropriete(h, J).derniere?.date);
+    }
+    // le jour même de l'AGO, elle est encore la prochaine — partout
+    expect([resumeAgCopropriete(ordres[0], PROCHE).prochaine?.date, datesAgoDuCadre(ordres[0], PROCHE)]).toEqual([PROCHE, { derniere: '2026-05-12', prochaine: PROCHE }]);
   });
   it('le module « 20 % à restituer » (suivi, catégories, dates limites, compteurs) ne lit AUCUNE de ces règles : ses AGO sont toutes les AGO officielles datées ; « copropriété à compléter » = aucune AGO officielle (inchangé)', async () => {
     const { readFileSync } = await import('node:fs');
     for (const f of ['app/lib/location/vingtPourcent.ts', 'app/lib/location/vingtPourcentRepo.ts']) {
       const src = readFileSync(`${process.cwd()}/${f}`, 'utf8');
-      for (const regle of ['propositionAg', 'derniereAgTenue', 'prochaineAgOfficielle', 'resumeAgCopropriete', 'prochaineAgConnue']) expect(src, `${f} : ${regle}`).not.toContain(regle);
+      for (const regle of ['propositionAg', 'derniereAgTenue', 'prochaineAgOfficielle', 'resumeAgCopropriete', 'prochaineAgConnue', 'prochaineAgoLaPlusProche']) expect(src, `${f} : ${regle}`).not.toContain(regle);
     }
+    // 🔴 (Arno, 16/12/2026, réponse 4) SEULES les deux dates AFFICHÉES dans le cadre (④ dernière, ⑤ prochaine) suivent la fiche copropriété — par `datesAgoDuCadre`
+    // (vingtDates.ts), à part : le suivi garde ses AGO officielles (`officielles: agosOfficielles(retenues)`)
+    const repo = readFileSync(`${process.cwd()}/app/lib/location/vingtPourcentRepo.ts`, 'utf8');
+    expect(repo).toContain('return { copro, officielles: agosOfficielles(retenues), cadre: datesAgoDuCadre(retenues, aujourdhui) };');
+    expect(repo).toContain('suivi: suiviVingtPourcent({ dateSortie: r.date_sortie, valideLe: r.valide_le, arrete, officielles: p.officielles, aujourdhui })');
     const { agosOfficielles, datesManquantes } = await import('./vingtPourcent');
     expect(agosOfficielles([{ statut: 'officielle', date: '2026-12-15', nature: 'ago' }, { statut: 'officielle', date: '2025-06-10', nature: 'ago' },
       { statut: 'projetee', date: '2027-03-01', nature: 'ago' }, { statut: 'officielle', date: '2026-01-01', nature: 'age' }])).toEqual(['2025-06-10', '2026-12-15']);

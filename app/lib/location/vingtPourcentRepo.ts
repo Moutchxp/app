@@ -15,7 +15,7 @@ import { depsNonLusCibles } from '../gestion/lectureGmailReel';
 import { montantsDesSorties } from './montantVingtRepo';
 import { biensLies, decomptesValides } from './complement/decompteRepo';
 import { infosADemander, type InfosADemander } from './mailVingtPourcent';
-import { derniereEtProchaine } from './vingtDates';
+import { datesAgoDuCadre } from './vingtDates';
 import { biensGeresDesCoproprietes } from './vingtDatesRepo';
 export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
 
@@ -30,6 +30,24 @@ export type { LigneVingtPourcent, SuiviVingtLu } from './vingtPourcent';
  */
 
 export const vingtPourcentDisponible = (): Promise<boolean> => colonneExisteMemo('gestion_location_sortie_validee', 'retenue_20');
+
+/**
+ * Les AGO d'UN bien pour le suivi des 20 % : sa copropriété (sinon son immeuble, sinon le bien), ses AGO OFFICIELLES datées — celles du SUIVI (AGO concernée,
+ * catégories, dates limites) — et, à part, la dernière et la prochaine AGO du CADRE (🔴 Arno, 16/12/2026, réponse 4 : la règle de la fiche copropriété,
+ * `datesAgoDuCadre`), lues sur le même historique. LECTURE SEULE.
+ */
+export interface AgoDuBienVingt { copro: CoproConcernee; officielles: string[]; cadre: { derniere: string | null; prochaine: string | null } }
+export async function agoDuBienVingt(lotId: number, aujourdhui: string): Promise<AgoDuBienVingt> {
+  const c = await contexteAgDuLot(lotId);
+  const entrees = await entreesAg({ coproprieteId: c?.copropriete?.id ?? null, cle: c?.immeuble?.cle ?? null, lotId });
+  // 🔴 Arno (23/11/2026) — un bien SANS copropriété figure aussi dans « Dates / copropriétés manquantes » (sous « Bien sans copropriété », compté dans la pastille)
+  const copro: CoproConcernee = c !== null && c.copropriete !== null ? { cle: `copro-${c.copropriete.id}`, coproprieteId: c.copropriete.id, libelle: c.copropriete.libelle, immeuble: c.copropriete.cle, lotId }
+    : c !== null && c.immeuble !== null ? { cle: `immeuble-${c.immeuble.cle}`, coproprieteId: null, libelle: c.immeuble.libelle, immeuble: c.immeuble.cle, lotId }
+      : { cle: `lot-${lotId}`, coproprieteId: null, libelle: `Bien ${lotId}`, immeuble: null, lotId };
+  // sans copropriété : les dates gardées AVEC UNE SORTIE ne comptent plus (Arno, 23/11/2026 : aucune date sur la sortie) ; celles de la fiche du bien, oui
+  const retenues = c?.copropriete != null ? entrees : entrees.filter((e) => e.origine !== 'sortie');
+  return { copro, officielles: agosOfficielles(retenues), cadre: datesAgoDuCadre(retenues, aujourdhui) };
+}
 
 export async function lireSuiviVingtPourcent(o: {
   /** 🔴 (Arno, 30/11/2026, 21h08) les mails reçus non lus de chaque ligne (l'enveloppe rouge) ; `false` : l'alerte du lundi, qui n'en a pas besoin */
@@ -66,17 +84,8 @@ export async function lireSuiviVingtPourcent(o: {
   const { rows: rowsFaites } = faites.length === 0 ? { rows: [] as RangSortie[] }
     : await query<RangSortie>(sqlSorties('s.id = ANY($1::bigint[])'), [[...new Set(faites.map((f) => f.sortieId))]]);
   // une lecture des AG et du contexte par bien (peu de sorties avec retenue) ; les arrêtés en une requête
-  const parLot = new Map<number, { copro: CoproConcernee; officielles: string[] }>();
-  for (const lotId of new Set([...rows, ...rowsFaites].map((r) => Number(r.lot_id)))) {
-    const c = await contexteAgDuLot(lotId);
-    const entrees = await entreesAg({ coproprieteId: c?.copropriete?.id ?? null, cle: c?.immeuble?.cle ?? null, lotId });
-    // 🔴 Arno (23/11/2026) — un bien SANS copropriété figure aussi dans « Dates / copropriétés manquantes » (sous « Bien sans copropriété », compté dans la pastille)
-    const copro: CoproConcernee = c !== null && c.copropriete !== null ? { cle: `copro-${c.copropriete.id}`, coproprieteId: c.copropriete.id, libelle: c.copropriete.libelle, immeuble: c.copropriete.cle, lotId }
-      : c !== null && c.immeuble !== null ? { cle: `immeuble-${c.immeuble.cle}`, coproprieteId: null, libelle: c.immeuble.libelle, immeuble: c.immeuble.cle, lotId }
-        : { cle: `lot-${lotId}`, coproprieteId: null, libelle: `Bien ${lotId}`, immeuble: null, lotId };
-    // sans copropriété : les dates gardées AVEC UNE SORTIE ne comptent plus (Arno, 23/11/2026 : aucune date sur la sortie) ; celles de la fiche du bien, oui
-    parLot.set(lotId, { copro, officielles: agosOfficielles(c?.copropriete != null ? entrees : entrees.filter((e) => e.origine !== 'sortie')) });
-  }
+  const parLot = new Map<number, AgoDuBienVingt>();
+  for (const lotId of new Set([...rows, ...rowsFaites].map((r) => Number(r.lot_id)))) parLot.set(lotId, await agoDuBienVingt(lotId, aujourdhui));
   const ids = [...new Set([...parLot.values()].map((x) => x.copro?.coproprieteId).filter((x): x is number => typeof x === 'number'))];
   const arretes = await arretesDe(ids);
   // 🔴 (Arno, 25/11/2026) le NOM de la copropriété (distinct de `libelle`, qui porte l'immeuble) : le mail au syndic ne le cite que s'il diffère de l'adresse
@@ -104,11 +113,9 @@ export async function lireSuiviVingtPourcent(o: {
         adresse: adressesCopro.get(p.copro.coproprieteId) ?? null },
       arrete, suivi: suiviVingtPourcent({ dateSortie: r.date_sortie, valideLe: r.valide_le, arrete, officielles: p.officielles, aujourdhui }),
       cleCopro: p.copro.cle, immeuble: p.copro.immeuble,
-      // 🔴🔴 (Arno, 16/12/2026, 15h48) dernière (la plus récente ≤ aujourd'hui) et prochaine (la plus proche > aujourd'hui) DÉDUITES de l'historique
-      ...((): { derniereAgo: string | null; prochaineAgo: string | null } => {
-        const d = derniereEtProchaine(p.officielles, aujourdhui);
-        return { derniereAgo: d.derniere, prochaineAgo: d.prochaine };
-      })(),
+      // 🔴🔴 (Arno, 16/12/2026, 15h48) la dernière et la prochaine AGO du cadre, DÉDUITES de l'historique — 🔴🔴 (17h18, réponse 4) par la règle de la fiche
+      //    copropriété (`datesAgoDuCadre`) : la même date partout
+      derniereAgo: p.cadre.derniere, prochaineAgo: p.cadre.prochaine,
     };
   };
   const lignes: LigneVingtPourcent[] = rows.map(enLigne);

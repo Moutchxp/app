@@ -3,10 +3,13 @@ import { query } from '../db/client';
 import { ouvrirEssaiAnnule, type EssaiAnnule } from '../db/essaiAnnule';
 import { entreesAg } from './agCoproprieteRepo';
 import { lireArrete } from './arreteComptesRepo';
-import { derniereEtProchaine } from './vingtDates';
+import { datesAgoDuCadre } from './vingtDates';
 import { biensGeresDesCoproprietes, enregistrerDateVingt } from './vingtDatesRepo';
 import { creerBienComplet, creerProprietaires } from './creationBienRepo';
 import { cleImmeuble } from '../gestion/syndics';
+import { resumeAgCopropriete } from './agCopropriete';
+import { enregistrerProchaineAg, immeubleAgDuLot, lireProchaineAg } from './immeubleAgRepo';
+import { agoDuBienVingt } from './vingtPourcentRepo';
 
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026, 15h48) LES TROIS DATES DU CADRE D'UNE LIGNE DU 20 %, SUR LE VRAI SCHÉMA — TRANSACTION ANNULÉE ═══════════════════════════════
@@ -36,8 +39,8 @@ describe('les trois dates, écrites sur la copropriété (base de recette, trans
       `INSERT INTO gestion_copropriete (cle_immeuble, libelle, cree_par_libelle) VALUES ($1, $2, $3) RETURNING id::text`,
       [`_test vingt dates ${S}`, `_TEST VINGT DATES ${S}`, AUTEUR.libelle]);
     const id = Number(c.id);
-    const lire = async () => derniereEtProchaine((await entreesAg({ coproprieteId: id, cle: null, lotId: null }))
-      .filter((e) => e.statut === 'officielle' && e.date !== null && e.nature === 'ago').map((e) => e.date as string), aujourdhui);
+    // 🔴 (Arno, 16/12/2026, réponse 4) ce que le cadre affiche : la règle de la fiche copropriété
+    const lire = async () => datesAgoDuCadre(await entreesAg({ coproprieteId: id, cle: null, lotId: null }), aujourdhui);
     const journal = async () => (await query<{ action: string; avant: string | null; apres: string | null }>(
       `SELECT action, valeur_avant AS avant, valeur_apres AS apres FROM gestion_journal WHERE entite = 'copropriete' AND entite_id = $1 ORDER BY id`, [id])).rows;
 
@@ -91,5 +94,47 @@ describe('les trois dates, écrites sur la copropriété (base de recette, trans
       typeLogement: 'studio', adresseSaisie: { nature: 'hors_liste', horsListeConfirme: true } }, annexes: [{ categorie: 'cave', porte: '7' }] }, AUTEUR);
     if (b.etat !== 'ok') throw new Error(JSON.stringify(b));
     expect((await biensGeresDesCoproprietes([id])).get(id)).toBe(1);
+  });
+
+  /**
+   * 🔴🔴 Arno (16/12/2026, 17h18), réponse 4 : « Prochaine AGO : une seule règle partout — la plus proche AGO future de l'historique de la copropriété. Aligner
+   * la fiche du bien (qui prend la plus récemment saisie) sur le 20 % et la fiche copropriété. Test : deux AGO futures saisies dans le désordre → même date
+   * sur les trois écrans. »
+   */
+  it('🔴🔴 réponse 4 — deux AGO futures saisies dans le désordre : la MÊME prochaine AGO sur la fiche copropriété, la fiche du bien et le 20 %', async () => {
+    const S = Date.now().toString(36);
+    const adresse = `14 rue _TEST VINGT AGO ${S}`;
+    const { rows: [c] } = await query<{ id: string }>(
+      'INSERT INTO gestion_copropriete (cle_immeuble, libelle, cree_par_libelle) VALUES ($1, $2, $3) RETURNING id::text', [cleImmeuble(adresse), adresse, AUTEUR.libelle]);
+    const id = Number(c.id);
+    const p = await creerProprietaires({ enGestion: false, numeroMandatTransaction: 'MT itest', origine: { origine: 'inconnue' }, cartes: [{ nom: `_TEST VINGT AGO Proprio ${S}`, civilite: 'M.',
+      coordonnees: [{ sorte: 'telephone' as const, valeur: '06 52 52 52 52', libelle: 'Mobile' }, { sorte: 'email' as const, valeur: `vingt.ago.${S}@exemple.test`, libelle: 'E-mail' }] }] }, AUTEUR);
+    if (p.etat !== 'ok') throw new Error(JSON.stringify(p));
+    const b = await creerBienComplet({ proprietaireIds: [p.data.ids[0]!], logement: { adresse, codePostal: '92400', commune: 'Courbevoie', famille: 'logement',
+      typeLogement: 'studio', adresseSaisie: { nature: 'hors_liste', horsListeConfirme: true } }, annexes: [] }, AUTEUR);
+    if (b.etat !== 'ok') throw new Error(JSON.stringify(b));
+    const lotId = b.data.logementId;
+    const immeuble = await immeubleAgDuLot(lotId);
+    if (immeuble === null) throw new Error('immeuble du bien introuvable');
+    const proche = decaler(150); const loin = decaler(500);
+    // la PLUS PROCHE saisie d'abord, la plus lointaine ensuite, depuis la fiche du bien (« une de plus, jamais d'écrasement ») : l'ancienne règle de la fiche
+    // du bien (la plus récemment saisie) aurait dit la lointaine
+    expect(await enregistrerProchaineAg(immeuble, proche, lotId, AUTEUR)).toEqual({ ok: true });
+    expect(await enregistrerProchaineAg(immeuble, loin, lotId, AUTEUR)).toEqual({ ok: true });
+    const lireLesTrois = async () => ({
+      // la fiche copropriété : l'historique que sa route rend (`/api/admin/gestion/immeubles/ag`), résumé par l'écran
+      ficheCopropriete: resumeAgCopropriete(await entreesAg({ coproprieteId: id, cle: immeuble.cle, lotId: null }), aujourdhui).prochaine?.date ?? null,
+      // la fiche du bien : le bloc « Assemblée générale (AGO) » (`immeubleAgDuLot` → `lireProchaineAg`, comme `demandeRepo`)
+      ficheDuBien: await lireProchaineAg(immeuble.cle),
+      // le 20 % : la lecture d'un bien de `lireSuiviVingtPourcent` — la case ⑤ du cadre
+      vingtPourcent: (await agoDuBienVingt(lotId, aujourdhui)).cadre.prochaine,
+    });
+    expect(await lireLesTrois()).toEqual({ ficheCopropriete: proche, ficheDuBien: proche, vingtPourcent: proche });
+    // l'ordre inverse (une nouvelle AGO plus proche encore, saisie en dernier) : la même, partout
+    const plusProche = decaler(100);
+    expect(await enregistrerProchaineAg(immeuble, plusProche, lotId, AUTEUR)).toEqual({ ok: true });
+    expect(await lireLesTrois()).toEqual({ ficheCopropriete: plusProche, ficheDuBien: plusProche, vingtPourcent: plusProche });
+    // et le 20 % ne la remplace qu'en la voyant : la saisir de nouveau n'écrit rien (« Aucun changement »)
+    expect((await enregistrerDateVingt({ coproprieteId: id, champ: 'prochaine', valeur: plusProche }, AUTEUR)).etat).toBe('refus');
   });
 });

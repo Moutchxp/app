@@ -4,7 +4,7 @@ import { colonneExisteMemo } from './sondeLocation';
 import { immeubleDeLAg, verifierDateAg } from './immeubleAg';
 import { familleDeCategorie } from './bienComplet';
 import { ajouterEntreesAg, coproprieteDeCle, entreesAg, historiqueAgDisponible } from './agCoproprieteRepo';
-import { derniereAgTenue, prochaineAgOfficielle, resumeAgCopropriete, type OrigineAg } from './agCopropriete';
+import { derniereAgTenue, prochaineAgoLaPlusProche, resumeAgCopropriete, type OrigineAg } from './agCopropriete';
 import { jourParis } from '../temps/paris';
 
 /**
@@ -57,12 +57,13 @@ export async function lireAg(cle: string): Promise<string | null> {
 
 /**
  * 🔴🔴 (Arno, 14/12/2026, bloc « Assemblée générale (AGO) ») LA PROCHAINE AGO OFFICIELLE À VENIR d'un immeuble (par sa clé), ou `null` ; `undefined` sans
- * l'historique des AG (475) : non lue. LECTURE SEULE.
+ * l'historique des AG (475) : non lue. 🔴🔴 (Arno, 16/12/2026, 17h18, réponse 4) LA PLUS PROCHE — la règle de la fiche copropriété et du 20 %
+ * (`prochaineAgoLaPlusProche`) ; avant : la plus récemment saisie. LECTURE SEULE.
  */
 export async function lireProchaineAg(cle: string): Promise<string | null | undefined> {
   if (!(await historiqueAgDisponible())) return undefined;
   const copro = await coproprieteDeCle(cle);
-  return prochaineAgOfficielle(await entreesAg({ coproprieteId: copro?.id ?? null, cle, lotId: null }), jourParis(new Date()))?.date ?? null;
+  return prochaineAgoLaPlusProche(await entreesAg({ coproprieteId: copro?.id ?? null, cle, lotId: null }), jourParis(new Date()))?.date ?? null;
 }
 
 /**
@@ -78,7 +79,8 @@ export async function enregistrerProchaineAg(immeuble: { cle: string; libelle: s
   const copro = await coproprieteDeCle(immeuble.cle);
   const entrees = await entreesAg({ coproprieteId: copro?.id ?? null, cle: immeuble.cle, lotId: null });
   if (entrees.some((e) => e.type === 'prochaine' && e.statut === 'officielle' && e.date === v.date)) return { ok: true };
-  const avant = prochaineAgOfficielle(entrees, jourParis(new Date()))?.date ?? null;
+  // le journal dit l'ancienne valeur telle que la fiche l'affichait (la même règle que `lireProchaineAg`)
+  const avant = prochaineAgoLaPlusProche(entrees, jourParis(new Date()))?.date ?? null;
   await ajouterEntreesAg(query, { coproprieteId: copro?.id ?? null, cle: immeuble.cle, lotId, sortieId: null },
     [{ type: 'prochaine', statut: 'officielle', date: v.date }], 'fiche_bien', auteur);
   await query(`INSERT INTO gestion_journal (entite, entite_id, action, commentaire, auteur_id, auteur_libelle) VALUES ('annuaire_lot', $1, 'location_prochaine_ag', $2, $3, $4)`,

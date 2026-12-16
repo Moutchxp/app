@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * remplace pas sans confirmation. Base simulée : rien n'est lu ni écrit pour de vrai. Assertions sur les paramètres liés et des fragments (AGENTS.md).
  */
 const ecrits: { sql: string; params: unknown[] }[] = [];
-let entrees: { id: number; statut: string; date: string | null; nature: string; type: string }[] = [];
+let entrees: { id: number; statut: string; date: string | null; nature: string; type: string; origine: string; saisieLe: string }[] = [];
 let copro: { libelle: string } | null = { libelle: '12 rue _TEST' };
 const q = vi.fn(async (sql: string, params: unknown[] = []) => {
   const s = sql.replace(/\s+/g, ' ');
@@ -35,7 +35,10 @@ vi.mock('./arreteComptesRepo', () => ({ enregistrerArrete: (...a: unknown[]) => 
 import { biensGeresDesCoproprietes, enregistrerDateVingt } from './vingtDatesRepo';
 
 const AUTEUR = { id: 2, libelle: 'a.jorel' } as never;
-const E = (id: number, date: string, o: Partial<(typeof entrees)[number]> = {}) => ({ id, statut: 'officielle', date, nature: 'ago', type: date <= '2026-12-16' ? 'derniere' : 'prochaine', ...o });
+// une AGO de l'historique, saisie depuis le cadre (origine « fiche copropriété ») ; 🔴 (réponse 4) la règle de la fiche copropriété lit aussi l'origine et
+// l'heure de saisie
+const E = (id: number, date: string, o: Partial<(typeof entrees)[number]> = {}) => ({ id, statut: 'officielle', date, nature: 'ago', type: date <= '2026-12-16' ? 'derniere' : 'prochaine',
+  origine: 'fiche_copropriete', saisieLe: `2026-06-01T10:00:${String(id).padStart(2, '0')}.000Z`, ...o });
 beforeEach(() => { ecrits.length = 0; entrees = []; copro = { libelle: '12 rue _TEST' }; arrete.mockReset(); q.mockClear(); });
 const inserts = (table: string) => ecrits.filter((e) => e.sql.startsWith(`INSERT INTO ${table}`));
 
@@ -100,6 +103,23 @@ describe('la dernière et la prochaine AGO : l’historique de la copropriété'
     ecrits.length = 0; copro = null;
     expect(await enregistrerDateVingt({ coproprieteId: 10, champ: 'prochaine', valeur: '2027-05-11' }, AUTEUR)).toEqual({ etat: 'refus', motif: 'Cette copropriété n’existe plus : rechargez la page.' });
     expect(ecrits).toEqual([]);
+  });
+  it('🔴🔴 réponse 4 (Arno, 16/12/2026, 17h18) — deux AGO à venir saisies dans le désordre : la date remplacée est la plus PROCHE (celle que le cadre affiche) ; le jour même, l’AGO est encore la prochaine', async () => {
+    // la lointaine saisie EN DERNIER (l'ancienne règle de la fiche du bien l'aurait prise)
+    entrees = [E(1, '2026-05-12'), E(2, '2027-05-11'), E(3, '2028-05-16')];
+    expect(await enregistrerDateVingt({ coproprieteId: 10, champ: 'prochaine', valeur: '2027-05-18' }, AUTEUR))
+      .toEqual({ etat: 'a_confirmer', motif: 'La prochaine AGO de « 12 rue _TEST » est déjà enregistrée (11/05/2027) : confirmez pour la remplacer par le 18/05/2027.' });
+    await enregistrerDateVingt({ coproprieteId: 10, champ: 'prochaine', valeur: '2027-05-18', confirme: true }, AUTEUR);
+    expect(inserts('gestion_copropriete_ag').map((e) => [e.params[2], e.params[5]])).toEqual([['2027-05-18', 2]]); // la lointaine reste
+    // une AGO annoncée pour AUJOURD'HUI est encore la prochaine (« dépassée » = le lendemain) : la dernière reste celle de mai
+    ecrits.length = 0; entrees = [E(1, '2026-05-12'), E(2, '2026-12-16', { type: 'prochaine' })];
+    expect((await enregistrerDateVingt({ coproprieteId: 10, champ: 'derniere', valeur: '2026-05-12' }, AUTEUR)).etat).toBe('refus'); // « Aucun changement »
+  });
+  it('la dernière affichée est une AGO tenue NON officielle (la règle de la fiche copropriété la lit) : c’est elle que la correction remplace', async () => {
+    entrees = [E(7, '2026-05-12', { statut: 'projetee', origine: 'sortie' })];
+    expect((await enregistrerDateVingt({ coproprieteId: 10, champ: 'derniere', valeur: '2026-05-19', confirme: true }, AUTEUR))).toEqual({ etat: 'ok', data: { champ: 'derniere', valeur: '2026-05-19', mode: 'correction' } });
+    expect(inserts('gestion_copropriete_ag').map((e) => [e.params[1], e.params[2], e.params[5]])).toEqual([['derniere', '2026-05-19', 7]]);
+    expect(inserts('gestion_journal')[0].params[4]).toContain('AGO corrigée, l’ancienne reste dans l’historique');
   });
 });
 

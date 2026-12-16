@@ -1,4 +1,5 @@
 import type { ArreteComptes } from './arreteComptes';
+import { resumeAgCopropriete, type EntreeAg } from './agCopropriete';
 import type { SuiviVingt } from './vingtPourcent';
 
 /**
@@ -10,9 +11,10 @@ import type { SuiviVingt } from './vingtPourcent';
  * modification de cette date […]. ATTENTION : dès que la date de la prochaine AGO saisie est dépassée par la date du jour, cette date passe immédiatement
  * en statut "dernière AGO", et la date qui avait avant le statut "dernière AGO" passe dans l'historique des AGO. »
  *
- * LA RÈGLE (point 2) : la dernière et la prochaine AGO ne sont pas STOCKÉES comme telles, elles se DÉDUISENT de l'historique des AGO officielles de la
- * copropriété (`gestion_copropriete_ag`, en ajout seul) — dernière = la plus récente ≤ aujourd'hui, prochaine = la plus proche > aujourd'hui. Le jour où
- * la date du jour dépasse la prochaine, elle DEVIENT la dernière, et l'ancienne dernière reste dans l'historique : sans traitement de nuit.
+ * LA RÈGLE (point 2) : la dernière et la prochaine AGO ne sont pas STOCKÉES comme telles, elles se DÉDUISENT de l'historique des AG de la copropriété
+ * (`gestion_copropriete_ag`, en ajout seul) — 🔴🔴 (Arno, 16/12/2026, 17h18, réponse 4 : « une seule règle partout ») par LA règle de la fiche copropriété
+ * (`datesAgoDuCadre` → `resumeAgCopropriete`) : prochaine = la plus proche AGO officielle à venir ; quand la date du jour l'a DÉPASSÉE (le lendemain), elle
+ * DEVIENT la dernière, et l'ancienne dernière reste dans l'historique : sans traitement de nuit.
  * Saisir une date : AJOUTER une AGO à l'historique, ou CORRIGER celle qu'on remplace (une ligne qui désigne la corrigée, 481) — jamais d'effacement.
  * PUR : l'écran et le serveur l'importent.
  */
@@ -24,11 +26,19 @@ export const LIBELLE_CHAMP_DATE: Record<ChampDateVingt, string> = {
   cloture: 'Date de clôture d’exercice', derniere: 'Dernière AGO', prochaine: 'Prochaine AGO',
 };
 
-/** La dernière AGO (la plus récente ≤ aujourd'hui) et la prochaine (la plus proche > aujourd'hui) d'une liste de dates officielles AAAA-MM-JJ. PUR. */
-export function derniereEtProchaine(officielles: readonly string[], aujourdhui: string): { derniere: string | null; prochaine: string | null } {
-  const tri = [...new Set(officielles)].sort();
-  const passees = tri.filter((d) => d <= aujourdhui);
-  return { derniere: passees.length === 0 ? null : passees[passees.length - 1], prochaine: tri.find((d) => d > aujourdhui) ?? null };
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 17h18, réponse 4) LA DERNIÈRE ET LA PROCHAINE AGO DU CADRE = CELLES DE LA FICHE COPROPRIÉTÉ ════════════════════════════════
+ * « Prochaine AGO : une seule règle partout — la plus proche AGO future de l'historique de la copropriété. » Le cadre (④ dernière, ⑤ prochaine) lit
+ * `resumeAgCopropriete` (la règle du 29/11/2026), comme la fiche copropriété, « Valider la sortie » et la fiche du bien :
+ *   · prochaine = la plus proche AGO officielle à venir (`prochaineAgoLaPlusProche`), le jour même compris ;
+ *   · dernière = la plus récente des AGO tenues et des AGO officielles dont la date est passée (le lendemain de leur date) — jamais la même que la prochaine.
+ * CE QU'IL Y AVAIT (15h48) : une règle propre au cadre, sur les seules dates officielles — l'AGO devenait « dernière » LE JOUR MÊME (la fiche copropriété :
+ * le lendemain). Ces deux dates ne servent qu'au cadre (affichage et saisie) : le suivi (AGO concernée, catégories, dates limites, compteurs) garde TOUTES
+ * les AGO officielles datées (`agosOfficielles`). PUR.
+ */
+export function datesAgoDuCadre(entrees: readonly EntreeAg[], aujourdhui: string): { derniere: string | null; prochaine: string | null } {
+  const r = resumeAgCopropriete(entrees, aujourdhui);
+  return { derniere: r.derniere?.date ?? null, prochaine: r.prochaine?.date ?? null };
 }
 
 /** « 31/12 » (la date de clôture, jour et mois). PUR. */

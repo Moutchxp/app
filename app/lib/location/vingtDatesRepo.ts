@@ -3,7 +3,7 @@ import type { Auteur } from '../gestion/gestes';
 import { SQL_AUJOURDHUI_PARIS } from '../temps/paris';
 import { enregistrerArrete } from './arreteComptesRepo';
 import { entreesAg, nomAuteurAg, pvAgDisponible } from './agCoproprieteRepo';
-import { CHAMPS_DATE_VINGT, derniereEtProchaine, jourMoisFr, LIBELLE_CHAMP_DATE, lireJourMois, modeEcritureAgo, verifierDateAgo, type ChampDateVingt } from './vingtDates';
+import { CHAMPS_DATE_VINGT, datesAgoDuCadre, jourMoisFr, LIBELLE_CHAMP_DATE, lireJourMois, modeEcritureAgo, verifierDateAgo, type ChampDateVingt } from './vingtDates';
 import { colonneExisteMemo } from './sondeLocation';
 import { immeubleDeLAg } from './immeubleAg';
 import { familleDeCategorie } from './bienComplet';
@@ -86,9 +86,10 @@ export async function enregistrerDateVingt(d: Record<string, unknown>, auteur: A
     // le verrou de la copropriété : deux saisies simultanées de la même date ne se croisent pas
     const { rows: c } = await q<{ libelle: string }>('SELECT libelle FROM gestion_copropriete WHERE id = $1 FOR UPDATE', [coproprieteId]);
     if (c[0] === undefined) return { etat: 'refus' as const, motif: MOTIF_COPRO_ABSENTE };
-    const officielles = (await entreesAg({ coproprieteId, cle: null, lotId: null }, q))
-      .filter((e) => e.statut === 'officielle' && e.date !== null && (e.nature ?? 'ago') === 'ago');
-    const dp = derniereEtProchaine(officielles.map((e) => e.date as string), aujourdhui);
+    const entrees = await entreesAg({ coproprieteId, cle: null, lotId: null }, q);
+    const officielles = entrees.filter((e) => e.statut === 'officielle' && e.date !== null && (e.nature ?? 'ago') === 'ago');
+    // 🔴 (Arno, 16/12/2026, réponse 4) la date que le cadre AFFICHE (la règle de la fiche copropriété) : c'est elle qu'on remplace, et que la fenêtre cite
+    const dp = datesAgoDuCadre(entrees, aujourdhui);
     const actuelle = champ === 'derniere' ? dp.derniere : dp.prochaine;
     const mode = modeEcritureAgo(champ, v.date, actuelle);
     const libelle = LIBELLE_CHAMP_DATE[champ];
@@ -97,8 +98,12 @@ export async function enregistrerDateVingt(d: Record<string, unknown>, auteur: A
     if (actuelle !== null && !confirme) {
       return { etat: 'a_confirmer' as const, motif: `La ${DANS_LA_PHRASE[champ]} de « ${c[0].libelle} » est déjà enregistrée (${fr(actuelle)}) : confirmez pour la remplacer par le ${fr(v.date)}.` };
     }
-    // une CORRECTION remplace TOUTES les lignes qui portent la date remplacée (une même AGO peut avoir été saisie depuis plusieurs sorties)
-    const corrigees: (number | null)[] = mode === 'correction' ? officielles.filter((e) => e.date === actuelle).map((e) => e.id) : [null];
+    // une CORRECTION remplace TOUTES les lignes officielles qui portent la date remplacée (une même AGO peut avoir été saisie depuis plusieurs sorties) ;
+    // 🔴 (réponse 4) la dernière affichée peut être une AGO tenue non officielle (la règle de la fiche copropriété la lit) : c'est alors ELLE qu'on corrige
+    const memeDate = (e: { date: string | null; nature?: string }): boolean => e.date === actuelle && (e.nature ?? 'ago') === 'ago';
+    const aCorriger = mode !== 'correction' ? [] : (officielles.some(memeDate) ? officielles : entrees).filter(memeDate).map((e) => e.id);
+    const corrigees: (number | null)[] = aCorriger.length > 0 ? aCorriger : [null];
+    const ecrit: 'ajout' | 'correction' = aCorriger.length > 0 ? 'correction' : 'ajout';
     const type = v.date <= aujourdhui ? 'derniere' : 'prochaine';
     for (const corrige of corrigees) {
       await q(`INSERT INTO gestion_copropriete_ag (copropriete_id, type_ag, statut, date_ag, origine, saisie_par, saisie_par_libelle, nature_ag, corrige_id)
@@ -107,8 +112,8 @@ export async function enregistrerDateVingt(d: Record<string, unknown>, auteur: A
     await q(`INSERT INTO gestion_journal (entite, entite_id, action, valeur_avant, valeur_apres, commentaire, auteur_id, auteur_libelle)
              VALUES ('copropriete', $1, $2, $3, $4, $5, $6, $7)`,
       [coproprieteId, `copropriete_ago_${champ}`, actuelle === null ? null : fr(actuelle), fr(v.date),
-        `${libelle} de « ${c[0].libelle} » : ${actuelle === null ? 'non renseignée' : fr(actuelle)} → ${fr(v.date)} — depuis le suivi des 20 % (${mode === 'ajout' ? 'AGO ajoutée à l’historique' : 'AGO corrigée, l’ancienne reste dans l’historique'})`,
+        `${libelle} de « ${c[0].libelle} » : ${actuelle === null ? 'non renseignée' : fr(actuelle)} → ${fr(v.date)} — depuis le suivi des 20 % (${ecrit === 'ajout' ? 'AGO ajoutée à l’historique' : 'AGO corrigée, l’ancienne reste dans l’historique'})`,
         auteur.id, auteur.libelle]);
-    return { etat: 'ok' as const, data: { champ, valeur: v.date, mode } };
+    return { etat: 'ok' as const, data: { champ, valeur: v.date, mode: ecrit } };
   });
 }

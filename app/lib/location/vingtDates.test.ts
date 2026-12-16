@@ -1,26 +1,43 @@
 import { describe, expect, it } from 'vitest';
-import { derniereEtProchaine, exerciceEnLignes, exerciceEtAgo, jourMoisFr, lireJourMois, modeEcritureAgo, phraseModificationCopro, verifierDateAgo } from './vingtDates';
+import { datesAgoDuCadre, exerciceEnLignes, exerciceEtAgo, jourMoisFr, lireJourMois, modeEcritureAgo, phraseModificationCopro, verifierDateAgo } from './vingtDates';
 import { categorieVingt, suiviVingtPourcent } from './vingtPourcent';
 import type { ArreteComptes } from './arreteComptes';
+import { prochaineAgoLaPlusProche, resumeAgCopropriete, type EntreeAg } from './agCopropriete';
 
 /**
  * 🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la copropriété dans le cadre d'une ligne du 20 % ; la dernière et la prochaine AGO DÉDUITES de
  * l'historique : « dès que la date de la prochaine AGO saisie est dépassée par la date du jour, cette date passe immédiatement en statut "dernière AGO",
  * et la date qui avait avant le statut "dernière AGO" passe dans l'historique des AGO. »
  */
-describe('dernière et prochaine AGO, déduites de l’historique', () => {
-  const HISTO = ['2024-05-14', '2025-05-13', '2026-05-12', '2027-05-11'];
-  it('dernière = la plus récente ≤ aujourd’hui ; prochaine = la plus proche > aujourd’hui', () => {
-    expect(derniereEtProchaine(HISTO, '2026-12-16')).toEqual({ derniere: '2026-05-12', prochaine: '2027-05-11' });
+describe('dernière et prochaine AGO, déduites de l’historique — 🔴🔴 (17h18, réponse 4) par LA règle de la fiche copropriété', () => {
+  let n = 0;
+  /** une AGO de l'historique : saisie depuis le cadre (« fiche copropriété »), officielle ; `saisie` = l'ordre de saisie */
+  const E = (type: 'derniere' | 'prochaine', date: string, o: Partial<EntreeAg> = {}): EntreeAg => ({ id: ++n, type, statut: 'officielle', date, confirmation: false,
+    origine: 'fiche_copropriete', saisieLe: `2026-01-01T10:00:${String(n % 60).padStart(2, '0')}.000Z`, saisiePar: '_TEST', sortieId: null, aRattacher: false, nature: 'ago', ...o });
+  // trois AGO tenues (saisies comme « dernière »), la prochaine annoncée (saisie comme « prochaine »)
+  const HISTO = [E('derniere', '2024-05-14'), E('derniere', '2025-05-13'), E('derniere', '2026-05-12'), E('prochaine', '2027-05-11')];
+  it('dernière = la plus récente AGO tenue ; prochaine = la plus proche AGO officielle à venir', () => {
+    expect(datesAgoDuCadre(HISTO, '2026-12-16')).toEqual({ derniere: '2026-05-12', prochaine: '2027-05-11' });
   });
-  it('🔴 le jour de l’AGO, elle devient la dernière (sans traitement de nuit) ; l’ancienne dernière reste dans l’historique', () => {
-    expect(derniereEtProchaine(HISTO, '2027-05-10')).toEqual({ derniere: '2026-05-12', prochaine: '2027-05-11' });
-    expect(derniereEtProchaine(HISTO, '2027-05-11')).toEqual({ derniere: '2027-05-11', prochaine: null });
-    expect(HISTO).toContain('2026-05-12'); // rien n'est effacé
+  it('🔴 « dès que la date […] est DÉPASSÉE par la date du jour » : le jour même, l’AGO est encore la prochaine ; le LENDEMAIN, elle devient la dernière (sans traitement de nuit) ; l’ancienne dernière reste dans l’historique', () => {
+    expect(datesAgoDuCadre(HISTO, '2027-05-10')).toEqual({ derniere: '2026-05-12', prochaine: '2027-05-11' });
+    // CE QU'IL Y AVAIT (15h48) : le jour même, elle était déjà la dernière (la fiche copropriété : le lendemain) — une seule règle désormais
+    expect(datesAgoDuCadre(HISTO, '2027-05-11')).toEqual({ derniere: '2026-05-12', prochaine: '2027-05-11' });
+    expect(datesAgoDuCadre(HISTO, '2027-05-12')).toEqual({ derniere: '2027-05-11', prochaine: null });
+    expect(resumeAgCopropriete(HISTO, '2027-05-12').historique.map((e) => e.date)).toContain('2026-05-12'); // rien n'est effacé
   });
-  it('plusieurs AGO à venir : la plus proche ; doublons et désordre sans effet ; rien : null', () => {
-    expect(derniereEtProchaine(['2028-05-01', '2027-05-11', '2027-05-11', '2025-01-01'], '2026-12-16')).toEqual({ derniere: '2025-01-01', prochaine: '2027-05-11' });
-    expect(derniereEtProchaine([], '2026-12-16')).toEqual({ derniere: null, prochaine: null });
+  it('🔴 deux AGO à venir saisies DANS LE DÉSORDRE : la plus PROCHE, quel que soit l’ordre de saisie ; doublons sans effet ; une AGE ou une date projetée n’y entrent jamais ; rien : null', () => {
+    const proche = '2027-05-11'; const loin = '2028-05-16';
+    for (const h of [[E('prochaine', proche), E('prochaine', loin)], [E('prochaine', loin), E('prochaine', proche)], [E('prochaine', proche), E('prochaine', loin), E('prochaine', proche)]]) {
+      expect(datesAgoDuCadre(h, '2026-12-16').prochaine).toBe(proche);
+    }
+    expect(datesAgoDuCadre([E('prochaine', '2027-02-01', { nature: 'age' }), E('prochaine', '2027-03-01', { statut: 'projetee' }), E('prochaine', loin)], '2026-12-16').prochaine).toBe(loin);
+    expect(datesAgoDuCadre([], '2026-12-16')).toEqual({ derniere: null, prochaine: null });
+  });
+  it('🔴 la même date que la fiche copropriété et la fiche du bien : une seule fonction, `prochaineAgoLaPlusProche`', () => {
+    const h = [E('derniere', '2026-05-12'), E('prochaine', '2027-05-11'), E('prochaine', '2028-05-16')];
+    expect([datesAgoDuCadre(h, '2026-12-16').prochaine, resumeAgCopropriete(h, '2026-12-16').prochaine?.date, prochaineAgoLaPlusProche(h, '2026-12-16')?.date])
+      .toEqual(['2027-05-11', '2027-05-11', '2027-05-11']);
   });
 });
 
