@@ -1987,6 +1987,53 @@ les baux passés. » (Aucune heure dans le message : le lot est daté du 16/12, 
   (`EcransLocation.tsx`), « N logements concernés » des digicodes (`DigicodesCopropriete.tsx`) — comptent-ils des annexes ? À dire à Arno.
 - Contrôles : § 6 (« Contrôles du 16/12, réponses d'Arno »).
 
+### 16/12/2026, 15h48 — 20 % à restituer : clôture, dernière et prochaine AGO saisies dans le cadre ; l'AGO concernée ; « N logements et M annexes » des copropriétés (recette)
+
+Arno, mot pour mot (15h48) : « il faut créer 2 nouvelles catégories : 1/ "date clôture exercice" qui permet de connaître ou de saisir la date de clôture
+des comptes du syndic de copropriété (donc en dessous on doit pouvoir saisir ou modifier cette date, qui vient directement instruire la fiche copropriété) ;
+2/ "prochaine AGO" : en dessous on doit pouvoir saisir et/ou modifier cette date qui, une fois enregistrée, vient automatiquement remonter dans la fiche de
+copropriété. […] ATTENTION : dès que la date de la prochaine AGO saisie est dépassée par la date du jour, cette date passe immédiatement en statut "dernière
+AGO", et la date qui avait avant le statut "dernière AGO" passe dans l'historique des AGO. […] Si une date déjà saisie est modifiée, il faut afficher une
+modale expliquant que modifier une date ici la modifiera aussi pour l'ensemble des biens de la copropriété gérés […]. L'AGO concernée par la restitution des
+20 % est la dernière qui inclut le dernier jour de présence du locataire dans son exercice. » Sur la fiche syndic et les digicodes : « même règle que partout,
+afficher « N logements et M annexes » (annexes jamais comptées comme logements) ».
+
+- **ÉTAPE 0 (lecture seule), l'état d'avant** : la clôture = `gestion_copropriete.arrete_comptes_jour / _mois` (512), UNE valeur courante (UPDATE),
+  l'historique au journal (`copropriete_arrete_comptes`, avant / après), écrite par `enregistrerArrete` (fiche copropriété, confirmation avant de
+  remplacer) ; les AGO = `gestion_copropriete_ag` (475 / 481 / 483), EN AJOUT SEUL (déclencheur), corrections par `corrige_id`, type `derniere` /
+  `prochaine`, statut `officielle` / `projetee`, écrites par la sortie, la fiche du bien et la fiche copropriété (`enregistrerAgOfficielle`, sans journal) ;
+  la « projetée » n'est jamais stockée (`agoApres`). Le 20 % : `lireSuiviVingtPourcent` ; cadre = sortie, exercice, dernière AGO, montant (ni clôture —
+  retirée le 25/11 —, ni prochaine) ; « Exercice concerné » = `clotureExercice` (la première clôture ≥ la sortie : DÉJÀ la règle d'Arno) ; les catégories
+  (`categorieVingt` — Dates manquantes, Alerte en retard, Urgence, AGO passée, AGO < 1 mois, AGO > 1 mois) suivent `suiviVingtPourcent.ago` = la première AGO
+  après la clôture, projetée sinon ; sans clôture : une AGO provisoire après la validation (décision du 26/11, « date provisoire — arrêté manquant »).
+  Aucun lien lot → copropriété en base : la clé d'immeuble (`immeubleDeLAg` → `coproprieteDeCle`).
+- **`6f183e06`** (compteurs) — fiche syndic : le total compte les LOTS en gestion, chaque annexe (rattachée comprise) dans « annexes » (« 3 logements et 2
+  annexes en gestion » ; un autre type garde son nom) ; les adresses comptent toujours les biens. Digicodes : « 2 logements et 1 annexe concernés », la
+  sélection, la ligne de chaque propriétaire (un garage loué à part n'est plus un logement).
+- **`f809a477`** (points 1-2) — le cadre de chaque ligne (Gestion = Location) : DATE DE SORTIE · DATE DE CLÔTURE EXERCICE (jj/mm) · DERNIÈRE AGO · PROCHAINE
+  AGO · EXERCICE CONCERNÉ · MONTANT RETENU ; chaque date avec sa saisie et « Enregistrer » (`vingt-date`, route Location), écrite sur la COPROPRIÉTÉ : la
+  clôture par `enregistrerArrete` ; une AGO AJOUTÉE à l'historique ou CORRIGÉE (une ligne par ligne remplacée, toutes celles qui portent la date ; jamais
+  d'effacement), origine « fiche copropriété », une ligne au journal de la copropriété (`copropriete_ago_derniere` / `_prochaine`, avant / après, auteur).
+  Dernière / prochaine DÉDUITES de l'historique (la plus récente ≤ aujourd'hui, la plus proche > aujourd'hui : la prochaine dépassée devient la dernière
+  sans traitement de nuit). Règle pure `app/lib/location/vingtDates.ts`, écriture `vingtDatesRepo.ts`.
+- **`8ecec6b2`** (point 3) — le cadre dit « Exercice clos le 31/12/2026 → AGO du 12/05/2027 » (« (estimée) » si projetée ; « → AGO inconnue » ; « Exercice
+  inconnu (date de clôture manquante) ») ; c'est cette AGO qui range la ligne. Épreuves : les deux exemples d'Arno, sortie le jour de la clôture, clôture
+  au 30/06, AGO concernée déjà passée, chaque catégorie. « Restitutions faites » : inchangé (`libelleExercice`).
+- **`2a6ba07f`** (points 4-5-6) — une date DÉJÀ enregistrée : la fenêtre « Cette date est celle de la copropriété « X » : la modifier ici la modifie aussi
+  pour ses N biens gérés. » (+ ancienne → nouvelle), « Revenir » (focus, saisie gardée, Échap) / « Valider » ; une première saisie part sans fenêtre ; le
+  serveur refuse toujours un remplacement non confirmé. N = `biensGeresDesCoproprietes` (biens du portefeuille, une annexe rattachée dans son bien). Bien
+  sans copropriété : champs visibles, INACTIFS, « Créez d'abord la copropriété » (« Créer la copropriété » reste). Enregistrée : l'écran se relit, la ligne
+  change de catégorie, les compteurs suivent, sans rechargement.
+- **Migration : aucune.** (Les AGO saisies du 20 % prennent l'origine « fiche copropriété » ; l'entité de journal `copropriete` était déjà admise. La 570
+  reste libre.)
+- ⚠️ À DIRE À ARNO / À TRANCHER : ① SANS date de clôture, la ligne garde sa catégorie sur une date PROVISOIRE (décision du 26/11) — le cadre dit
+  « Exercice inconnu (date de clôture manquante) » : la ranger plutôt en « Dates manquantes » ? ② la fiche syndic compte désormais les annexes rattachées
+  (avant : invisibles) ; ③ côté LOCATION, l'hôte des confirmations affiche « ✓ Modification enregistrée » après chaque date (comme après le montant des
+  20 %) — à garder, ou un « ✓ Enregistré » discret (comme les Compléments, 15/12, 23h52) ? ④ `lireProchaineAg` (fiche du bien) prend la prochaine AGO la
+  plus récemment SAISIE, le 20 % et la fiche copropriété la plus PROCHE : écart possible, non touché ; ⑤ les digicodes : une annexe RATTACHÉE (même
+  détachée) n'est pas dans la liste des destinataires (comportement d'avant, non touché).
+- Contrôles : § 6 (« Contrôles du 16/12, 15h48 »).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -2351,9 +2398,11 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (16/12/2026, matin)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (les réponses d'Arno au lot de 11h50 consignées), qui suit **`7bd1a8f1`** (une
-  annexe n'est jamais présentée ni comptée comme un logement : carte « Annexe · <type> » de la fiche propriétaire, comptes de l'Historique, recette
-  seulement), `2333875a` (le lot de 11h50 consigné), **`ecd5b9f2`** (fiche locataire : un logement
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 15h48 consigné), qui suit **`2a6ba07f`**, **`8ecec6b2`**, **`f809a477`**
+  (20 % à restituer : la clôture, la dernière et la prochaine AGO saisies dans le cadre, l'AGO concernée, la fenêtre de modification — recette seulement),
+  **`6f183e06`** (« N logements et M annexes » de la fiche syndic et des digicodes), `386c7e3a` (les réponses d'Arno au lot de 11h50 consignées),
+  **`7bd1a8f1`** (une annexe n'est jamais présentée ni comptée comme un logement : carte « Annexe · <type> » de la fiche propriétaire, comptes de
+  l'Historique, recette seulement), `2333875a` (le lot de 11h50 consigné), **`ecd5b9f2`** (fiche locataire : un logement
   + ses annexes dans un seul cadre, « Ses annexes », recette seulement), `61114669` (le lot de 11h08 consigné), **`399689ef`** (20 % à restituer : les deux
   sous-catégories de « Dates / copropriétés manquantes », recette seulement), `f25f50d2` (le lot de 10h21 consigné), **`100b4a9d`** (les coordonnées du
   propriétaire dans la ligne dépliée des Compléments, recette seulement), `86745779` (le lot de 23h52 consigné), **`7028e914` à `57ba539b`** (les
@@ -2363,9 +2412,9 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
 - `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
   même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
-  mis en production. Soit **18 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
-  `07286686`, `57ba539b`, `86745779`, `100b4a9d`, `f25f50d2`, `399689ef`, `61114669`, `ecd5b9f2`, `2333875a`, `7bd1a8f1` et ce fichier ; aucun n'est en
-  production, aucune migration.
+  mis en production. Soit **23 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
+  `07286686`, `57ba539b`, `86745779`, `100b4a9d`, `f25f50d2`, `399689ef`, `61114669`, `ecd5b9f2`, `2333875a`, `7bd1a8f1`, `386c7e3a`, `6f183e06`,
+  `f809a477`, `8ecec6b2`, `2a6ba07f` et ce fichier ; aucun n'est en production, aucune migration.
 - La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
   production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
@@ -2929,14 +2978,40 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   vérifications, aucun écart, aucune erreur de console** (`G2-ecran-PH-*.sortie.txt`), après la correction du débordement à 390 px trouvé au premier
   passage (`G2-ecran-premier-passage-debordement-390.sortie.txt`). Captures `P-*`, `H-*` : `.captures/annexes-cadre-unique/`.
 
+### Contrôles du 16/12, 15h48 (`6f183e06`, `f809a477`, `8ecec6b2`, `2a6ba07f` : les dates du 20 % dans le cadre, les comptes de copropriété)
+
+- `npm test` (`tsc` compris), à chaque commit et sur l'arbre final : **2 225 fichiers, 32 375 réussis**, 21 ignorés (`.captures/vingt-pourcent-dates/C4-suite-entiere.sortie.txt`).
+  Une garde a rougi en route (`exemplesChamps.test.ts` : l'exemple d'un champ de la tuile Location commence par « ex. ») : « ex. 31/12 », le format au
+  libellé accessible.
+- Épreuves neuves : `vingtDates.test.ts` (dernière / prochaine déduites, la prochaine dépassée devient la dernière ; saisies ; ajout ou correction ;
+  l'exercice concerné et les catégories sur les exemples d'Arno, sortie le jour de la clôture, clôture au 30/06, AGO concernée passée ; la phrase de la
+  fenêtre), `vingtDatesRepo.test.ts` (base simulée : la clôture par l'écriture de la fiche, l'AGO ajoutée / corrigée, toutes les lignes de la date remplacée,
+  le journal, `a_confirmer` sans rien écrire, les refus ; les biens gérés), `VingtPourcent.test.tsx` (+7 : le cadre, la saisie et le geste, la fenêtre,
+  « Revenir » / Échap / « Valider », le bien sans copropriété, le changement de catégorie et les compteurs), `adressesCoproSyndic.test.ts`,
+  `digicodesEnvoi.test.ts`, `DigicodesCopropriete.test.tsx` (les comptes « N logements et M annexes »). Les épreuves d'avant qui décrivaient l'ancien
+  cadre (quatre rubriques) : mises à l'ordre demandé.
+- Sur la base de recette, en transaction ANNULÉE, seul : `vingtDates.itest.ts` (2/2 — la clôture, la dernière et la prochaine AGO, le remplacement
+  confirmé, l'ancienne ligne gardée, le journal ; un vrai « Nouveau bien » à l'adresse d'une copropriété d'essai = 1 bien géré) ; aucun reste (copropriété,
+  lot, propriétaire, journal : 0 — `C4-aucun-reste.sortie.txt`). Golden `pipeline.itest.ts` seul : **11/11**.
+- `npm run verif:build` VERT (Turbopack 55 s, webpack 78 s, migrations sur base vide 10 s — `.captures/verif-build/2026-12-16-1640-*`) ; `/admin/login` 200
+  (recette 3000) ; `tsconfig.json` identique à HEAD, `next-env.d.ts` remis.
+- À l'écran : les compteurs de la fiche syndic 56 (recette 3000 EN LECTURE, 1 280 et 390 px, clair et sombre) — « 8 logements et 1 annexe en gestion »,
+  « Total : 4 logements et 1 annexe en gestion » : 13 vérifications conformes (`C1-ecran.sortie.txt`). Le 20 % (serveur JETABLE 3100, base de recette,
+  effacé ensuite ; Location ET Gestion ; 1 280 et 390 px, clair et sombre ; données réelles ; tout envoi arrêté, l'enregistrement de la scène D SIMULÉ —
+  jamais parti — et sa relecture remplacée au vol) : le cadre de la sortie 10, la fenêtre de la sortie 5 (« … pour ses 23 biens gérés », « Revenir »), la
+  sortie 4 sans copropriété, la sortie 2 qui passe de « Dates manquantes » à « AGO > 1 mois » sans rechargement : **130 vérifications, aucun écart, aucune
+  erreur de console** (`D2-ecran-*.sortie.txt`). Captures `A-*`, `B-*`, `C-*`, `D-*`, `C1-syndic-56-*` : `.captures/vingt-pourcent-dates/`.
+
 ### Prochaine action immédiate
 
 - **Le contrôle des annexes en production (16/12, 11h50)** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
   `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-annexes-en-logement-lecture-seule.sh` ; la sortie se range à côté du script. Elle confirme
   la cause sur le 549 (catégories, liens d'annexe, journal) et liste les données mal classées : s'il y en a, préparer le script de correction rejouable
   (`--essai` / `--appliquer`, journalisé avec l'ancienne valeur), à lancer après l'accord d'Arno. La correction de l'affichage (`ecd5b9f2`, puis
-  `7bd1a8f1` après les réponses d'Arno aux points ① à ③) : en recette seulement, aucune migration. Reste à lui dire : les deux comptes « logements » de
-  copropriété repérés et non touchés (§ 3, « 16/12/2026, après 11h50 »).
+  `7bd1a8f1` après les réponses d'Arno aux points ① à ③) : en recette seulement, aucune migration. Les deux comptes « logements » de copropriété : faits
+  à sa demande (`6f183e06`, 15h48).
+- **Les dates du 20 % dans le cadre (16/12, 15h48, `f809a477` → `2a6ba07f`) : en recette seulement**, aucune migration. Les cinq points ① à ⑤ du § 3
+  (« 16/12/2026, 15h48 ») sont à dire à Arno — d'abord ① : sans date de clôture, la ligne garde sa date provisoire (26/11) ou passe en « Dates manquantes » ?
 - **Les deux sous-catégories du 20 % (16/12, 11h08, `399689ef`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno
   le décidera. À savoir pour l'essayer en recette : un envoi y est SIMULÉ (« recette-… ») et ne compte donc pas — la ligne reste dans « Aucune demande en
   cours » ; le passage se voit en production (et dans `D-1280-clair-apres-envoi.png`). § 3, « 16/12/2026, 11h08 ».
