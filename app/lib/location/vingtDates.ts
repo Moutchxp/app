@@ -20,7 +20,8 @@ import type { SuiviVingt } from './vingtPourcent';
 export type ChampDateVingt = 'cloture' | 'derniere' | 'prochaine';
 export const CHAMPS_DATE_VINGT: readonly ChampDateVingt[] = ['cloture', 'derniere', 'prochaine'];
 export const LIBELLE_CHAMP_DATE: Record<ChampDateVingt, string> = {
-  cloture: 'Date de clôture exercice', derniere: 'Dernière AGO', prochaine: 'Prochaine AGO',
+  // 🔴 (Arno, 16/12/2026, 17h18) « date de clôture d'exercice » : le titre de la case ② (avant : « Date de clôture exercice »)
+  cloture: 'Date de clôture d’exercice', derniere: 'Dernière AGO', prochaine: 'Prochaine AGO',
 };
 
 /** La dernière AGO (la plus récente ≤ aujourd'hui) et la prochaine (la plus proche > aujourd'hui) d'une liste de dates officielles AAAA-MM-JJ. PUR. */
@@ -87,8 +88,6 @@ export function phraseModificationCopro(nom: string, biens: number | null | unde
   const pour = biens === null || biens === undefined || biens < 1 ? 'pour tous ses biens gérés' : biens === 1 ? 'pour son bien géré' : `pour ses ${biens} biens gérés`;
   return `Cette date est celle de la copropriété « ${nom} » : la modifier ici la modifie aussi ${pour}.`;
 }
-/** 🔴 (Arno, 16/12/2026, point 5) un bien sans copropriété : les champs sont là, inactifs, et disent quoi faire d'abord. */
-export const MOT_CREER_COPRO_DABORD = 'Créez d’abord la copropriété';
 
 /**
  * ══ 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) EXERCICE CONCERNÉ — calculé, jamais saisi ═══════════════════════════════════════════════════════════════════
@@ -105,3 +104,18 @@ export function exerciceEtAgo(s: SuiviVingt): string {
   if (s.etat !== 'ok') return `${e} → AGO inconnue`;
   return `${e} → AGO du ${fr(s.ago.date)}${s.ago.statut === 'projetee' ? ' (estimée)' : ''}`;
 }
+
+/**
+ * 🔴🔴 (Arno, 16/12/2026, 17h18) la case ③ « Exercice concerné », sur DEUX lignes courtes : « Clos le 31/12/2026 » puis « → AGO du 12/05/2027 » (« estimée » en
+ * petit si l'AGO n'est pas connue) ; aucune AGO : « → AGO inconnue » ; la clôture manque : `null` (la case dit « À renseigner » et « date de clôture
+ * manquante »). La même AGO que `exerciceEtAgo`. PUR.
+ */
+export function exerciceEnLignes(s: SuiviVingt): { cloture: string; ago: string; estimee: boolean } | null {
+  if (s.exercice === null) return null;
+  return { cloture: `Clos le ${fr(s.exercice)}`, ago: s.etat === 'ok' ? `→ AGO du ${fr(s.ago.date)}` : '→ AGO inconnue', estimee: s.etat === 'ok' && s.ago.statut === 'projetee' };
+}
+/** 🔴 (Arno, 16/12/2026, 17h18) une valeur manquante : ce mot seul, en orange — « jamais un long texte qui casse la case ». */
+export const MOT_A_RENSEIGNER = 'À renseigner';
+/** 🔴 (Arno, 16/12/2026, 17h18) le bandeau d'un bien sans copropriété, en haut du cadre (avec « Créer la copropriété ») — il remplace la mention « Créez
+ *  d'abord la copropriété » que portait chacun des trois champs inactifs (15h48). */
+export const BANDEAU_SANS_COPRO = 'Créez d’abord la copropriété pour saisir ces dates';

@@ -430,10 +430,9 @@ export const MOTIF_SANS_513 = 'La restitution des 20 % s’enregistre après la 
  * - CALCULÉ : 20 % du dépôt de garantie des conditions d'entrée du bail (en centimes), arrondi au centime ;
  * - SAISI : entré à la main (dépôt inconnu, ou montant corrigé) ;
  * - ENREGISTRÉ (migration 516) à la validation de la sortie ou depuis la ligne, la dernière saisie fait foi ; à défaut, calculé à la lecture si le
- *   dépôt est connu ; sinon « Montant des 20 % à saisir ».
+ *   dépôt est connu ; sinon la case du cadre dit « À renseigner » (🔴 Arno, 16/12/2026, 17h18 ; avant : « Montant des 20 % à saisir »).
  */
 export interface MontantVingt { montant: number; origine: 'calcule' | 'saisi'; depot: number | null }
-export const MONTANT_VINGT_A_SAISIR = 'Montant des 20 % à saisir';
 export const MOTIF_MONTANT_VINGT_OBLIGATOIRE = 'Saisissez le montant des 20 % retenus (en euros) : le dépôt de garantie n’est pas connu, ou le montant est vide.';
 /** 🔴 (Arno, 25/11/2026, 23h12) les refus du montant des 20 % saisi dans « Valider la sortie » (dits sous le champ). */
 export const MOTIF_MONTANT_VINGT_NUL = 'Le montant des 20 % retenus doit être supérieur à 0 €.';

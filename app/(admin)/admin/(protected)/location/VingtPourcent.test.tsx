@@ -59,8 +59,13 @@ const { CSS_VINGT_POURCENT, EcranVingtPourcent } = await import('./VingtPourcent
 const { texteConfirmationRestitution } = await import('../../../../lib/location/vingtPourcent');
 const { BoutonVingtPourcent } = await import('./BoutonVingtPourcent');
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-/** 🔴🔴 (Arno, 16/12/2026, 15h48) le cadre d'une ligne : DATE DE SORTIE · DATE DE CLÔTURE EXERCICE · DERNIÈRE AGO · PROCHAINE AGO · EXERCICE CONCERNÉ · MONTANT RETENU */
-const CADRE_16_12 = ['Date de sortie', 'Date de clôture exercice', 'Dernière AGO', 'Prochaine AGO', 'Exercice concerné', 'Montant retenu (20 %)'];
+/**
+ * 🔴🔴 (Arno, 16/12/2026, 17h18) le cadre d'une ligne, SIX cases dans cet ordre : « 1. date de sortie, 2. date de clôture d'exercice, 3. date d'exercice
+ * concerné, 4. dernière AGO, 5. prochaine AGO, 6. montant retenu » (avant, 15h48 : clôture, dernière, prochaine, puis l'exercice)
+ */
+const CADRE_17_18 = ['Date de sortie', 'Date de clôture d’exercice', 'Exercice concerné', 'Dernière AGO', 'Prochaine AGO', 'Montant retenu (20 %)'];
+/** la valeur d'une case (sa ligne de valeur seule : ni la note, ni l'action), espaces normalisés */
+const valeurCase = (r: Element, cle: string): string | undefined => r.querySelector(`[data-vgp-case="${cle}"] [data-vgp-case-valeur]`)?.textContent?.replace(/\s+/g, ' ').trim();
 
 const LU: SuiviVingtLu = {
   aujourdhui: '2026-11-23',
@@ -143,8 +148,9 @@ describe('point 3 — l’écran « 20 % à restituer »', () => {
     const a = container.querySelector('[data-vgp-sortie="5"]')!;
     expect(a.textContent).toContain('1 rue A, 92800 Puteaux');
     // 🔴 (Arno, 24/11/2026, 23h16) deux lignes + détail : l'arrêté a sa rubrique dans le détail ; l'AGO est sur la ligne, en court
-    // 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) l'exercice ET l'AGO qui concerne la restitution (projetée : « estimée »)
-    expect(a.querySelector('[data-vgp-exercice]')?.textContent).toBe('Exercice clos le 31/12/2026 → AGO du 25/03/2027 (estimée)');
+    // 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) l'exercice ET l'AGO qui concerne la restitution ; 🔴🔴 (17h18) sur deux lignes courtes, « estimée » en petit
+    expect(valeurCase(a, 'exercice')).toBe('Clos le 31/12/2026 → AGO du 25/03/2027 estimée');
+    expect(a.querySelector('[data-vgp-exercice] [data-vgp-estimee]')?.textContent).toBe('estimée');
     expect(a.querySelector('[data-vgp-arrete]')).toBeNull(); // 🔴 (25/11/2026) rubrique retirée : doublon de « Exercice clos le … »
     expect(a.querySelector('[data-vgp-ago]')?.textContent).toBe('AGO vers mars 2027 (projetée)');
     // 🔴 (Arno, 24/11/2026, 23h40) la date limite et son compte à rebours sur la 3e ligne ; le détail ne les répète plus
@@ -158,8 +164,8 @@ describe('point 3 — l’écran « 20 % à restituer »', () => {
     // sans date : la sortie 6 n'a de ligne que dans le détail du bloc de sa copropriété (« Dates / copropriétés manquantes »)
     expect(container.querySelector('[data-vgp-sortie="6"]')).toBeNull();
     // 🔴 (Arno, 30/11/2026, 20h42) seul de son bloc : l'encadré des autres catégories dit le manque (« Aucune AGO officielle »)
-    // 🔴 (Arno, 16/12/2026, 15h48) la valeur, puis sa saisie dessous : la valeur se lit seule
-    expect(container.querySelector('[data-vgp-concerne="6"] [data-vgp-derniere-ago] [data-vgp-date-valeur]')?.textContent).toBe('Aucune AGO officielle');
+    // 🔴🔴 (Arno, 16/12/2026, 17h18) « Valeur manquante : « À renseigner » en orange […], jamais un long texte qui casse la case » (avant : « Aucune AGO officielle »)
+    expect(container.querySelector('[data-vgp-concerne="6"] [data-vgp-derniere-ago] [data-vgp-date-valeur]')?.textContent).toBe('À renseigner');
   });
 });
 
@@ -384,8 +390,9 @@ describe('🔴🔴 Arno (24/11/2026, 23h16) — deux lignes qui se déploient', 
     const detail = a.querySelector('[data-vgp-detail]')!.textContent ?? '';
     for (const deja of ['1 rue A, 92800 Puteaux', 'DUPONT Alice', 'AGO vers mars 2027']) expect(detail).not.toContain(deja);
     // 🔴 (Arno, 24/11/2026, 23h40) ni la date limite ni les jours restants : ils sont sur la ligne
-    // 🔴 (22h06) + le montant des 20 % ; 🔴🔴 (Arno, 16/12/2026, 15h48) + la clôture et la prochaine AGO, dans l'ordre demandé
-    expect([...a.querySelectorAll('[data-vgp-detail] dt')].map((x) => x.textContent)).toEqual(['Copropriété', ...CADRE_16_12]);
+    // 🔴 (22h06) + le montant des 20 % ; 🔴🔴 (Arno, 16/12/2026, 17h18) six cases dans l'ordre d'Arno ; la copropriété (qui n'est pas l'adresse) au-dessus
+    expect([...a.querySelectorAll('[data-vgp-detail] dt')].map((x) => x.textContent)).toEqual(CADRE_17_18);
+    expect(a.querySelector('[data-vgp-detail] [data-vgp-copropriete]')?.textContent).toBe('Copropriété : Copro A');
     expect(detail).not.toContain('25/04/2027');
     await act(async () => { (a.querySelector('[data-vgp-adresse]') as HTMLElement).click(); });
     expect((a.querySelector('[data-vgp-detail]') as HTMLElement).hidden).toBe(true);
@@ -450,7 +457,7 @@ describe('🔴🔴 Arno (24/11/2026, 23h40) — « Dates / copropriétés manqua
     const sansEchanges = (el: Element | null): string | null => { if (el === null) return null; const x = el.cloneNode(true) as HTMLElement; x.querySelectorAll('[data-vgp-concerne-echanges]').forEach((n) => n.remove()); return x.textContent; };
     // 🔴 (Arno, 30/11/2026, 20h42) la tête du locataire (nom, logement s'il diffère, état, « Faire restitution »), puis l'encadré des autres catégories
     expect(c.querySelector('[data-vgp-concerne="6"] .vgp-concerne-tete')?.textContent).toBe('MARTIN Paul — 2 rue B — Sans dateFaire restitution');
-    expect([...c.querySelectorAll('[data-vgp-concerne="6"] [data-vgp-encadre-sortie] dt')].map((x) => x.textContent)).toEqual(CADRE_16_12);
+    expect([...c.querySelectorAll('[data-vgp-concerne="6"] [data-vgp-encadre-sortie] dt')].map((x) => x.textContent)).toEqual(CADRE_17_18);
     expect(c.querySelector('[data-vgp-concerne="6"] [data-vgp-date-sortie]')?.textContent).toBe('01/10/2026');
     expect(sansEchanges(c.querySelector('[data-vgp-concerne="6"] .vgp-coords-ligne'))).toContain('Envoyer un mail');
     expect(c.querySelector('[data-vgp-concerne="6"] [data-vgp-echanges="0"]')).not.toBeNull();
@@ -570,7 +577,7 @@ describe('🔴🔴 Arno (24/11/2026, 23h53) — aucun doublon', () => {
       expect(detail).not.toContain(li.querySelector('[data-vgp-limite]')?.getAttribute('data-vgp-limite')?.split('-').reverse().join('/'));
     }
     expect(container.querySelector('[data-vgp-sortie="5"] [data-vgp-copropriete]')).toBeNull(); // « 1 rue A » = l'adresse de la ligne
-    expect(container.querySelector('[data-vgp-sortie="7"] [data-vgp-copropriete]')?.textContent).toBe('Copro C'); // un vrai nom : gardé
+    expect(container.querySelector('[data-vgp-sortie="7"] [data-vgp-copropriete]')?.textContent).toBe('Copropriété : Copro C'); // un vrai nom : gardé (au-dessus des cases)
   });
 });
 
@@ -1400,9 +1407,11 @@ describe('🔴 Arno (25/11/2026) — « Arrêté des comptes » retiré du déta
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     const a = container.querySelector('[data-vgp-sortie="5"] [data-vgp-detail]')!;
     expect([...a.querySelectorAll('dt')].map((x) => x.textContent)).not.toContain('Arrêté des comptes');
-    // 🔴🔴 (Arno, 16/12/2026, 15h48, point 3) « Exercice clos le 31/12/2026 → AGO du … » ; la clôture inconnue : « (date de clôture manquante) »
-    expect(a.querySelector('[data-vgp-exercice]')?.textContent).toBe('Exercice clos le 31/12/2026 → AGO du 25/03/2027 (estimée)');
-    expect(container.querySelector('[data-vgp-sortie="7"] [data-vgp-exercice]')?.textContent).toBe('Exercice inconnu (date de clôture manquante)');
+    // 🔴🔴 (Arno, 16/12/2026, 17h18) « Clos le 31/12/2026 » / « → AGO du … » ; la clôture inconnue : « À renseigner » et « date de clôture manquante »
+    expect(valeurCase(a, 'exercice')).toBe('Clos le 31/12/2026 → AGO du 25/03/2027 estimée');
+    const sept = container.querySelector('[data-vgp-sortie="7"]')!;
+    expect(valeurCase(sept, 'exercice')).toBe('À renseigner');
+    expect(sept.querySelector('[data-vgp-exercice] [data-vgp-note-cloture]')?.textContent).toBe('date de clôture manquante');
     expect(container.querySelectorAll('[data-vgp-arrete]')).toHaveLength(0);
   });
 });
@@ -1951,9 +1960,13 @@ describe('🔴🔴 Arno (25/11/2026, 22h06) — le montant des 20 % retenus', ()
       { ...LU.lignes[1], montantVingt: { montant: 380, origine: 'saisi', depot: null } }, { ...LU.lignes[0], sortieId: 15, lotId: 15, montantVingt: null }] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     const dd = (id: number) => container.querySelector(`[data-vgp-sortie="${id}"] [data-vgp-montant-vingt]`)!;
-    expect(dd(5).textContent).toBe('400,00 € (calculé : 20 % de 2 000,00 €)');
-    expect(dd(7).textContent).toBe('380,00 € (saisi à la main)');
-    expect(dd(15).querySelector('[data-vgp-montant-a-saisir]')?.textContent).toContain('Montant des 20 % à saisir');
+    // 🔴🔴 (Arno, 16/12/2026, 17h18) la case ⑥ : le montant en gras, son origine en note dessous ; manquant : « À renseigner » et « Saisir » (replié)
+    expect([dd(5).querySelector('[data-vgp-case-valeur]')?.textContent, dd(5).querySelector('[data-vgp-montant-origine]')?.textContent]).toEqual(['400,00 €', 'calculé : 20 % de 2 000,00 €']);
+    expect([dd(7).querySelector('[data-vgp-case-valeur]')?.textContent, dd(7).querySelector('[data-vgp-montant-origine]')?.textContent]).toEqual(['380,00 €', 'saisi à la main']);
+    expect(dd(5).querySelector('[data-vgp-case-ouvrir]')).toBeNull(); // enregistré : il ne se modifie pas ici (ajout seul, 516)
+    expect(dd(15).querySelector('[data-vgp-case-valeur]')?.textContent).toBe('À renseigner');
+    expect(dd(15).querySelector('input')).toBeNull();
+    await act(async () => { (dd(15).querySelector('[data-vgp-case-ouvrir="montant"]') as HTMLElement).click(); });
     const champ = dd(15).querySelector('input[data-vgp-montant-champ]') as HTMLInputElement;
     expect(champ.getAttribute('placeholder')).toBe('ex. 400,00');
     await act(async () => {
@@ -1961,7 +1974,7 @@ describe('🔴🔴 Arno (25/11/2026, 22h06) — le montant des 20 % retenus', ()
       champ.dispatchEvent(new Event('input', { bubbles: true }));
     });
     const avant = lectures.length;
-    await act(async () => { (dd(15).querySelector('[data-vgp-montant-enregistrer]') as HTMLElement).click(); });
+    await act(async () => { (dd(15).querySelector('[data-vgp-case-enregistrer="montant"]') as HTMLElement).click(); });
     await calmer();
     expect(posts).toEqual([{ action: 'montant-20-saisi', sortieId: 15, montant: '412,50' }]);
     expect(lectures.length).toBeGreaterThan(avant);                                 // l'écran est relu
@@ -1982,12 +1995,18 @@ describe('🔴 Arno (25/11/2026, 22h06) — la ligne de détail encadrée', () =
   it('Date de sortie, Exercice concerné, Dernière AGO, puis Montant retenu (20 %) à droite, dans UN encadré teinté (thème) ; en pile au téléphone ; « Restitutions faites » inchangé', async () => {
     donnees = { ...LU, lignes: [{ ...LU.lignes[0], copropriete: { id: 10, libelle: '1 rue A, 92800 Puteaux', aRattacher: false }, montantVingt: { montant: 400, origine: 'calcule', depot: 2000 } }] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
-    const dl = container.querySelector('[data-vgp-sortie="5"] [data-vgp-detail] dl[data-vgp-encadre-sortie]')!;
-    expect(dl.className).toBe('vgp-dl vgp-dl-sortie');
-    expect([...dl.querySelectorAll('dt')].map((x) => x.textContent)).toEqual(CADRE_16_12);
+    // 🔴🔴 (Arno, 16/12/2026, 17h18) l'encadré teinté porte la GRILLE des six cases : trois par ligne, même hauteur ; une colonne quand la place manque
+    const dl = container.querySelector('[data-vgp-sortie="5"] [data-vgp-detail] [data-vgp-encadre-sortie]')!;
+    expect(dl.className).toBe('vgp-cadre');
+    expect(dl.querySelector('dl[data-vgp-grille]')?.className).toBe('vgp-grille');
+    expect([...dl.querySelectorAll('dt')].map((x) => x.textContent)).toEqual(CADRE_17_18);
     const src = readFileSync('app/(admin)/admin/(protected)/location/VingtPourcent.tsx', 'utf8');
-    expect(src).toContain('.vgp-dl-sortie{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));padding:10px 14px;border-radius:12px;border:1px solid var(--color-svv-line);');
+    expect(src).toContain('.vgp-cadre{container-type:inline-size;display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;border:1px solid var(--color-svv-line);');
+    expect(src).toContain('.vgp-grille{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:10px;margin:0}');
+    expect(src).toContain('@container (max-width:780px){.vgp-grille{grid-template-columns:minmax(0,1fr)}}');
     expect(src).toContain('background:color-mix(in srgb,var(--color-svv-ink) 4%,transparent)}');
+    // l'encadré de « Restitutions faites » garde le sien
+    expect(src).toContain('.vgp-dl-sortie{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));padding:10px 14px;border-radius:12px;border:1px solid var(--color-svv-line);');
     // 🔴 (22h51) le deuxième encadré (« Restitution ») s'empile de même au téléphone
     expect(src).toContain('.vgp-dl-sortie,.vgp-encadre > .vgp-dl{grid-template-columns:1fr;gap:8px}');
   });
@@ -2685,11 +2704,12 @@ describe('🔴🔴 Arno (30/11/2026, 20h42) — « Dates / copropriétés manqua
     expect(b.querySelector('[data-vgp-bien-sans-copro]')?.textContent).toBe('Bien sans copropriété');
     expect([...b.querySelectorAll('.vgp-ligne-tete .vgp-ligne-boutons button')].map((x) => x.textContent)).toEqual(['Créer la copropriété', 'Faire restitution']);
     const r = b.querySelector('[data-vgp-concerne="9"]')!;
-    // 🔴🔴 (Arno, 16/12/2026, 15h48) les trois dates de la copropriété : leur valeur (le manque en clair), puis leur saisie dessous
-    expect([...r.querySelectorAll('[data-vgp-encadre-sortie] > div')].map((d) => [d.querySelector('dt')?.textContent,
-      (d.querySelector('[data-vgp-date-valeur]') ?? d.querySelector('dd'))?.textContent?.replace(/Enregistrer$/, '')]))
-      .toEqual([['Date de sortie', '01/10/2026'], ['Date de clôture exercice', 'À renseigner — aucune copropriété'], ['Dernière AGO', 'À renseigner — aucune copropriété'],
-        ['Prochaine AGO', 'À renseigner — aucune copropriété'], ['Exercice concerné', 'À renseigner — aucune copropriété'], ['Montant retenu (20 %)', '—']]);
+    // 🔴🔴 (Arno, 16/12/2026, 17h18) UN bandeau en haut du cadre, avec « Créer la copropriété » ; les six cases, le manque en un mot (« À renseigner »)
+    expect(r.querySelector('[data-vgp-sans-copro-bandeau] span')?.textContent).toBe('Créez d’abord la copropriété pour saisir ces dates');
+    expect(r.querySelector('[data-vgp-sans-copro-bandeau] button')?.textContent).toBe('Créer la copropriété');
+    expect([...r.querySelectorAll('[data-vgp-case]')].map((d) => [d.querySelector('dt')?.textContent, d.querySelector('[data-vgp-case-valeur]')?.textContent]))
+      .toEqual([['Date de sortie', '01/10/2026'], ['Date de clôture d’exercice', 'À renseigner'], ['Exercice concerné', 'À renseigner'], ['Dernière AGO', 'À renseigner'],
+        ['Prochaine AGO', 'À renseigner'], ['Montant retenu (20 %)', '—']]);
     expect([...r.querySelectorAll('[data-vgp-coordonnees]')].map((x) => x.getAttribute('data-vgp-coordonnees'))).toEqual(['locataires', 'proprietaires']);
     expect(r.querySelector('.vgp-coords-ligne [data-vgp-envoyer-mail="9"]')).not.toBeNull();
     expect(r.querySelector('[data-vgp-echanges="0"]')).not.toBeNull();
@@ -2711,18 +2731,22 @@ describe('🔴🔴 Arno (30/11/2026, 20h42) — « Dates / copropriétés manqua
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     const b = await deplier('copro-20');
     const dd = b.querySelector('[data-vgp-concerne="6"] [data-vgp-montant-vingt]')!;
-    expect(dd.querySelector('[data-vgp-montant-a-saisir]')?.textContent).toContain('Montant des 20 % à saisir');
+    expect(dd.querySelector('[data-vgp-case-valeur]')?.textContent).toBe('À renseigner');
+    // 🔴🔴 (Arno, 16/12/2026, 17h18) la saisie est repliée derrière « Saisir »
+    await act(async () => { (dd.querySelector('[data-vgp-case-ouvrir="montant"]') as HTMLElement).click(); });
     const champ = dd.querySelector('input[data-vgp-montant-champ]') as HTMLInputElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set?.call(champ, '412,50');
       champ.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    await act(async () => { (dd.querySelector('[data-vgp-montant-enregistrer]') as HTMLElement).click(); });
+    await act(async () => { (dd.querySelector('[data-vgp-case-enregistrer="montant"]') as HTMLElement).click(); });
     await calmer();
     expect(posts).toEqual([{ action: 'montant-20-saisi', sortieId: 6, montant: '412,50' }]);
     const b2 = container.querySelector('[data-vgp-manque="copro-20"]')!;
     if (b2.getAttribute('data-vgp-ouvert') !== '1') await deplier('copro-20');
-    expect(container.querySelector('[data-vgp-concerne="6"] [data-vgp-montant-vingt]')?.textContent).toBe('412,50 € (saisi à la main)');
+    const apres = container.querySelector('[data-vgp-concerne="6"] [data-vgp-montant-vingt]')!;
+    expect([apres.querySelector('[data-vgp-case-valeur]')?.textContent, apres.querySelector('[data-vgp-montant-origine]')?.textContent]).toEqual(['412,50 €', 'saisi à la main']);
+    expect(apres.querySelector('[data-retour-enregistre]')?.textContent).toBe('✓ Enregistré'); // la case refermée le dit, discrètement
     await act(async () => { (container.querySelector('[data-vgp-restituer-concerne="6"]') as HTMLElement).click(); });
     expect(document.querySelector('[data-fenetre-montant-vingt]')?.textContent).toBe('20 % retenus à la sortie : 412,50 € (saisi à la main)');
   });
@@ -2733,7 +2757,7 @@ describe('🔴🔴 Arno (30/11/2026, 20h42) — « Dates / copropriétés manqua
       const l = container.querySelector(`[data-vgp-sortie="${id}"]`)!;
       expect([...l.querySelectorAll('.vgp-ligne-boutons button')].map((x) => x.textContent)).toEqual(['Fiche copropriété', 'Faire restitution']);
       expect(l.querySelector('[data-vgp-detail] [data-vgp-envoyer-mail]')?.textContent).toBe('Envoyer un mail');
-      expect([...l.querySelectorAll('[data-vgp-encadre-sortie] dt')].map((x) => x.textContent).slice(-CADRE_16_12.length)).toEqual(CADRE_16_12);
+      expect([...l.querySelectorAll('[data-vgp-encadre-sortie] dt')].map((x) => x.textContent)).toEqual(CADRE_17_18);
     }
   });
 });
@@ -2795,39 +2819,56 @@ describe('🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la coproprié
   const cadre = () => container.querySelector('[data-vgp-sortie="5"] [data-vgp-encadre-sortie]')!;
   const valeur = (champ: string) => cadre().querySelector(`[data-vgp-date-valeur="${champ}"]`)?.textContent;
   const champ = (c: string) => cadre().querySelector(`[data-vgp-date-champ="${c}"]`) as HTMLInputElement;
-  const bouton = (c: string) => cadre().querySelector(`[data-vgp-date-enregistrer="${c}"]`) as HTMLButtonElement;
+  const bouton = (c: string) => cadre().querySelector(`[data-vgp-case-enregistrer="${c}"]`) as HTMLButtonElement;
+  /** 🔴 (Arno, 16/12/2026, 17h18) la saisie est REPLIÉE : « Saisir » / « Modifier » l'ouvre */
+  const ouvrirCase = async (c: string, r: Element = cadre()) => { await act(async () => { (r.querySelector(`[data-vgp-case-ouvrir="${c}"]`) as HTMLButtonElement).click(); }); await calmer(); };
 
-  it('chaque date : sa valeur, puis son champ et « Enregistrer » (inactif tant que rien n’a changé) ; la clôture en « jj/mm », les AGO en champ date', async () => {
+  it('chaque date : sa valeur, puis UNE action repliée (« Modifier » / « Saisir ») ; ouverte : le champ (focus), « Enregistrer » et « Annuler » ; UN seul champ ouvert à la fois', async () => {
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
-    expect([valeur('cloture'), valeur('derniere'), valeur('prochaine')]).toEqual(['31/12', '12/05/2026', 'non connue']);
+    expect([valeur('cloture'), valeur('derniere'), valeur('prochaine')]).toEqual(['31/12', '12/05/2026', 'À renseigner']);
+    expect(cadre().querySelectorAll('input')).toHaveLength(0); // 🔴 (17h18) tout est replié
+    expect(['cloture', 'derniere', 'prochaine'].map((c) => cadre().querySelector(`[data-vgp-case-ouvrir="${c}"]`)?.textContent)).toEqual(['Modifier', 'Modifier', 'Saisir']);
+    await ouvrirCase('cloture');
     // l'exemple commence par « ex. » (règle de la tuile Location) ; le format est dit à l'intitulé accessible
     expect([champ('cloture').type, champ('cloture').value, champ('cloture').placeholder, champ('cloture').getAttribute('aria-label')])
-      .toEqual(['text', '31/12', 'ex. 31/12', 'Date de clôture exercice (jj/mm)']);
-    expect([champ('derniere').type, champ('derniere').value, champ('prochaine').type, champ('prochaine').value]).toEqual(['date', '2026-05-12', 'date', '']);
-    expect(['cloture', 'derniere', 'prochaine'].map((c) => [bouton(c).textContent, bouton(c).disabled])).toEqual([['Enregistrer', true], ['Enregistrer', true], ['Enregistrer', true]]);
-    // la prochaine AGO est facultative : jamais un manque (ni orange)
-    expect(cadre().querySelector('[data-vgp-date-valeur="prochaine"]')?.className).toBe('');
+      .toEqual(['text', '31/12', 'ex. 31/12', 'Date de clôture d’exercice (jj/mm)']);
+    expect(document.activeElement).toBe(champ('cloture'));
+    expect([bouton('cloture').textContent, bouton('cloture').disabled]).toEqual(['Enregistrer', true]); // inactif tant que rien n'a changé
+    expect(cadre().querySelector('[data-vgp-case-annuler="cloture"]')?.textContent).toBe('Annuler');
+    expect(cadre().querySelector('[data-vgp-case-ouvrir="cloture"]')).toBeNull(); // l'action est remplacée par la saisie, sur la même ligne
+    // un seul champ ouvert à la fois : ouvrir la dernière AGO referme la clôture
+    await ouvrirCase('derniere');
+    expect(champ('cloture')).toBeNull();
+    expect([champ('derniere').type, champ('derniere').value]).toEqual(['date', '2026-05-12']);
+    await ouvrirCase('prochaine');
+    expect(champ('derniere')).toBeNull();
+    expect([champ('prochaine').type, champ('prochaine').value]).toEqual(['date', '']);
   });
   it('saisir la prochaine AGO : le geste `vingt-date` part vers la COPROPRIÉTÉ de la ligne (jamais la ligne), puis l’écran se relit et l’affiche', async () => {
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis' }));
     const avant = lectures.length;
+    await ouvrirCase('prochaine');
     await saisir(champ('prochaine'), '2027-05-11');
     expect(bouton('prochaine').disabled).toBe(false);
     await act(async () => { bouton('prochaine').click(); }); await calmer();
     expect(posts).toEqual([{ action: 'vingt-date', coproprieteId: 10, champ: 'prochaine', valeur: '2027-05-11' }]);
     expect(lectures.length).toBeGreaterThan(avant);
+    // 🔴 (Arno, 16/12/2026, 17h18) la case se referme sur la nouvelle valeur, « ✓ Enregistré » discret ; « Modifier » désormais
     expect(valeur('prochaine')).toBe('11/05/2027');
-    expect(champ('prochaine').value).toBe('2027-05-11');
+    expect(champ('prochaine')).toBeNull();
+    expect(cadre().querySelector('[data-vgp-case="prochaine"] [data-retour-enregistre]')?.textContent).toBe('✓ Enregistré');
+    expect(cadre().querySelector('[data-vgp-case-ouvrir="prochaine"]')?.textContent).toBe('Modifier');
   });
   it('la clôture « 30/06 » (première saisie) part telle quelle ; un refus du serveur est dit sous le champ, la saisie reste', async () => {
     donnees = { ...donnees, lignes: donnees.lignes.map((x) => ({ ...x, arrete: null })) };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
     reponse = { etat: 'refus', motif: 'Date de clôture illisible : le jour et le mois, par exemple 31/12.' };
+    await ouvrirCase('cloture');
     await saisir(champ('cloture'), '30/06');
     await act(async () => { bouton('cloture').click(); }); await calmer();
     expect(posts).toEqual([{ action: 'vingt-date', coproprieteId: 10, champ: 'cloture', valeur: '30/06' }]);
     expect(cadre().querySelector('[data-vgp-date-refus="cloture"]')?.textContent).toBe('Date de clôture illisible : le jour et le mois, par exemple 31/12.');
-    expect(champ('cloture').value).toBe('30/06');
+    expect(champ('cloture').value).toBe('30/06'); // la saisie reste ouverte
   });
 
   /**
@@ -2838,6 +2879,7 @@ describe('🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la coproprié
   it('🔴 point 4 : modifier une date DÉJÀ enregistrée ouvre la fenêtre — la copropriété, ses N biens gérés ; « Revenir » a le focus et garde la saisie ; « Valider » confirme', async () => {
     donnees = { ...donnees, lignes: donnees.lignes.map((x) => ({ ...x, biensGeres: 4, copropriete: { ...x.copropriete!, nom: 'Résidence Les Acacias' } })) };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    await ouvrirCase('derniere');
     await saisir(champ('derniere'), '2026-05-19');
     await act(async () => { bouton('derniere').click(); }); await calmer();
     expect(posts).toEqual([]); // rien ne part avant la confirmation
@@ -2859,35 +2901,44 @@ describe('🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la coproprié
     await act(async () => { (fenetre()!.querySelector('[data-vgp-date-valider]') as HTMLButtonElement).click(); }); await calmer();
     expect(posts).toEqual([{ action: 'vingt-date', coproprieteId: 10, champ: 'derniere', valeur: '2026-05-19', confirme: true }]);
     expect(fenetre()).toBeNull();
+    expect(champ('derniere')).toBeNull(); // enregistrée : la case se referme
   });
   it('point 4 : une première saisie (date vide) part SANS fenêtre ; Échap ferme la fenêtre comme « Revenir » ; un seul bien : « pour son bien géré »', async () => {
     donnees = { ...donnees, lignes: donnees.lignes.map((x) => ({ ...x, biensGeres: 1 })) };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    await ouvrirCase('prochaine');
     await saisir(champ('prochaine'), '2027-05-11');
     await act(async () => { bouton('prochaine').click(); }); await calmer();
     expect(fenetre()).toBeNull();
     expect(posts).toEqual([{ action: 'vingt-date', coproprieteId: 10, champ: 'prochaine', valeur: '2027-05-11' }]);
+    await ouvrirCase('cloture');
     await saisir(champ('cloture'), '30/06');
     await act(async () => { bouton('cloture').click(); }); await calmer();
     expect(fenetre()?.querySelector('[data-vgp-date-fenetre-texte]')?.textContent).toBe('Cette date est celle de la copropriété « Copro A » : la modifier ici la modifie aussi pour son bien géré.');
-    expect(fenetre()?.querySelector('[data-vgp-date-fenetre-recap]')?.textContent).toBe('Date de clôture exercice : 31/12 → 30/06');
+    expect(fenetre()?.querySelector('[data-vgp-date-fenetre-recap]')?.textContent).toBe('Date de clôture d’exercice : 31/12 → 30/06');
     await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); }); await calmer();
     expect(fenetre()).toBeNull();
     expect(posts).toHaveLength(1);
     expect(champ('cloture').value).toBe('30/06');
   });
-  it('🔴 point 5 : bien SANS copropriété — les trois champs visibles mais INACTIFS, « Créez d’abord la copropriété » ; « Créer la copropriété » reste ; rien ne part', async () => {
-    donnees = { ...LU, manquantes: [SANS_COPRO_MANQ], lignes: [SANS_COPRO] };
+  it('🔴 bien SANS copropriété (Arno, 17h18) : UN bandeau en haut du cadre et « Créer la copropriété » ; ② ④ ⑤ leur valeur sans bouton ; le montant ⑥ reste saisissable', async () => {
+    donnees = { ...LU, manquantes: [SANS_COPRO_MANQ], lignes: [{ ...SANS_COPRO, montantVingt: null }] };
     await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/gestion/preavis' }));
     const b = container.querySelector('[data-vgp-manque="immeuble-c"]')!;
     await act(async () => { (b.querySelector('[data-vgp-deplier]') as HTMLElement).click(); }); await calmer();
-    expect([...b.querySelectorAll('.vgp-ligne-tete .vgp-ligne-boutons button')].map((x) => x.textContent)).toContain('Créer la copropriété');
+    expect([...b.querySelectorAll('.vgp-ligne-tete .vgp-ligne-boutons button')].map((x) => x.textContent)).toContain('Créer la copropriété'); // celui de la ligne reste
     const r = b.querySelector('[data-vgp-concerne="9"] [data-vgp-encadre-sortie]')!;
+    expect(r.querySelectorAll('[data-vgp-sans-copro-bandeau]')).toHaveLength(1);
+    expect(r.querySelector('[data-vgp-sans-copro-bandeau] span')?.textContent).toBe('Créez d’abord la copropriété pour saisir ces dates');
     for (const c of ['cloture', 'derniere', 'prochaine']) {
-      expect((r.querySelector(`[data-vgp-date-champ="${c}"]`) as HTMLInputElement).disabled).toBe(true);
-      expect((r.querySelector(`[data-vgp-date-enregistrer="${c}"]`) as HTMLButtonElement).disabled).toBe(true);
-      expect(r.querySelector(`[data-vgp-date-sans-copro="${c}"]`)?.textContent).toBe('Créez d’abord la copropriété');
+      expect(valeurCase(r, c)).toBe('À renseigner');
+      expect(r.querySelector(`[data-vgp-case="${c}"] button`)).toBeNull(); // sans bouton
     }
+    expect(r.querySelector('[data-vgp-case-ouvrir="montant"]')?.textContent).toBe('Saisir');
+    // le bouton du bandeau : le même geste que « Créer la copropriété » de la ligne (la fiche Copropriété s'ouvre, rien n'est créé d'office)
+    fiche.mockClear();
+    await act(async () => { (r.querySelector('[data-vgp-creer-copro-bandeau]') as HTMLButtonElement).click(); }); await calmer();
+    expect(fiche).toHaveBeenCalledWith(expect.objectContaining({ immeuble: 'c' })); // la fiche s'ouvre par l'immeuble de la ligne, comme depuis la ligne
     expect(posts).toEqual([]);
   });
   it('🔴 point 6 : enregistrée, la date range la ligne dans sa NOUVELLE catégorie, sans recharger la page ; les compteurs suivent', async () => {
@@ -2908,11 +2959,58 @@ describe('🔴🔴 Arno (16/12/2026, 15h48) — les trois dates de la coproprié
     expect(container.querySelector('[data-vgp-categorie="manquantes"] [data-vgp-concerne="6"]')).not.toBeNull();
     expect(compteur('en_attente')).toBe('0');
     const f = container.querySelector('[data-vgp-concerne="6"] [data-vgp-encadre-sortie]')!;
+    await ouvrirCase('derniere', f);
     await saisir(f.querySelector('[data-vgp-date-champ="derniere"]')!, '2026-05-12');
-    await act(async () => { (f.querySelector('[data-vgp-date-enregistrer="derniere"]') as HTMLButtonElement).click(); }); await calmer();
+    await act(async () => { (f.querySelector('[data-vgp-case-enregistrer="derniere"]') as HTMLButtonElement).click(); }); await calmer();
     expect(posts).toEqual([{ action: 'vingt-date', coproprieteId: 20, champ: 'derniere', valeur: '2026-05-12' }]);
     expect(container.querySelector('[data-vgp-categorie="manquantes"] [data-vgp-concerne="6"]')).toBeNull();
-    expect(container.querySelector('[data-vgp-categorie="en_attente"] [data-vgp-sortie="6"]')).not.toBeNull();
+    const ici = container.querySelector('[data-vgp-categorie="en_attente"] [data-vgp-sortie="6"]')!;
+    expect(ici).not.toBeNull();
     expect(compteur('en_attente')).toBe('2'); // les deux colocataires de la ligne
+    // la case renaît dans sa nouvelle catégorie et dit encore « ✓ Enregistré »
+    expect(ici.querySelector('[data-vgp-case="derniere"] [data-retour-enregistre]')?.textContent).toBe('✓ Enregistré');
+  });
+
+  /** 🔴🔴 Arno (16/12/2026, 17h18) — « Échap = Annuler » ; « Valeur manquante : « À renseigner » en orange » ; l'ordre des six cases, en Gestion comme en Location. */
+  it('« Annuler » et Échap referment la saisie : rien ne part, la valeur reste, la saisie abandonnée est oubliée', async () => {
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    await ouvrirCase('derniere');
+    await saisir(champ('derniere'), '2026-05-30');
+    await act(async () => { (cadre().querySelector('[data-vgp-case-annuler="derniere"]') as HTMLButtonElement).click(); }); await calmer();
+    expect(champ('derniere')).toBeNull();
+    expect(valeur('derniere')).toBe('12/05/2026');
+    await ouvrirCase('derniere');
+    expect(champ('derniere').value).toBe('2026-05-12'); // la saisie abandonnée est oubliée
+    await saisir(champ('derniere'), '2026-05-30');
+    await act(async () => { champ('derniere').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await calmer();
+    expect(champ('derniere')).toBeNull();
+    expect(valeur('derniere')).toBe('12/05/2026');
+    expect(posts).toEqual([]);
+  });
+  it('les valeurs manquantes : « À renseigner » en orange (un mot, jamais un long texte) ; l’exercice sans clôture dit « date de clôture manquante »', async () => {
+    donnees = { ...LU, lignes: [{ ...LU.lignes[2], montantVingt: null }] };
+    await rendre(createElement(EcranVingtPourcent, { api: '/api/admin/location' }));
+    const r = container.querySelector('[data-vgp-concerne="6"] [data-vgp-encadre-sortie]')!;
+    for (const c of ['cloture', 'exercice', 'derniere', 'prochaine', 'montant']) {
+      expect(valeurCase(r, c)).toBe('À renseigner');
+      expect(r.querySelector(`[data-vgp-case="${c}"] [data-vgp-case-valeur]`)?.classList.contains('vgp-a-renseigner')).toBe(true);
+    }
+    expect(r.querySelector('[data-vgp-case="exercice"] [data-vgp-note-cloture]')?.textContent).toBe('date de clôture manquante');
+    expect(r.querySelector('[data-vgp-case="sortie"] [data-vgp-case-valeur]')?.classList.contains('vgp-a-renseigner')).toBe(false);
+  });
+  it('🔴 l’ordre des six cases, le même en Gestion et en Location ; chaque case : titre, valeur, au plus UNE action ; ① et ③ en lecture seule', async () => {
+    for (const api of ['/api/admin/location', '/api/admin/gestion/preavis']) {
+      await rendre(createElement(EcranVingtPourcent, { api }));
+      expect([...cadre().querySelectorAll('[data-vgp-case] > dt')].map((x) => x.textContent)).toEqual(CADRE_17_18);
+      expect([...cadre().querySelectorAll('[data-vgp-case]')].map((x) => x.getAttribute('data-vgp-case'))).toEqual(['sortie', 'cloture', 'exercice', 'derniere', 'prochaine', 'montant']);
+      for (const cas of cadre().querySelectorAll('[data-vgp-case]')) {
+        expect(cas.querySelectorAll(':scope > dt')).toHaveLength(1);
+        expect(cas.querySelectorAll('[data-vgp-case-valeur]')).toHaveLength(1);
+        expect(cas.querySelectorAll('.vgp-case-action').length).toBeLessThanOrEqual(1);
+      }
+      expect(cadre().querySelector('[data-vgp-case="sortie"] .vgp-case-action')).toBeNull();
+      expect(cadre().querySelector('[data-vgp-case="exercice"] .vgp-case-action')).toBeNull();
+      await act(async () => { root.render(createElement('div')); });
+    }
   });
 });

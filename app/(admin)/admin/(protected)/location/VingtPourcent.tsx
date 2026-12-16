@@ -12,11 +12,12 @@ import { CSS_FENETRE_RESTITUTION, FenetreRestitutionVingt } from './FenetreResti
 import type { BrouillonEcran } from '../gestion/Redaction';
 import { BlocCategorieSuivi, CarteLigneSuivi } from './SuiviCartes';
 import {
-  agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, nombreDeMailsEchanges, type EchangesVingt, MONTANT_VINGT_A_SAISIR, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
+  agoAConfirmer, agoOfficielleDuDossier, mentionMailsEchanges, mentionNonLus, nombreDeMailsEchanges, type EchangesVingt, origineDite, blocsOuvertsPourRecherche, type BlocRepliableVingt, capsulesAgo, datesManquantesVisibles, MENTION_AGO_A_CONFIRMER, categorieVingt, classerVingtPourcent, filtrerVingtPourcent, PLACEHOLDER_RECHERCHE_VINGT, rechercheActive, compteAReboursVingt, locatairesDeLaLigne, etiquetteAgo, MENTION_DATE_PROVISOIRE, montantFr, TITRE_RESTITUTIONS_FAITES, type RestitutionFaite, libelleExercice, nombreCoproprietesACompleter, TITRES_CATEGORIES, TITRE_VINGT_POURCENT,
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
 } from '../../../../lib/location/vingtPourcent';
 import { CapsuleDecompte } from './CapsuleDecompte';
-import { exerciceEtAgo, jourMoisFr, LIBELLE_CHAMP_DATE, MOT_CREER_COPRO_DABORD, phraseModificationCopro, type ChampDateVingt } from '../../../../lib/location/vingtDates';
+import { BANDEAU_SANS_COPRO, exerciceEnLignes, exerciceEtAgo, jourMoisFr, LIBELLE_CHAMP_DATE, MOT_A_RENSEIGNER, phraseModificationCopro, type ChampDateVingt } from '../../../../lib/location/vingtDates';
+import { BadgeEnregistre, CSS_RETOUR_ENREGISTRE, useRetourEnregistre, type RetourEnregistre } from './RetourEnregistre';
 import { createPortal } from 'react-dom';
 import { blocDeLaSousCategorie, dernierMailParti, locatairesDesGroupes, phraseDernierMail, repartirManquantes, SOUS_CATEGORIES_MANQUANTES, sousCategorieDeLaLigne,
   sousCategoriesOuvertesPourRecherche, type BlocSousCategorie, type SousCategorieManquantes } from '../../../../lib/location/vingtSousCategories';
@@ -98,6 +99,10 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
   const [fiche, setFiche] = useState<{ immeuble: string | null; lotId: number } | null>(null);
   const [restituer, setRestituer] = useState<LigneVingtPourcent | null>(null);
   const [recherche, setRecherche] = useState('');
+  // 🔴🔴 (Arno, 16/12/2026, 17h18) le cadre des dates : UNE seule saisie ouverte dans tout l'écran ; le « ✓ Enregistré » de la case qui vient d'enregistrer
+  //    (gardé ici : la ligne relue peut changer de catégorie, la case renaît ailleurs et le dit encore)
+  const [champOuvert, setChampOuvert] = useState<string | null>(null);
+  const { retour: retourEnregistre, signaler } = useRetourEnregistre();
   const active = rechercheActive(recherche);
   // 🔴🔴 Arno (25/11/2026) — « par défaut toutes les lignes de chaque catégorie sont fermées » : tout replié à l'ouverture ; une recherche ouvre les
   //    catégories qui ont des résultats ; effacée, tout se replie (catégories ET lignes : `replis` les remonte fermées)
@@ -176,7 +181,7 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
   }, [mailInitial, lu]);
   return (
     <div className="loc-page vgp" data-ecran-vingt-pourcent>
-      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_FENETRE_RESTITUTION + CSS_ENVELOPPE}</style>
+      <style>{CSS_LOCATION_ECRANS + CSS_VINGT_POURCENT + CSS_FENETRE_RESTITUTION + CSS_ENVELOPPE + CSS_RETOUR_ENREGISTRE}</style>
       {retour}
       <header className="svv-page-head">
         {/* 🔴🔴 (Arno, 02/12/2026, 10h34) le bouton coulissant du module, en haut à droite */}
@@ -185,7 +190,7 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
       </header>
       <BandeauModuleInactif module="vingt_pourcent" />
       {lu.etat === 'charge' ? <p className="loc-muet" role="status">Lecture…</p>
-        : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : <GestesLigne.Provider value={{ onFiche: setFiche, mail, mailInitial, onMailInitialConsomme: consommerMailInitial, onRelire: () => setVersion((v) => v + 1), onMailParti }}>
+        : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : <SaisieCadre.Provider value={{ ouvert: champOuvert, ouvrir: setChampOuvert, retour: retourEnregistre, signaler }}><GestesLigne.Provider value={{ onFiche: setFiche, mail, mailInitial, onMailInitialConsomme: consommerMailInitial, onRelire: () => setVersion((v) => v + 1), onMailParti }}>
           {/* 🔴🔴 Arno (24/11/2026, 23h53) — la recherche, sous le titre et au-dessus du listing : filtrage instantané, sur toutes les catégories */}
           <div className="vgp-recherche" role="search">
             <input type="search" value={recherche} onChange={(e) => chercher(e.target.value)} placeholder={PLACEHOLDER_RECHERCHE_VINGT}
@@ -211,7 +216,7 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
               {!(active && (vu.faites ?? []).length === 0) && <RestitutionsFaites key={`faites:${replis}`} {...ouvert('faites')} faites={vu.faites ?? []} onAnnule={() => setVersion((v) => v + 1)} />}
             </>;
           })()}
-        </GestesLigne.Provider>}
+        </GestesLigne.Provider></SaisieCadre.Provider>}
       {/* 🔴🔴 (Arno, 25/11/2026, 22h06) la fenêtre « Faire restitution » retravaillée (montants, motif, mails aux locataires et aux partenaires) */}
       {restituer !== null && lu.etat === 'ok' && <FenetreRestitutionVingt l={restituer} aujourdhui={lu.data.aujourdhui} mail={mail}
         onFermer={(fait) => { setRestituer(null); if (fait) setVersion((v) => v + 1); }} />}
@@ -574,33 +579,88 @@ const GestesLigne = createContext<{ onFiche: (c: { immeuble: string | null; lotI
    *  avant lui) : l'écran se relit jusqu'à ce qu'il compte */ onMailParti?: (sortieId: number, avant: number) => void }>({ onFiche: () => {} });
 
 /**
- * 🔴🔴 (Arno, 25/11/2026, 22h06) — LE MONTANT DES 20 % RETENUS dans le détail de la ligne : « 400,00 € » et son origine (calculé sur le dépôt / saisi à la main) ;
- * sans montant : « Montant des 20 % à saisir », avec la saisie sur place (ajout seul, 516 ; la ligne est relue).
+ * ══ 🔴🔴 (Arno, 16/12/2026, 17h18) LE CADRE, « PROPRE ET STRUCTURÉ » ══════════════════════════════════════════════════════════════════════════════════════
+ * « refais-moi en intégrant de bien structurer le nouveau bloc de saisie, car là c'est vraiment le bazar, ça doit être propre et structuré. » Six cases de
+ * même largeur et même hauteur (① sortie · ② clôture · ③ exercice / ④ dernière AGO · ⑤ prochaine AGO · ⑥ montant ; une colonne quand la place manque),
+ * chacune : le titre, la valeur en gras sur une ligne (« À renseigner » en orange si elle manque), UNE action sous la valeur. La saisie est REPLIÉE :
+ * « Saisir » / « Modifier » ; ouverte, le champ et, sur la même ligne, « Enregistrer » et « Annuler » (Échap = Annuler) ; UNE seule saisie ouverte dans
+ * tout l'écran ; enregistrée, la case se referme sur la nouvelle valeur et « ✓ Enregistré ».
  */
-function MontantVingtLigne({ l }: { l: LigneVingtPourcent }) {
+const SaisieCadre = createContext<{ ouvert: string | null; ouvrir: (cle: string | null) => void; retour: RetourEnregistre | null; signaler: (cle: string, phrase: string) => void }>(
+  { ouvert: null, ouvrir: () => {}, retour: null, signaler: () => {} });
+
+/** Une case du cadre : le titre, la valeur, une note, une action (toutes les cases ont cette structure). */
+function CaseCadre({ cle, titre, donnees, valeur, manque = false, note = null, action = null, enregistree = false, deuxLignes = false }: {
+  cle: string; titre: string; donnees: Record<string, string>; valeur: ReactNode; manque?: boolean; note?: ReactNode; action?: ReactNode; enregistree?: boolean; deuxLignes?: boolean }) {
+  return (
+    <div className="vgp-case" data-vgp-case={cle}>
+      <dt className="vgp-case-titre">{titre}</dt>
+      <dd className="vgp-case-corps" {...donnees}>
+        <span className="vgp-case-ligne">
+          <span className={`${deuxLignes ? 'vgp-case-lignes' : 'vgp-case-valeur'}${manque ? ' vgp-a-renseigner' : ''}`} data-vgp-case-valeur={cle}>{valeur}</span>
+          {enregistree && <BadgeEnregistre cle={cle} />}
+        </span>
+        {note}
+        {action !== null && <span className="vgp-case-action">{action}</span>}
+      </dd>
+    </div>);
+}
+
+/**
+ * La saisie OUVERTE d'une case : le champ, « Enregistrer » (principal) et « Annuler », sur UNE ligne ; Échap = Annuler. Le champ prend le focus à l'ouverture.
+ */
+function SaisieEnLigne({ champ, enregistrer, annuler, envoi, pret, cle }: { champ: ReactNode; enregistrer: () => void; annuler: () => void; envoi: boolean; pret: boolean; cle: string }) {
+  return (
+    <span className="vgp-case-saisie" data-vgp-case-saisie={cle}
+      onKeyDown={(e) => { if (e.key === 'Escape' && !envoi) { e.preventDefault(); e.stopPropagation(); annuler(); } }}>
+      {champ}
+      <button type="button" className="svv-btn svv-btn-primary vgp-case-enregistrer" onClick={enregistrer} disabled={envoi || !pret} data-vgp-case-enregistrer={cle}>
+        {envoi ? 'Envoi…' : 'Enregistrer'}</button>
+      <button type="button" className="vgp-case-annuler" onClick={annuler} disabled={envoi} data-vgp-case-annuler={cle}>Annuler</button>
+    </span>);
+}
+
+/** Le bouton discret d'une case repliée : « Saisir » (valeur vide) ou « Modifier » (valeur connue). */
+const BoutonSaisir = ({ connue, onClick, cle }: { connue: boolean; onClick: () => void; cle: string }) => (
+  <button type="button" className="vgp-case-bouton" onClick={onClick} data-vgp-case-ouvrir={cle}>{connue ? 'Modifier' : 'Saisir'}</button>);
+
+/**
+ * ⑥ LE MONTANT DES 20 % RETENUS (🔴🔴 Arno, 25/11/2026, 22h06) : « 400,00 € » et son origine (calculé sur le dépôt / saisi à la main), en note ; sans montant :
+ * « À renseigner » et « Saisir » (ajout seul, 516 — un montant enregistré ne se modifie pas ici ; la ligne est relue). Même modèle que les dates.
+ */
+function CaseMontant({ l }: { l: LigneVingtPourcent }) {
   const { onRelire } = useContext(GestesLigne);
+  const { ouvert, ouvrir, retour, signaler } = useContext(SaisieCadre);
+  const cle = `${l.sortieId}:montant`;
+  const estOuvert = ouvert === cle;
   const [saisie, setSaisie] = useState('');
   const [refus, setRefus] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
-  if (l.montantVingt === undefined) return <>—</>;
-  if (l.montantVingt !== null) return <>{montantFr(l.montantVingt.montant)} <span className="loc-muet vgp-montant-origine" data-vgp-montant-origine={l.montantVingt.origine}>({origineDite(l.montantVingt)})</span></>;
+  // la case s'ouvre toujours vierge : la saisie abandonnée (Annuler, Échap, une autre case ouverte) est oubliée
+  const ouvrirVierge = (): void => { setSaisie(''); setRefus(null); ouvrir(cle); };
+  const donnees = { 'data-vgp-montant-vingt': '' };
+  const enregistree = retour?.cle === cle;
+  if (l.montantVingt === undefined) return <CaseCadre cle="montant" titre="Montant retenu (20 %)" donnees={donnees} valeur="—" />;
+  if (l.montantVingt !== null) {
+    return <CaseCadre cle="montant" titre="Montant retenu (20 %)" donnees={donnees} valeur={montantFr(l.montantVingt.montant)} enregistree={enregistree}
+      note={<span className="vgp-case-note vgp-montant-origine" data-vgp-montant-origine={l.montantVingt.origine}>{origineDite(l.montantVingt)}</span>} />;
+  }
   const enregistrer = async (): Promise<void> => {
     setEnvoi(true); setRefus(null);
     const motif = await geste({ action: 'montant-20-saisi', sortieId: l.sortieId, montant: saisie });
     setEnvoi(false);
     if (motif !== null) { setRefus(motif); return; }
+    ouvrir(null);
+    signaler(cle, 'Montant des 20 % enregistré');
     onRelire?.();
   };
-  return (
-    <span className="vgp-montant-a-saisir" data-vgp-montant-a-saisir>
-      <span className="vgp-orange">{MONTANT_VINGT_A_SAISIR}</span>
-      <span className="vgp-montant-saisie">
-        <ChampNombre value={saisie} onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} placeholder="ex. 400,00" aria-label="Montant des 20 % retenus (€)"
-          disabled={envoi} data-vgp-montant-champ />
-        <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => { void enregistrer(); }} disabled={envoi || saisie.trim() === ''} data-vgp-montant-enregistrer>Enregistrer</button>
-      </span>
-      {refus !== null && <span className="cp-refus" role="alert">{refus}</span>}
-    </span>);
+  return <CaseCadre cle="montant" titre="Montant retenu (20 %)" donnees={donnees} valeur={MOT_A_RENSEIGNER} manque enregistree={enregistree}
+    note={estOuvert && refus !== null ? <span className="cp-refus" role="alert" data-vgp-case-refus="montant">{refus}</span> : null}
+    action={estOuvert
+      ? <SaisieEnLigne cle="montant" envoi={envoi} pret={saisie.trim() !== ''} enregistrer={() => { void enregistrer(); }} annuler={() => ouvrir(null)}
+          champ={<ChampNombre value={saisie} onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} placeholder="ex. 400,00" aria-label="Montant des 20 % retenus (€)"
+            disabled={envoi} autoFocus data-vgp-montant-champ />} />
+      : <BoutonSaisir cle="montant" connue={false} onClick={ouvrirVierge} />} />;
 }
 
 /**
@@ -609,16 +669,19 @@ function MontantVingtLigne({ l }: { l: LigneVingtPourcent }) {
  * « Enregistrer » (le même geste pour les trois dates : `vingt-date`, écrit sur la COPROPRIÉTÉ, journalisé — jamais sur la ligne). Enregistrée, l'écran se
  * relit : la ligne change de catégorie si son AGO a changé. Clôture « jj/mm » ; AGO : un champ date.
  */
-function DateCopro({ l, champ, valeur, manque }: { l: LigneVingtPourcent; champ: ChampDateVingt; valeur: string; manque: boolean }) {
+function CaseDate({ l, champ, titre, donnees }: { l: LigneVingtPourcent; champ: ChampDateVingt; titre: string; donnees: Record<string, string> }) {
   const { onRelire } = useContext(GestesLigne);
+  const { ouvert, ouvrir, retour, signaler } = useContext(SaisieCadre);
+  const cle = `${l.sortieId}:${champ}`;
+  const estOuvert = ouvert === cle;
   const actuelle = champ === 'cloture' ? (l.arrete === null ? '' : jourMoisFr(l.arrete)) : champ === 'derniere' ? (l.derniereAgo ?? '') : (l.prochaineAgo ?? '');
   const [saisie, setSaisie] = useState(actuelle);
   const [refus, setRefus] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [confirmer, setConfirmer] = useState(false);
   const titreId = useId();
-  // la ligne relue (après un enregistrement ici ou sur une autre ligne de la même copropriété) : le champ reprend la valeur enregistrée
-  useEffect(() => { setSaisie(actuelle); setRefus(null); }, [actuelle]);
+  // la case s'ouvre sur la valeur ENREGISTRÉE (celle de la ligne relue) : la saisie abandonnée (Annuler, Échap, une autre case ouverte) est oubliée
+  const ouvrirSurLaValeur = (): void => { setSaisie(actuelle); setRefus(null); setConfirmer(false); ouvrir(cle); };
   // la fenêtre se ferme à Échap comme « Revenir » (la saisie reste)
   useEffect(() => {
     if (!confirmer) return undefined;
@@ -627,8 +690,7 @@ function DateCopro({ l, champ, valeur, manque }: { l: LigneVingtPourcent; champ:
     return () => window.removeEventListener('keydown', clavier);
   }, [confirmer, envoi]);
   const libelle = LIBELLE_CHAMP_DATE[champ];
-  // 🔴 (Arno, 16/12/2026, point 5) un bien SANS copropriété : les champs restent visibles, INACTIFS, et disent quoi faire d'abord (« Créer la copropriété »,
-  //    sur la ligne, reste le chemin ; aucune copropriété n'est créée d'office)
+  // 🔴 (Arno, 16/12/2026, 17h18) un bien SANS copropriété : la valeur, SANS bouton (le bandeau du cadre dit quoi faire d'abord)
   const sansCopro = l.copropriete === null || l.copropriete.id === null;
   const envoyer = async (confirme: boolean): Promise<void> => {
     setEnvoi(true); setRefus(null);
@@ -636,13 +698,15 @@ function DateCopro({ l, champ, valeur, manque }: { l: LigneVingtPourcent; champ:
     setEnvoi(false);
     setConfirmer(false);
     if (motif !== null) { setRefus(motif); return; }
-    // 🔴 (Arno, 16/12/2026, point 6) l'écran se relit : la ligne change de catégorie, les compteurs suivent, sans recharger la page
+    // la case se referme sur la nouvelle valeur, « ✓ Enregistré » ; l'écran se relit (la ligne change de catégorie, les compteurs suivent, sans recharger)
+    ouvrir(null);
+    signaler(cle, `${libelle} enregistrée`);
     onRelire?.();
   };
-  // 🔴🔴 (Arno, 16/12/2026, point 4) une date DÉJÀ enregistrée : la fenêtre d'abord ; une première saisie (date vide) part sans fenêtre
+  // 🔴🔴 (Arno, 16/12/2026, 15h48, point 4) une date DÉJÀ enregistrée : la fenêtre d'abord ; une première saisie (date vide) part sans fenêtre
   const enregistrer = (): void => { if (actuelle !== '') setConfirmer(true); else void envoyer(false); };
   const dite = (x: string): string => (x === '' ? '' : champ === 'cloture' ? x : dateFr(x));
-  const fenetre = confirmer && createPortal(
+  const fenetre = confirmer && estOuvert && createPortal(
     <div className="vgp-voile vgp-voile--confirmation" data-vgp-date-fenetre={champ}>
       <div className="vgp-boite vgp-boite--confirmation" role="alertdialog" aria-modal="true" aria-labelledby={titreId}>
         <h2 id={titreId} className="vgp-titre">Modifier la date de la copropriété ?</h2>
@@ -655,24 +719,57 @@ function DateCopro({ l, champ, valeur, manque }: { l: LigneVingtPourcent; champ:
         </div>
       </div>
     </div>, hoteDeLaFenetre());
+  const champSaisie = champ === 'cloture'
+    ? <input type="text" inputMode="numeric" placeholder="ex. 31/12" maxLength={5} value={saisie} disabled={envoi} aria-label={`${libelle} (jj/mm)`} autoFocus
+        onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />
+    : <input type="date" value={saisie} disabled={envoi} aria-label={libelle} autoFocus onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />;
   return (
-    <div className="vgp-date-copro" data-vgp-date-copro={champ}>
-      <span className={manque ? 'vgp-orange' : undefined} data-vgp-date-valeur={champ}>{valeur}</span>
-      <span className="vgp-date-saisie">
-        {champ === 'cloture'
-          ? <input type="text" inputMode="numeric" placeholder="ex. 31/12" maxLength={5} value={saisie} disabled={envoi || sansCopro} aria-label={`${libelle} (jj/mm)`}
-              onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />
-          : <input type="date" value={saisie} disabled={envoi || sansCopro} aria-label={libelle} onChange={(e) => { setSaisie(e.target.value); setRefus(null); }} data-vgp-date-champ={champ} />}
-        <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={enregistrer}
-          disabled={envoi || sansCopro || saisie.trim() === '' || saisie.trim() === actuelle} data-vgp-date-enregistrer={champ}>Enregistrer</button>
-      </span>
-      {sansCopro && <span className="loc-muet" data-vgp-date-sans-copro={champ}>{MOT_CREER_COPRO_DABORD}</span>}
-      {refus !== null && <span className="cp-refus" role="alert" data-vgp-date-refus={champ}>{refus}</span>}
+    <>
+      <CaseCadre cle={champ} titre={titre} donnees={{ ...donnees, 'data-vgp-date-copro': champ }} manque={actuelle === ''} enregistree={retour?.cle === cle}
+        valeur={<span data-vgp-date-valeur={champ}>{actuelle === '' ? MOT_A_RENSEIGNER : dite(actuelle)}</span>}
+        note={estOuvert && refus !== null ? <span className="cp-refus" role="alert" data-vgp-date-refus={champ}>{refus}</span> : null}
+        action={sansCopro ? null : estOuvert
+          ? <SaisieEnLigne cle={champ} envoi={envoi} pret={saisie.trim() !== '' && saisie.trim() !== actuelle} enregistrer={enregistrer} annuler={() => ouvrir(null)} champ={champSaisie} />
+          : <BoutonSaisir cle={champ} connue={actuelle !== ''} onClick={ouvrirSurLaValeur} />} />
       {fenetre}
-    </div>);
+    </>);
 }
 /** La fenêtre de confirmation s'ouvre au niveau de l'écran (elle couvre tout, et garde le thème clair / sombre de l'administration). */
 const hoteDeLaFenetre = (): HTMLElement => document.querySelector<HTMLElement>('.svv-adm-root') ?? document.body;
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 17h18) LE CADRE DES SIX CASES, dans l'ordre d'Arno : « 1. date de sortie, 2. date de clôture d'exercice, 3. date d'exercice
+ * concerné, 4. dernière AGO, 5. prochaine AGO, 6. montant retenu ». Au-dessus : la copropriété quand elle n'est pas déjà dite (règle du 24/11) ; un bien SANS
+ * copropriété : UN bandeau « Créez d'abord la copropriété pour saisir ces dates » et le bouton « Créer la copropriété » (le même geste que sur la ligne) ;
+ * ses cases ② ④ ⑤ disent leur valeur sans bouton, le montant ⑥ reste saisissable.
+ */
+function CadreDates({ l, dansUnBloc }: { l: LigneVingtPourcent; dansUnBloc: boolean }) {
+  const { onFiche } = useContext(GestesLigne);
+  const adresse = l.logement ?? `Bien ${l.lotId}`;
+  const sansCopro = l.copropriete === null || l.copropriete.id === null;
+  const ex = exerciceEnLignes(l.suivi);
+  return (
+    <div className="vgp-cadre" data-vgp-encadre-sortie>
+      {/* 🔴 (Arno, 24/11/2026, 23h53) jamais en doublon : la copropriété n'est dite que si elle n'est pas déjà l'adresse de la ligne (ni le bloc) */}
+      {!dansUnBloc && l.copropriete !== null && !dejaDit(l.copropriete.libelle, adresse) && (
+        <p className="vgp-cadre-copro" data-vgp-copropriete>Copropriété : <strong>{l.copropriete.libelle}</strong>{l.copropriete.aRattacher ? ' (à rattacher à une copropriété)' : ''}</p>)}
+      {sansCopro && (
+        <div className="vgp-cadre-bandeau" data-vgp-sans-copro-bandeau>
+          <span>{BANDEAU_SANS_COPRO}</span>
+          <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={() => onFiche({ immeuble: l.immeuble ?? null, lotId: l.lotId })} data-vgp-creer-copro-bandeau>Créer la copropriété</button>
+        </div>)}
+      <dl className="vgp-grille" data-vgp-grille>
+        <CaseCadre cle="sortie" titre="Date de sortie" donnees={{ 'data-vgp-date-sortie': '' }} valeur={dateFr(l.dateSortie)} />
+        <CaseDate l={l} champ="cloture" titre="Date de clôture d’exercice" donnees={{ 'data-vgp-cloture': '' }} />
+        <CaseCadre cle="exercice" titre="Exercice concerné" donnees={{ 'data-vgp-exercice': '' }} manque={ex === null} deuxLignes={ex !== null}
+          valeur={ex === null ? MOT_A_RENSEIGNER : <><span>{ex.cloture}</span>{' '}<span>{ex.ago}{ex.estimee && <>{' '}<small className="vgp-case-estimee" data-vgp-estimee>estimée</small></>}</span></>}
+          note={ex === null ? <span className="vgp-case-note" data-vgp-note-cloture>date de clôture manquante</span> : null} />
+        <CaseDate l={l} champ="derniere" titre="Dernière AGO" donnees={{ 'data-vgp-derniere-ago': '' }} />
+        <CaseDate l={l} champ="prochaine" titre="Prochaine AGO" donnees={{ 'data-vgp-prochaine-ago': '' }} />
+        <CaseMontant l={l} />
+      </dl>
+    </div>);
+}
 
 /**
  * 🔴🔴 Arno (30/11/2026, 20h42) — « harmoniser les lignes de la catégorie "date/copropriété manquante" sur le modèle des autres catégories » : ce que la
@@ -702,33 +799,10 @@ function CorpsDeLaLigne({ l, deplie, ouvertInitial, dansUnBloc = false }: { l: L
   // 🔴🔴 (Arno, 30/11/2026, 16h39) le mail de la ligne : le code partagé par toutes les catégories (`useMailDeLaLigne`)
   const { bouton, suite } = useMailDeLaLigne(l, ouvertInitial, dansUnBloc);
   const s = l.suivi;
-  const adresse = l.logement ?? `Bien ${l.lotId}`;
   return <>
     {/* 🔴🔴 (Arno, 25/11/2026, 22h06) « encapsuler toute la ligne avec ces différents éléments pour bien la faire ressortir à l'intérieur de l'espace
-        locataire » : Date de sortie, Exercice concerné, Dernière AGO, Montant retenu (20 %) — dans un encadré teinté */}
-    <dl className="vgp-dl vgp-dl-sortie" data-vgp-encadre-sortie>
-      {/* 🔴 (Arno, 24/11/2026, 23h53) jamais en doublon : la copropriété n'est dite que si elle n'est pas déjà l'adresse de la ligne (ni le bloc) */}
-      {!dansUnBloc && !(l.copropriete !== null && dejaDit(l.copropriete.libelle, adresse)) && (
-        <div><dt>Copropriété</dt><dd data-vgp-copropriete>{l.copropriete === null ? 'Bien sans copropriété' : l.copropriete.libelle}{l.copropriete?.aRattacher ? ' (à rattacher à une copropriété)' : ''}</dd></div>)}
-      <div><dt>Date de sortie</dt><dd data-vgp-date-sortie>{dateFr(l.dateSortie)}</dd></div>
-      {/* 🔴🔴 (Arno, 16/12/2026, 15h48) l'ordre du cadre : DATE DE SORTIE · DATE DE CLÔTURE EXERCICE (jj/mm) · DERNIÈRE AGO · PROCHAINE AGO · EXERCICE
-          CONCERNÉ · MONTANT RETENU (20 %) ; les trois dates de la copropriété, chacune avec sa saisie dessous. (Le 25/11, Arno avait retiré la rubrique
-          « Arrêté des comptes », doublon de « Exercice clos le … » : elle revient à sa demande, saisissable.) */}
-      <div><dt>Date de clôture exercice</dt><dd data-vgp-cloture>
-        <DateCopro l={l} champ="cloture" manque={l.arrete === null && dansUnBloc}
-          valeur={l.arrete !== null ? jourMoisFr(l.arrete) : l.copropriete === null ? MOT_SANS_COPROPRIETE : 'non renseignée'} /></dd></div>
-      {/* le manque en orange sur la VALEUR seule (avant : toute la cellule, qui ne portait que le texte — elle porte maintenant sa saisie) */}
-      <div><dt>Dernière AGO</dt><dd data-vgp-derniere-ago>
-        <DateCopro l={l} champ="derniere" manque={!l.derniereAgo && dansUnBloc} valeur={derniereAgoDite(l)} /></dd></div>
-      {/* la prochaine AGO est FACULTATIVE (« si elle est connue ») : jamais un manque, jamais en orange */}
-      <div><dt>Prochaine AGO</dt><dd data-vgp-prochaine-ago>
-        <DateCopro l={l} champ="prochaine" manque={false}
-          valeur={l.prochaineAgo ? dateFr(l.prochaineAgo) : l.copropriete === null ? MOT_SANS_COPROPRIETE : 'non connue'} /></dd></div>
-      {/* 🔴 (Arno, 30/11/2026, 20h42) le manque en clair (aucune copropriété / aucune AGO officielle), jamais une date inventée */}
-      <div><dt>Exercice concerné</dt><dd data-vgp-exercice className={s.exercice === null && dansUnBloc ? 'vgp-orange' : undefined}>{exerciceDit(l)}</dd></div>
-      {/* 🔴🔴 (Arno, 25/11/2026, 22h06) le montant des 20 % retenus suit la sortie jusqu'ici ; 🔴 (30/11/2026) saisissable ici aussi */}
-      <div><dt>Montant retenu (20 %)</dt><dd data-vgp-montant-vingt><MontantVingtLigne l={l} /></dd></div>
-    </dl>
+        locataire » ; 🔴🔴 (Arno, 16/12/2026, 17h18) refait « propre et structuré » : six cases, dans l'ordre d'Arno (`CadreDates`) */}
+    <CadreDates l={l} dansUnBloc={dansUnBloc} />
     <Coordonnees c={l.contacts} unSeulLocataire={l.locataires.length <= 1} action={bouton} />
     {/* 🔴🔴 (Arno, 25/11/2026) « Échanges (N) » (la liste « Mails envoyés depuis cette page » y est fondue) et le module : le code partagé */}
     <div className="vgp-concerne-echanges" data-vgp-concerne-echanges={dansUnBloc ? l.sortieId : undefined}>{suite(deplie)}</div>
@@ -1087,14 +1161,39 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
 .vgp-mails-echanges{font-size:.75rem;font-weight:700;color:var(--color-svv-muted);max-width:100%}
 .vgp-montant-origine{font-size:.8rem}
 .vgp-montant-rappel{margin:0;font-weight:700;color:var(--color-svv-ink)}
-.vgp-montant-a-saisir{display:flex;flex-direction:column;gap:4px;min-width:0}
-.vgp-montant-saisie{display:flex;gap:6px;flex-wrap:wrap}
-.vgp-date-copro{display:flex;flex-direction:column;gap:4px;min-width:0}
-.vgp-date-saisie{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.vgp-date-saisie input{min-height:40px;width:10em;max-width:100%;box-sizing:border-box;border:1px solid var(--color-svv-line-strong);border-radius:8px;padding:4px 8px;
-  background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit}
-.vgp-date-saisie input[data-vgp-date-champ="cloture"]{width:5.5em}
-.vgp-montant-saisie input{min-height:40px;width:8em;max-width:100%;box-sizing:border-box;border:1px solid var(--color-svv-line-strong);border-radius:8px;padding:4px 8px;background:var(--color-svv-field);color:var(--color-svv-ink)}
+/* 🔴🔴 (Arno, 16/12/2026, 17h18) LE CADRE DES SIX CASES — « propre et structuré » : même largeur, même hauteur, même structure (titre / valeur / action) ;
+   trois par ligne quand la place le permet, une colonne sinon (le cadre mesure sa propre largeur : téléphone, colonne étroite) */
+.vgp-cadre{container-type:inline-size;display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:12px;border:1px solid var(--color-svv-line);
+  background:color-mix(in srgb,var(--color-svv-ink) 4%,transparent)}
+.vgp-cadre-copro{margin:0;font-size:.85rem;color:var(--color-svv-muted)}
+.vgp-cadre-copro strong{color:var(--color-svv-ink)}
+.vgp-cadre-bandeau{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding:8px 12px;border-radius:10px;
+  border:1px solid var(--color-svv-orange);background:var(--color-svv-orange-soft);color:var(--color-svv-ink);font-weight:600}
+.vgp-grille{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:1fr;gap:10px;margin:0}
+@container (max-width:780px){.vgp-grille{grid-template-columns:minmax(0,1fr)}}
+.vgp-case{display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px;box-sizing:border-box;border-radius:10px;border:1px solid var(--color-svv-line);
+  background:var(--color-svv-surface)}
+.vgp-case-titre{margin:0;font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--color-svv-muted)}
+.vgp-case-corps{margin:0;flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.vgp-case-ligne{display:flex;align-items:center;gap:8px;min-width:0}
+.vgp-case-valeur{min-width:0;font-weight:700;color:var(--color-svv-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vgp-case-lignes{display:flex;flex-direction:column;min-width:0;font-weight:700;color:var(--color-svv-ink)}
+.vgp-case-lignes > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vgp-case-valeur.vgp-a-renseigner,.vgp-case-lignes.vgp-a-renseigner{color:var(--color-svv-orange)}
+.vgp-case-estimee{font-size:.75rem;font-weight:600;color:var(--color-svv-muted)}
+.vgp-case-note{font-size:.78rem;color:var(--color-svv-muted)}
+.vgp-case-action{margin-top:auto;display:flex;align-items:center;min-width:0;padding-top:2px}
+.vgp-case-bouton{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--color-svv-line-strong);background:transparent;color:var(--color-svv-ink);
+  font:inherit;font-size:.85rem;font-weight:600;cursor:pointer}
+.vgp-case-bouton:hover{border-color:var(--color-svv-line-strong-hover)}
+.vgp-case-bouton:focus-visible,.vgp-case-annuler:focus-visible{outline:2px solid var(--color-svv-red);outline-offset:2px}
+.vgp-case-saisie{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;width:100%;min-width:0}
+.vgp-case-saisie input{flex:1 1 auto;width:100%;min-width:0;min-height:36px;box-sizing:border-box;border:1px solid var(--color-svv-line-strong);border-radius:8px;
+  padding:2px 6px;background:var(--color-svv-field);color:var(--color-svv-ink);font:inherit;font-size:.85rem}
+.vgp-case-saisie .vgp-case-enregistrer{flex:none;width:auto;min-height:36px;padding:0 10px;font-size:.82rem;white-space:nowrap}
+.vgp-case-annuler{flex:none;width:auto;min-height:36px;padding:0 4px;border:0;background:transparent;color:var(--color-svv-muted);font:inherit;font-size:.82rem;font-weight:600;
+  text-decoration:underline;cursor:pointer;white-space:nowrap}
+.vgp-case-bouton{width:auto}
 .vgp-orange{color:var(--color-svv-orange);font-weight:700}
 .vgp-concerne-echanges{flex:1 1 100%;min-width:0;display:flex;flex-direction:column;gap:8px}
 .vgp-ligne-boutons .gst-btn{margin:0;width:auto;min-height:44px;white-space:nowrap}

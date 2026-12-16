@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { derniereEtProchaine, exerciceEtAgo, jourMoisFr, lireJourMois, modeEcritureAgo, phraseModificationCopro, verifierDateAgo } from './vingtDates';
+import { derniereEtProchaine, exerciceEnLignes, exerciceEtAgo, jourMoisFr, lireJourMois, modeEcritureAgo, phraseModificationCopro, verifierDateAgo } from './vingtDates';
 import { categorieVingt, suiviVingtPourcent } from './vingtPourcent';
 import type { ArreteComptes } from './arreteComptes';
 
@@ -121,5 +121,16 @@ describe('point 3 — l’exercice concerné et l’AGO qui compte pour la resti
     const sans = suivi('2026-12-10', '2026-12-16', { arrete: null });
     expect(exerciceEtAgo(sans)).toBe('Exercice inconnu (date de clôture manquante)');
     expect(sans.etat === 'ok' && sans.incertaine).toBe(true);
+  });
+
+  /** 🔴🔴 Arno (16/12/2026, 17h18) — la case ③ : « deux lignes courtes : « Clos le 31/12/2026 » puis « → AGO du 12/05/2027 », « estimée » en petit si l'AGO n'est pas connue » */
+  it('🔴 la case ③ en deux lignes courtes : la clôture, puis l’AGO (« estimée » à part) ; aucune AGO : « → AGO inconnue » ; sans clôture : rien (la case dit « À renseigner »)', () => {
+    expect(exerciceEnLignes(suivi('2026-12-10', '2026-12-16'))).toEqual({ cloture: 'Clos le 31/12/2026', ago: '→ AGO du 11/05/2027', estimee: false });
+    expect(exerciceEnLignes(suivi('2027-01-10', '2027-01-20'))).toEqual({ cloture: 'Clos le 31/12/2027', ago: '→ AGO du 11/05/2028', estimee: true });
+    expect(exerciceEnLignes(suivi('2026-12-10', '2026-12-16', { officielles: [] }))).toEqual({ cloture: 'Clos le 31/12/2026', ago: '→ AGO inconnue', estimee: false });
+    expect(exerciceEnLignes(suivi('2026-12-10', '2026-12-16', { arrete: null }))).toBeNull();
+    // la même AGO que la phrase d'une ligne (`exerciceEtAgo`) : jamais deux calculs
+    const s = suivi('2026-03-10', '2026-03-20', { arrete: { jour: 30, mois: 6 }, officielles: ['2025-12-10', '2026-12-09'] });
+    expect(`Exercice clos le ${exerciceEnLignes(s)!.cloture.slice('Clos le '.length)} ${exerciceEnLignes(s)!.ago}`).toBe(exerciceEtAgo(s));
   });
 });
