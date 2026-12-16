@@ -20,6 +20,7 @@
 import '../lib/chargerEnv';
 import { estPointEntree } from '../lib/scripts/pointEntree';
 import { INTERVALLE_FILE_ENVOI_S } from '../lib/gestion/travailleurEnvoiContinu';
+import { CHIEN_DE_GARDE_GRACE_S, CHIEN_DE_GARDE_MINUTES, CHIEN_DE_GARDE_PAS_S, decisionChienDeGarde } from '../lib/gestion/chienDeGarde';
 
 /** Un seul tour puis sortie — pour vérifier que tout est branché sans lancer un processus de longue durée. PUR. */
 export function lireUnTour(argv: readonly string[]): boolean {
@@ -49,7 +50,9 @@ export function enTete(unTour: boolean): string[] {
     '  après un échec, le jour : nouvelle tentative dans 1, 2, 4 puis 5 min au plus (jamais 15, 30 ou 60) ; la nuit : au créneau suivant ; à la fin de la nuit : rythme de jour repris, compteur d’échecs remis à zéro.',
     '  connexion IMAP : UNE seule, gardée d’une passe à l’autre ; rouverte seulement si elle tombe (une ligne « connexion IMAP ouverte » à chaque fois).',
     // 🔴🔴 (Arno, 16/12/2026) la file d'envoi ne dépend plus du tour de la relève : son travailleur a son propre minuteur
-    `  file d’envoi : travailleur INDÉPENDANT de la relève — une passe toutes les ${INTERVALLE_FILE_ENVOI_S} s, quel que soit le rythme (jour / nuit) ou l’état de la relève.`,
+    `  file d’envoi : travailleur INDÉPENDANT de la relève — une passe toutes les ${INTERVALLE_FILE_ENVOI_S} s, quel que soit le rythme (jour / nuit) ou l’état de la relève ; et la file passe AVANT chaque relève (les envois d’abord).`,
+    // 🔴🔴 (Arno, 16/12/2026) le chien de garde : le jour, 6 min sans passe réussie → le service se relance (systemd le redémarre)
+    `  chien de garde : le jour, ${CHIEN_DE_GARDE_MINUTES} min sans passe réussie → arrêt journalisé et relance par systemd (la nuit, il dort).`,
     '',
   ];
 }
@@ -181,6 +184,25 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => arreter('SIGTERM'));
 
   /**
+   * ══ 🔴🔴 (Arno, 16/12/2026) LE CHIEN DE GARDE ═════════════════════════════════════════════════════════════════════════════════════════════════════════
+   * « si aucune passe réussie depuis 6 min le jour, le service se relance de lui-même (journalisé) ; si ça échoue encore, alerte ». Un regard toutes les
+   * 30 s (`chienDeGarde.ts`, pur) ; la nuit il dort. Quand il aboie : arrêt PROPRE (la passe en cours a 15 s pour finir, la file d'envoi aussi), puis
+   * sortie forcée (code 3 : l'alerte « échec de l'unité » part en plus) si rien n'a fini ; systemd redémarre le service (Restart=always) avec une
+   * connexion neuve. La surveillance (10 min le jour) dit la cause si ça ne suffit pas.
+   */
+  let derniereReussiteLe: Date | null = null;
+  const demarreLe = new Date();
+  const chien = unTour ? null : setInterval(async () => {
+    let deNuit = false;
+    try { deNuit = estDeNuit(new Date(), await reglageNuit()); } catch { /* réglage illisible : le jour, c'est le cas le plus strict */ }
+    const d = decisionChienDeGarde({ derniereReussiteLe, demarreLe, maintenant: new Date(), deNuit: deNuit });
+    if (!d.relancer || !vivant) return;
+    console.error(`[gestion:relever-continu] ${d.motif}`);
+    arreter('chien de garde');
+    setTimeout(() => { console.error('[gestion:relever-continu] chien de garde : la passe en cours ne finit pas — sortie forcée'); process.exit(3); }, CHIEN_DE_GARDE_GRACE_S * 1000).unref();
+  }, CHIEN_DE_GARDE_PAS_S * 1000);
+
+  /**
    * ══ 🔴🔴 (Arno, 16/12/2026, 21h36) LE TRAVAILLEUR D'ENVOI, INDÉPENDANT DE LA RELÈVE ═════════════════════════════════════════════════════════════
    * « Je préfère avoir des petits trous sur les relèves que sur les envois mails si je dois choisir. » La file d'envoi ne tournait qu'au tour suivant
    * de la relève : une relève en attente (refus de Gmail : jusqu'à 15 min ; nuit : 30 min) retardait d'autant les nouvelles tentatives d'un envoi.
@@ -264,6 +286,8 @@ async function main(): Promise<void> {
       const issue = await relever(
         true, (l) => { if (l.startsWith(PREFIXE_SUITE)) console.log(`  ${l}`); }, { automatique: true, session, ...(avecAnnexes ? {} : { sansDossiersAnnexes: true }) });
       compteurAnnexes = compteurApres(compteurAnnexes, issue.resultat, avecAnnexes);
+      // 🔴 (16/12/2026) le repère du chien de garde : la dernière passe RÉUSSIE
+      if (issue.resultat === 'ok') derniereReussiteLe = new Date();
       // la nuit : la connexion n'attend pas le créneau suivant (Gmail la couperait, et la rouvrir au matin coûte une session de toute façon)
       if (nuit) await session.reposer?.().catch(() => undefined);
       etaitNuit = nuit;
@@ -322,7 +346,8 @@ async function main(): Promise<void> {
   });
 
   } finally {
-    // La relève a fini (SIGTERM, ou le tour unique) : le travailleur d'envoi s'arrête aussi, après sa passe en cours.
+    // La relève a fini (SIGTERM, le chien de garde, ou le tour unique) : le chien se tait, le travailleur d'envoi s'arrête aussi, après sa passe en cours.
+    if (chien !== null) clearInterval(chien);
     vivant = false;
     minuterieFile.reveiller();
     const toursFile = await boucleFile.catch(() => 0);

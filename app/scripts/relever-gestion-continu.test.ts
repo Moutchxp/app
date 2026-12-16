@@ -51,7 +51,7 @@ describe('les options du CLI', () => {
    * la boucle de la relève, réveillée à l'arrêt, attendue dans le `finally`.
    */
   it('🔴🔴 le travailleur d’envoi a SON minuteur, toutes les 15 s, lancé avant la relève et arrêté avec elle', () => {
-    expect(enTete(false).join('\n')).toContain('file d’envoi : travailleur INDÉPENDANT de la relève — une passe toutes les 15 s, quel que soit le rythme (jour / nuit) ou l’état de la relève.');
+    expect(enTete(false).join('\n')).toContain('file d’envoi : travailleur INDÉPENDANT de la relève — une passe toutes les 15 s, quel que soit le rythme (jour / nuit) ou l’état de la relève ; et la file passe AVANT chaque relève (les envois d’abord).');
     const code = readFileSync('app/scripts/relever-gestion-continu.ts', 'utf8');
     expect(code).toContain('const minuterieFile = creerMinuterie();');
     expect(code).toContain('minuterieFile.reveiller();');
@@ -62,6 +62,23 @@ describe('les options du CLI', () => {
     expect(code).toContain('const toursFile = await boucleFile.catch(() => 0);');
     // la relève garde son appel de la file avant chaque passe (le filet) : rien n'est retiré
     expect(code).toContain('const file = await passeFileEnvoi();');
+  });
+
+  /**
+   * 🔴🔴 Arno (16/12/2026) — « priorité du quota aux envois » : « Si Gmail refuse ou ralentit, la relève ralentit — mais jamais sous la règle du jour, SAUF
+   * quand un envoi est en attente, qui passe en premier. Les envois ne sont jamais retardés par la relève. » Les envois partent par l'API Gmail de gestion@
+   * et la relève lit la boîte en IMAP : deux comptes, deux quotas. Ce qui reste à garantir est l'ORDRE dans ce processus : dans chaque tour, la file passe
+   * AVANT la relève (un refus de Gmail sur la relève ne retient jamais un mail), et le travailleur de la file a son propre minuteur.
+   */
+  it('🔴🔴 les envois d’abord : dans chaque tour, la file est passée AVANT la relève IMAP, et l’en-tête le dit', () => {
+    const code = readFileSync('app/scripts/relever-gestion-continu.ts', 'utf8');
+    expect(code.indexOf('const file = await passeFileEnvoi();')).toBeLessThan(code.indexOf('const issue = await relever('));
+    expect(enTete(false).join('\n')).toContain('la file passe AVANT chaque relève (les envois d’abord)');
+  });
+
+  /** 🔴🔴 Arno (16/12/2026) — « chien de garde (relance du service si aucune passe réussie depuis 6 min le jour) » : l'en-tête l'annonce. */
+  it('🔴🔴 l’en-tête annonce le chien de garde (6 min le jour, relance par systemd, dort la nuit)', () => {
+    expect(enTete(false).join('\n')).toContain('chien de garde : le jour, 6 min sans passe réussie → arrêt journalisé et relance par systemd (la nuit, il dort).');
   });
 });
 
