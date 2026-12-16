@@ -541,8 +541,16 @@ export async function relever(
   appliquer: boolean, journal?: (ligne: string) => void, options: OptionsRattrapage = {},
 ): Promise<IssueReleve> {
   const issue = await executerReleveGestion(depsReellesReleve(journal, options), appliquer);
-  // 🔴🔴 (07/12/2026) une passe EN ERREUR ne garde jamais sa connexion : la suivante en ouvrira une neuve (quelle que soit la cause de l'échec)
-  if (issue.resultat === 'erreur') await options.session?.abandonner();
+  /**
+   * 🔴🔴 (Arno, 16/12/2026) IMAP PERSISTANT. Le 07/12, une passe EN ERREUR jetait sa connexion « quelle que soit la cause de l'échec » : la tentative
+   * suivante rouvrait une session — la commande même (AUTHENTICATE) que Gmail refuse quand la boîte est à sa limite. Désormais la connexion n'est fermée
+   * QUE si elle est TOMBÉE (`abandonnerSiTombee`) ; saine, elle est gardée et la tentative suivante la reprend sans ouvrir de session. Une session
+   * d'avant ce lot (sans la méthode) garde la règle du 07/12.
+   */
+  if (issue.resultat === 'erreur') {
+    if (options.session?.abandonnerSiTombee) await options.session.abandonnerSiTombee();
+    else await options.session?.abandonner();
+  }
   if (!appliquer || issue.resultat !== 'ok') return issue;
 
   const { consignerSuite, enchainerApresReleve } = await import('./suiteReleveReel');

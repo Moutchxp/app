@@ -45,6 +45,14 @@ export interface SessionImap {
   client(): Promise<ClientDossier | null>;
   /** La connexion ne doit PAS servir à la passe suivante (passe en erreur) : LOGOUT tenté, socket fermé. La suivante en ouvrira une neuve. */
   abandonner(): Promise<void>;
+  /**
+   * ══ 🔴🔴 (Arno, 16/12/2026) IMAP PERSISTANT — après une passe en erreur, la connexion n'est fermée QUE si elle est tombée ════════════════════════
+   * Depuis le 07/12, une passe en erreur jetait sa connexion « quelle que soit la cause » : la tentative suivante rouvrait une session (AUTHENTICATE) —
+   * précisément la commande que Gmail refuse quand la boîte est à sa limite (« Account exceeded command or bandwidth limits »). Un refus du serveur
+   * sur une commande, une boîte introuvable, un message illisible : la connexion est SAINE, on la garde ; la tentative suivante la reprend sans ouvrir de
+   * session. Tombée (socket fermé, erreur de connexion notée) : fermée, comme avant. Rend ce qui a été fait, pour le journal et les épreuves.
+   */
+  abandonnerSiTombee?(): Promise<'gardee' | 'fermee' | 'aucune'>;
   /** Arrêt du service : même geste. */
   fermer(): Promise<void>;
   /**
@@ -176,6 +184,12 @@ export function ouvrirSessionImap(
       return preparee === null ? null : facade;
     },
     abandonner: () => fermerVraiment('la passe précédente a échoué'),
+    abandonnerSiTombee: async () => {
+      if (courante === null) return 'aucune';
+      if (!courante.saine()) { await fermerVraiment('la passe précédente a échoué, et la connexion est tombée'); return 'fermee'; }
+      journal?.('connexion IMAP gardée malgré l’échec de la passe (elle est saine : la cause n’est pas la connexion, et la rouvrir coûterait une session)');
+      return 'gardee';
+    },
     fermer: () => fermerVraiment('la session avait été fermée'),
     reposer: () => fermerVraiment('rythme de nuit : fermée entre deux relèves'),
     compteurs: () => ({ connexions, dossiersSurLaConnexion: dossiers }),

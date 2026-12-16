@@ -403,7 +403,8 @@ describe('le câblage : seule la relève CONTINUE garde sa connexion', () => {
 
   it('la passe prend la façade de la session quand il y en a une ; sinon une connexion neuve par passe, comme avant (bouton, CLI)', () => {
     expect(reelle).toContain('options.session !== undefined ? options.session.client() : ((await fabriquerConnexionReleve())?.client ?? null)');
-    expect(reelle).toContain("if (issue.resultat === 'erreur') await options.session?.abandonner();");
+    // (16/12/2026) une passe en erreur ne jette plus sa connexion si elle est saine (`abandonnerSiTombee`) ; une session d'avant garde la règle du 07/12
+    expect(reelle.replace(/\s+/g, ' ')).toContain("if (issue.resultat === 'erreur') { if (options.session?.abandonnerSiTombee) await options.session.abandonnerSiTombee(); else await options.session?.abandonner(); }");
     expect(readFileSync('app/(admin)/api/admin/gestion/relever/route.ts', 'utf8')).not.toContain('session');
     expect(readFileSync('app/scripts/relever-gestion.ts', 'utf8')).not.toContain('ouvrirSessionReleve');
   });
@@ -411,5 +412,45 @@ describe('le câblage : seule la relève CONTINUE garde sa connexion', () => {
   it('la connexion est jugée saine sur DEUX signes : aucune erreur notée ET un socket encore ouvert (une fermeture par le serveur n’émet pas « error »)', () => {
     expect(reelle).toContain('saine: () => etat.erreur === null && reel.estUtilisable()');
     expect(readFileSync('app/lib/email/imap.ts', 'utf8')).toMatch(/estUtilisable\(\): boolean \{\s*return client\.usable === true;\s*\}/);
+  });
+});
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) IMAP PERSISTANT — après une passe en erreur, la connexion n'est fermée QUE si elle est tombée ══════════════════════════
+ * Le 07/12, une passe en erreur jetait sa connexion quelle que soit la cause ; la tentative suivante rouvrait une session — la commande que Gmail refuse
+ * quand la boîte est à sa limite. Ici : un refus du serveur sur une commande garde la connexion ; une connexion tombée est fermée, comme avant.
+ */
+describe('🔴🔴 (16/12/2026) IMAP persistant : une passe en erreur garde sa connexion si elle est saine', () => {
+  it('🔴 un refus du serveur sur une commande (connexion saine) : la connexion est GARDÉE, dite au journal, et la passe suivante ne rouvre PAS de session', async () => {
+    const boite = fausseBoite(); const journal: string[] = [];
+    const session = ouvrirSessionImap(boite.fabriquer, (l) => journal.push(l));
+    const client = (await session.client())!;
+    await client.ouvrir(); await client.ouvrirBoite('_GESTION BOITE MAIL');
+    await expect(client.ouvrirBoite('introuvable')).rejects.toThrow(); // un NO du serveur : la connexion, elle, va bien
+    await client.fermer();
+    expect(await session.abandonnerSiTombee!()).toBe('gardee');
+    expect(journal.some((l) => l.includes('connexion IMAP gardée malgré l’échec de la passe'))).toBe(true);
+    expect(await lireDossier((await session.client())!)).toEqual([1, 2, 3]);
+    expect(boite.sessionsDemandees).toBe(1);                         // AUCUNE ouverture de session de plus
+    expect(session.compteurs().connexions).toBe(1);
+  });
+
+  it('🔴 la connexion est TOMBÉE pendant la passe : fermée, et la passe suivante en ouvre une neuve (comme avant)', async () => {
+    const boite = fausseBoite(); const session = ouvrirSessionImap(boite.fabriquer);
+    const client = (await session.client())!;
+    await client.ouvrir(); await client.ouvrirBoite('_GESTION BOITE MAIL');
+    boite.connexions[0].morteSansLeDire = true;
+    await expect(client.chercher({ depuis: new Date('2026-12-16T00:00:00Z') })).rejects.toThrow(ErreurConnexion);
+    await client.fermer(); // la capture referme toujours la boîte : une connexion tombée est fermée là
+    expect(['fermee', 'aucune']).toContain(await session.abandonnerSiTombee!());
+    expect(await lireDossier((await session.client())!)).toEqual([1, 2, 3]);
+    expect(boite.sessionsDemandees).toBe(2);
+  });
+
+  it('sans connexion ouverte (rien à garder ni à fermer) : « aucune » ; et `relever` préfère cette règle à l’abandon systématique du 07/12', async () => {
+    const boite = fausseBoite(); const session = ouvrirSessionImap(boite.fabriquer);
+    expect(await session.abandonnerSiTombee!()).toBe('aucune');
+    const code = readFileSync('app/lib/gestion/releveReelle.ts', 'utf8').replace(/\s+/g, ' ');
+    expect(code).toContain("if (options.session?.abandonnerSiTombee) await options.session.abandonnerSiTombee(); else await options.session?.abandonner();");
   });
 });
