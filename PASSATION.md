@@ -2264,7 +2264,7 @@ puis relève), sans attendre la sortie des journaux ».
     `Redaction.tsx:2255`), ou **pièce jointe au-delà de la limite de corps de la route d'ajout** (6 × `Request body exceeded N MB … /brouillons/N/pieces`
     entre le 02 et le 10/12 ; `request.formData()` sans limite réglée, plafond métier 25 Mo) — à vérifier avec elle et à corriger dans un lot à part.
 
-### 17/12/2026 (nuit) — LOT « Envois : les mails qui n'atteignent pas le serveur » (recette uniquement, EN COURS)
+### 17/12/2026 (nuit) — LOT « Envois : les mails qui n'atteignent pas le serveur » (recette uniquement, FAIT — à mettre en production)
 
 Arno (17/12, après lecture du RAPPORT) : « RAPPORT lu et accepté. Mail du Mac ET de l'iPhone d'Arno coupés sur a.jorel@ le 16/12 à 23h45 : c'est ton
 « test qui tranche » ; ligne avant/après à remplir demain soir. » Puis quatre points, un commit chacun, PASSATION à part, message citant « je préfère
@@ -2291,6 +2291,46 @@ avoir des petits trous sur les relèves que sur les envois mails » :
   après) — le 09/12 06:19:04 la même coupure a été absorbée par le pool (« [db/client] erreur pool pg (client inactif) »). À corriger : un écouteur
   `error` sur les clients `pg` hors pool. Le composeur dit aujourd'hui « Envoi impossible : le serveur n'a pas répondu. Le brouillon est conservé. »
   (`Redaction.tsx:2255`) ; la route d'ajout de pièces lit `request.formData()` sans limite réglée (6 × « Request body exceeded » entre le 02 et le 10/12).
+- **ÉTAT FINAL (17/12, 00h50) — les 4 points sont faits en recette, un commit par point (hash recopiés de `git log`) :**
+  - **Point 2 — `99ce695a` fix(gestion): Refuse les pièces de plus de 25 Mo** : `next.config.ts` `experimental.proxyClientMaxBodySize: '26mb'` ; la route
+    des pièces tranche `Content-Length` AVANT `request.formData()` (413 « 31,0 Mo : au-delà de 25,0 Mo, Gmail refuse — partagez par lien Drive. »), dit un
+    corps incomplet (400) ; l'écran dit la taille même sur un 413 sans JSON. Pur : `verifierTailleAnnoncee`, `motifTropLourd`, `CORPS_MAX_NEXT`
+    (`piecesEnvoi.ts`) ; garde `piecesTailleAnnoncee.test.ts` (les deux valeurs concordent).
+  - **Point 3 — `bc149d17` fix(db): Écoute les erreurs des clients prêtés** : `surveillerClientPrete` (`db/client.ts`) sur tout client prêté par le pool
+    (transaction, verrou de la relève `captureRepo.ts`, essai annulé) ; ROLLBACK impossible ne masque plus l'erreur d'origine ; `clientPrete.test.ts`.
+    **Les 11 redémarrages de svav-next = 11 arrêts propres (`Stopped`→`Started`, les 2 services ensemble), ZÉRO plantage de svav-next** ; détail et
+    rapprochement avec les mises en production dans `RAPPORT.md §2 bis` (02/12 ×3, 04/12 21h20, 06/12 13h48, 07/12 09h07, 09/12 06h18, 13/12 06h44 et
+    10h50, 14/12 21h46, 15/12 20h39 ; aucun le 11/12 ni le 13/12 18h46). Le seul plantage : svav-gestion-continu 03/12 07h00 (pg, corrigé). Section
+    **D4** ajoutée à `1-journaux-prod-lecture-seule.sh` (cause de chaque redémarrage : release, sudo systemctl, dpkg/needrestart, plantage) — à relancer.
+  - **Point 1 — `6b7a92f9` feat(gestion): Reprend un envoi sans serveur** : `repriseEnvoi.ts` (pur : 5 s, 15 s, 30 s, puis 30 s, 10 min ; `reponseVientDuServeur` =
+    502/503/504 sans notre JSON = coupure ; `creerCommandeReprise` : réessayer / arrêter), `envoiNonAbouti.ts` (pur : `localStorage`
+    `svv.gestion.envoisEnAttente`, signal strict), `alerteEnvoiNonAbouti.ts` (SMTP de la surveillance, jamais la file), route
+    `POST /api/admin/gestion/envois/non-abouti` (marque une fois, alerte une fois : `deja`/`envoye`/`absent` n'alertent pas), **migration 572**
+    (`gestion_brouillon.envoi_non_abouti_le/_motif`, appliquée sur svav_recette après `current_database()`), `listerBrouillons` met les marqués EN TÊTE,
+    `marquerBrouillonEnvoye` efface la marque ; composeur (`Redaction.tsx` : états `attente_reseau` / `non_abouti`, « Réessayer maintenant », « Garder en
+    brouillon », `pagehide`/démontage → `sendBeacon`, bandeau à la réouverture), fenêtre « Faire restitution » du 20 % (résultats au fur et à mesure,
+    ligne « en attente — il partira automatiquement » + « Réessayer maintenant », signal sans brouillon), liste des brouillons (pastille rouge « Envoi non
+    abouti », infobulle heure + cause), `RepriseEnvoisNonAboutis` (PleinEcranBoite : rejoue les signaux retenus au chargement, relit la liste).
+    Épreuves : `repriseEnvoi.test.ts`, `envoiNonAbouti.test.ts`, `alerteEnvoiNonAbouti.test.ts`, `route-logique.test.ts`, `brouillonReprise.test.ts`,
+    **`Redaction.envoiAttente.test.ts` (le vrai composeur monté, réseau coupé : 3 tentatives 1 clé, 503 frontal = coupure, 422 = refus sans reprise,
+    « Garder », pagehide → beacon, démontage, 10 min → non_abouti + signal « limite »)**.
+  - **Contrôles** : `npm test` ENTIER vert (tsc + vitest : 2 238 fichiers, 32 529 tests, 21 ignorés — `suite-6`) ; `npm run verif:build` ✅ (Turbopack 54 s,
+    webpack 82 s, migrations rejouées sur base vide 10 s — la 572 comprise ; `.captures/verif-build/2026-12-17-0039-*.log`) ; golden **11/11** sur la base du
+    `.env` ; ESLint : les 13 erreurs de `Redaction.tsx` sont celles de HEAD (identiques règle par règle), aucune nouvelle.
+  - **Écran (recette, coupure SIMULÉE par le navigateur : `Fetch.failRequest` sur le POST d'envoi, réponse `{ ok: true }` simulée au retour — rien en file, aucun
+    mail)** : `.captures/audit-releve-2026-12-16/ecran-envoi-coupure.mjs` + `.txt` + 8 PNG (`envoi-coupure-1280-attente-1/-2/-parti/-brouillon-marque/
+    -brouillon-rouvert`, `envoi-coupure-390-attente-1/-parti/-brouillon-marque`). Constaté : 3 tentatives, 1 clé ; « Envoi en attente — il partira
+    automatiquement … nouvelle tentative dans 5 s » puis « dans 15 s » ; rechargement pendant l'attente → signal `onglet_ferme` → brouillon marqué en base
+    (motif, heure), pastille en tête de la liste (1 280 et 390 px, sans débordement), bandeau « Cet envoi n'avait pas abouti » à la réouverture ; 1 alerte
+    par brouillon dans `.recette/boite` (le signal a été vu 3 fois par le navigateur — beacon rejoué par Chrome sous interception — et marqué/alerté UNE
+    fois : la route est idempotente). Les 10 brouillons « _TEST — reprise » créés par les passes sont à la corbeille (geste de l'application).
+  - **`.captures/migrations-570-571/` → `.captures/migrations-570-572/`** (copier-prod, epreuve pour 570+571+572 — 4 colonnes, 1 index, + 3 au registre —,
+    effacer-copie-prod) : à lancer par Arno avant la mise en production (production à 569 ; 570-571-572 partent ensemble).
+  - **Choix à connaître** : « Renvoyer » (20 %) garde une clé NEUVE (décision antérieure du module) ; les écrans qui déclenchent un mail de service par une
+    ACTION sans clé d'idempotence (complément, relance d'invitation, décompte…) ne reprennent PAS automatiquement — une reprise à l'aveugle pourrait doubler
+    un envoi ; ils gardent leur message d'erreur et le geste manuel. À décider par Arno s'il faut une clé par geste.
+  - **Reste à Arno** : lancer `2-envois-historique-lecture-seule.sh` (envois depuis l'origine) ; relancer `1-journaux-prod-lecture-seule.sh` (section D4) ;
+    demain soir, la ligne avant/après Mail coupé (16/12 23h45) ; mise en production (570-572) après épreuve.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
