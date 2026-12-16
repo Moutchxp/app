@@ -173,6 +173,49 @@ describe('🔴 ④ le bail : ni file bloquée, ni mail envoyé deux fois', () =>
   });
 });
 
+/**
+ * ══ 🔴🔴 Arno (16/12/2026, 21h36) — « Nouvelles tentatives : 5 s, 20 s, 60 s, puis toutes les 2 min, sans limite de nombre ; plus JAMAIS de retour
+ * en brouillon automatique. » et « Alerte […] si un mail est en attente depuis plus de 30 min (avec la cause). »
+ */
+describe('🔴🔴 ④ bis — réessayer d’envoyer un MAIL : 5 s, 20 s, 60 s, puis 2 min, sans limite', () => {
+  it('les paliers d’Arno, par nombre de tentatives faites (celle qui vient d’échouer comprise)', async () => {
+    const { attenteAvantNouvelEnvoi, ATTENTE_ENVOI_MAX_S, ATTENTE_ENVOI_PALIERS_S } = await import('./fileEnvoi');
+    expect(ATTENTE_ENVOI_PALIERS_S).toEqual([5, 20, 60]);
+    expect(ATTENTE_ENVOI_MAX_S).toBe(120);
+    expect([1, 2, 3, 4, 5, 60].map(attenteAvantNouvelEnvoi)).toEqual([5, 20, 60, 120, 120, 120]);
+    // une valeur absurde (0, négatif, NaN) ne fait ni attendre une éternité ni planter : le premier palier
+    expect([0, -2, Number.NaN].map(attenteAvantNouvelEnvoi)).toEqual([5, 5, 5]);
+  });
+
+  it('🔴 l’alerte se pose sur l’ATTENTE (30 min), jamais sur un mail d’alerte, jamais deux fois', async () => {
+    const { ATTENTE_ALERTE_MINUTES, doitAlerterAttente } = await import('./fileEnvoi');
+    expect(ATTENTE_ALERTE_MINUTES).toBe(30);
+    const t = (min: number) => new Date(Date.UTC(2026, 11, 16, 14, min));
+    const base = { demandeLe: t(0), alerteLe: null, estUneAlerte: false };
+    expect(doitAlerterAttente({ ...base, maintenant: t(29) })).toBe(false);
+    expect(doitAlerterAttente({ ...base, maintenant: t(30) })).toBe(true);
+    expect(doitAlerterAttente({ ...base, maintenant: t(45), alerteLe: t(31) })).toBe(false);
+    expect(doitAlerterAttente({ ...base, maintenant: t(45), estUneAlerte: true })).toBe(false);
+  });
+
+  it('le corps de l’alerte d’attente : quoi, à qui, quand, pourquoi, combien de tentatives — et il rassure : ça repartira tout seul', async () => {
+    const { corpsAlerteAttente } = await import('./fileEnvoi');
+    const c = corpsAlerteAttente({
+      objet: 'Relance loyer', destinataires: ['martin@orange.fr'], cliqueLe: new Date(Date.UTC(2026, 11, 16, 13, 5)),
+      cause: 'Gmail a refusé l’envoi : HTTP 429.', tentatives: 12, lienBoite: 'https://exemple.fr/admin/gestion',
+    });
+    expect(c).toContain('attend depuis plus de 30 minutes');
+    expect(c).toContain('Objet : Relance loyer');
+    expect(c).toContain('Destinataires : martin@orange.fr');
+    expect(c).toContain('Envoi demandé le 16/12/2026 à 14 h 05');
+    expect(c).toContain('Tentatives : 12');
+    expect(c).toContain('Cause : Gmail a refusé l’envoi : HTTP 429.');
+    expect(c).toContain('repartira automatiquement');
+    expect(c).not.toContain('Brouillons');
+    expect(c).toContain('https://exemple.fr/admin/gestion');
+  });
+});
+
 describe('🔴 ⑤ le plafond de 25 Mo, tranché au clic', () => {
   const PLAFOND = 25 * 1024 * 1024;
 

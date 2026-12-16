@@ -996,6 +996,14 @@ export function envoiIgnoreDisponible(): Promise<boolean> {
 }
 
 /**
+ * 🔴🔴 (Arno, 16/12/2026) la migration 570 est-elle appliquée ? Elle porte la PROCHAINE TENTATIVE d'un envoi de la file (5 s, 20 s, 60 s, puis 2 min).
+ * Sans elle, une ligne dont la tentative a échoué est reprise à la passe suivante (15 s), sans palier — et jamais remise en brouillon pour autant.
+ */
+export function envoiFileAttenteDisponible(): Promise<boolean> {
+  return memoiser('envoi_file.prochaine_tentative_le', () => colonneExiste('gestion_envoi_file', 'prochaine_tentative_le'));
+}
+
+/**
  * 🔴 LOT CONTACTS-ET-EVENEMENT — la migration 267 est-elle appliquée ? Elle porte le LIBELLÉ DE LA COLONNE
  * WIPPIMMO d'où vient chaque coordonnée (« Mobile 1 », « Email 2 »).
  *

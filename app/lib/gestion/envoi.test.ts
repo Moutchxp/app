@@ -133,6 +133,99 @@ describe('🔴 ③ DOUBLE-CLIC : un seul envoi', () => {
     expect(trace.envois).toEqual([]);            // 🔴 RIEN n'est reparti
     expect(trace.finalisations).toEqual([]);     // …et on ne réécrit pas l'état du premier
   });
+
+  /**
+   * ══ 🔴🔴 Arno (16/12/2026) — « Jamais de double envoi : identifiant unique par mail (Message-ID fixé une fois pour toutes) ; une nouvelle
+   * tentative ne renvoie jamais un mail déjà accepté par le serveur d'envoi. Tests qui le prouvent (coupure juste après l'acceptation, redémarrage
+   * pendant l'envoi). »
+   */
+  describe('🔴🔴 le REJEU d’une ligne existante (nouvelle tentative de la file) : même Message-ID, jamais deux départs', () => {
+    const T = new Date('2026-09-24T12:00:00Z');
+    /** le monde, dont la ligne existante a l'état et l'âge voulus, et qui sait rouvrir et demander à Gmail */
+    /** `gmail` : l'identifiant Gmail du message s'il l'a, `null` s'il ne l'a pas, 'muet' si Gmail ne répond pas */
+    const rejeu = (etat: 'en_cours' | 'envoye' | 'echec' | 'annule', ageMin: number, o: { gmail?: string | null | 'muet'; sansRouvrir?: boolean; sansGmail?: boolean } = {}) => {
+      const m = monde({ deja: true });
+      const demandeLe = new Date(T.getTime() - ageMin * 60_000).toISOString();
+      m.deps.ouvrirEnvoi = async (e) => { m.trace.ordre.push('ligne'); m.trace.ouvertures.push(e); return { ...LIGNE, etat, demandeLe, deja: true }; };
+      const rouvertures: number[] = []; const demandes: string[] = [];
+      if (!o.sansRouvrir) m.deps.rouvrirEnvoi = async (id) => { m.trace.ordre.push('rouvrir'); rouvertures.push(id); };
+      if (!o.sansGmail) m.deps.dejaAccepte = async (_j, mid) => { m.trace.ordre.push('gmail?'); demandes.push(mid); return o.gmail === 'muet' ? undefined : (o.gmail ?? null); };
+      return { ...m, rouvertures, demandes };
+    };
+    const messageIdEnvoye = (trace: { envois: unknown[] }) => /Message-ID:\s*(<[^>]+>)/i.exec((trace.envois[0] as { rfc822: string }).rfc822)?.[1];
+
+    it('la décision, pure : parti → rien ; annulé → refus ; refusé → rejouer ; en cours et jeune → en vol ; en cours et ancien → demander à Gmail', async () => {
+      const { BAIL_REJEU_MINUTES, decisionRejeu } = await import('./envoi');
+      expect(BAIL_REJEU_MINUTES).toBe(10);
+      const d = (etat: 'en_cours' | 'envoye' | 'echec' | 'annule', ageMin: number) =>
+        decisionRejeu({ etat, demandeLe: new Date(T.getTime() - ageMin * 60_000).toISOString() }, T);
+      expect([d('envoye', 0), d('annule', 0), d('echec', 0), d('en_cours', 9), d('en_cours', 10), d('en_cours', 600)])
+        .toEqual(['rien_a_faire', 'refuser', 'rejouer', 'en_vol', 'demander_a_gmail', 'demander_a_gmail']);
+      expect(decisionRejeu({ etat: 'en_cours', demandeLe: 'n’importe quoi' }, T)).toBe('demander_a_gmail'); // une date illisible ne bloque jamais
+    });
+
+    it('🔴 refusée par Gmail (echec) → rouverte, et renvoyée avec LE MÊME Message-ID — pas celui fabriqué pour cette tentative', async () => {
+      const m = rejeu('echec', 3);
+      const r = await envoyerMessage(DEMANDE, AUTEUR, m.deps);
+      expect(r).toMatchObject({ ok: true, deja: false });
+      expect(m.rouvertures).toEqual([55]);
+      expect(m.trace.envois).toHaveLength(1);
+      expect(messageIdEnvoye(m.trace)).toBe('<x@criterimmo.fr>');          // celui de la ligne, fixé une fois pour toutes
+      expect(m.trace.ordre).toEqual(['droit', 'jeton', 'ligne', 'rouvrir', 'gmail', 'finalisation']);
+      expect(m.trace.finalisations[0]).toMatchObject({ id: 55, etat: 'envoye' });
+    });
+
+    it('🔴🔴 redémarrage APRÈS l’acceptation de Gmail (ligne restée en cours, ancienne) : Gmail a le message → RIEN n’est renvoyé, la ligne est finalisée', async () => {
+      const m = rejeu('en_cours', 12, { gmail: 'g-9' });
+      const r = await envoyerMessage(DEMANDE, AUTEUR, m.deps);
+      expect(r).toMatchObject({ ok: true, deja: true });
+      expect(m.demandes).toEqual(['<x@criterimmo.fr>']);
+      expect(m.trace.envois).toEqual([]);                                   // 🔴 pas de second départ
+      expect(m.rouvertures).toEqual([]);
+      expect(m.trace.finalisations).toEqual([{ id: 55, etat: 'envoye', gmailMessageId: 'g-9' }]);
+      expect(m.trace.brouillonsEnvoyes).toEqual([12]);
+    });
+
+    it('🔴🔴 redémarrage AVANT l’acceptation (ligne en cours, ancienne, Gmail ne l’a pas) → rejouée avec le même Message-ID', async () => {
+      const m = rejeu('en_cours', 12, { gmail: null });
+      const r = await envoyerMessage(DEMANDE, AUTEUR, m.deps);
+      expect(r).toMatchObject({ ok: true, deja: false });
+      expect(m.trace.ordre).toEqual(['droit', 'jeton', 'ligne', 'gmail?', 'rouvrir', 'gmail', 'finalisation']);
+      expect(messageIdEnvoye(m.trace)).toBe('<x@criterimmo.fr>');
+    });
+
+    it('🔴 Gmail muet (impossible de savoir) → on n’envoie PAS, on ne rouvre pas : nouvelle tentative plus tard', async () => {
+      const m = rejeu('en_cours', 12, { gmail: 'muet' });
+      const r = await envoyerMessage(DEMANDE, AUTEUR, m.deps);
+      expect(r).toMatchObject({ ok: false, code: 'refus_gmail' });
+      expect(m.trace.envois).toEqual([]);
+      expect(m.rouvertures).toEqual([]);
+    });
+
+    it('en cours et JEUNE (moins de 10 min) → un autre envoi est en vol : on n’y touche pas, Gmail n’est même pas interrogé', async () => {
+      const m = rejeu('en_cours', 2, { gmail: null });
+      const r = await envoyerMessage(DEMANDE, AUTEUR, m.deps);
+      expect(r).toMatchObject({ ok: true, deja: true });
+      expect(m.demandes).toEqual([]);
+      expect(m.trace.envois).toEqual([]);
+    });
+
+    it('partie (envoye) → rien ; annulée → refus clair, rien envoyé', async () => {
+      expect(await envoyerMessage(DEMANDE, AUTEUR, rejeu('envoye', 30).deps)).toMatchObject({ ok: true, deja: true });
+      const m = rejeu('annule', 30);
+      expect(await envoyerMessage(DEMANDE, AUTEUR, m.deps)).toMatchObject({ ok: false, code: 'invalide' });
+      expect(m.trace.envois).toEqual([]);
+    });
+
+    it('sans les dépendances de rejeu (un appelant d’avant ce lot) : une ligne existante est rendue telle quelle, rien ne repart', async () => {
+      const m = rejeu('echec', 30, { sansRouvrir: true, sansGmail: true });
+      expect(await envoyerMessage(DEMANDE, AUTEUR, m.deps)).toMatchObject({ ok: true, deja: true });
+      expect(m.trace.envois).toEqual([]);
+      const m2 = rejeu('en_cours', 30, { sansRouvrir: true, sansGmail: true });
+      expect(await envoyerMessage(DEMANDE, AUTEUR, m2.deps)).toMatchObject({ ok: true, deja: true });
+      expect(m2.trace.envois).toEqual([]);
+    });
+  });
 });
 
 describe('🔴 ④ UN ÉCHEC N’EST JAMAIS SILENCIEUX', () => {

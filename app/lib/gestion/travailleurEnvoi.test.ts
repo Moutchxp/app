@@ -15,8 +15,8 @@ import type { EtatPiece } from './fileEnvoi';
  *
  * Ce qui est protégé ici :
  *   ① 🔴🔴 JAMAIS D'ENVOI PARTIEL : une pièce perdue ⇒ Gmail n'est même pas appelé ;
- *   ② l'échec REMET LE BROUILLON, puis alerte — dans cet ordre, parce que l'alerte porte un lien vers lui ;
- *   ③ 🔴 UNE SEULE ALERTE, et jamais d'alerte sur un mail d'alerte ;
+ *   ② 🔴🔴 (Arno, 16/12/2026) l'échec REPORTE la tentative (5 s, 20 s, 60 s, puis 2 min, sans limite) — plus JAMAIS de retour en brouillon ;
+ *   ③ 🔴 UNE SEULE ALERTE, au-delà de 30 min d'attente, et jamais d'alerte sur un mail d'alerte ;
  *   ④ les pièces se récupèrent PLUSIEURS À LA FOIS, et une qui échoue n'emporte pas les autres ;
  *   ⑤ les reprises sont bornées : au troisième échec, la pièce est déclarée perdue ;
  *   ⑥ une ligne qui jette n'emporte pas la passe ;
@@ -47,10 +47,10 @@ function deps(o: Partial<DepsTravailleur> = {}): DepsTravailleur & { journal: st
     remettreEnAttente: async (id) => { journal.push(`reporte:${id}`); },
     envoyer: async () => { journal.push('GMAIL'); return { ok: true, envoiId: 77 }; },
     marquerEnvoye: async (id) => { journal.push(`envoye:${id}`); },
-    marquerEchec: async (id, c) => { journal.push(`echec:${id}:${c.slice(0, 40)}`); },
+    // 🔴🔴 (Arno, 16/12/2026) une tentative échouée est REPORTÉE : l'identifiant, l'attente avant la suivante, la cause
+    reporterTentative: async (id, c, s) => { journal.push(`reporte-tentative:${id}:${s}:${c.slice(0, 40)}`); },
     // 🔴 LOT PJ-APRES-VIDAGE — « rien n'a encore été signalé » est le cas de bureau ; un test le retourne.
     dejaSignale: async () => false,
-    remettreEnBrouillon: async (l) => { journal.push(`brouillon:${l.id}`); },
     alerter: async (a) => { journal.push(`alerte:${a.objet}`); },
     marquerAlerte: async (id) => { journal.push(`alerte-marquee:${id}`); },
     lienBrouillon: (b) => `https://exemple.fr/admin/gestion?brouillon=${b ?? ''}`,
@@ -78,7 +78,8 @@ describe('🔴🔴 ① jamais d’envoi partiel', () => {
       etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'annexe.pdf' }),
     });
     await envoyerCeQuiEstPret(d);
-    expect(d.journal.find((l) => l.startsWith('echec:'))).toContain('annexe.pdf');
+    // (16/12/2026) la cause est portée par le REPORT de la tentative, plus par un « échec » définitif
+    expect(d.journal.find((l) => l.startsWith('reporte-tentative:'))).toContain('annexe.pdf');
   });
 
   it('une pièce encore en route ⇒ la ligne est RENDUE à la file, rien n’est tenté', async () => {
@@ -108,93 +109,117 @@ describe('🔴🔴 ① jamais d’envoi partiel', () => {
     expect((await envoyerCeQuiEstPret(d)).envoyes).toBe(1);
   });
 
-  it('un refus de Gmail devient un échec, avec son motif', async () => {
+  it('🔴 un refus de Gmail REPORTE la tentative, avec son motif en français — jamais « Non envoyé », jamais le brouillon remis', async () => {
     const d = deps({
       lignesAPrendre: async () => [ligne()],
       envoyer: async () => ({ ok: false, motif: 'destinataire inconnu' }),
     });
     const r = await envoyerCeQuiEstPret(d);
     expect(r.echecs).toBe(1);
-    expect(d.journal.find((l) => l.startsWith('echec:'))).toContain('Gmail a refusé');
+    expect(d.journal.find((l) => l.startsWith('reporte-tentative:'))).toContain('Gmail a refusé');
+    expect(d.journal.some((l) => l.startsWith('brouillon:') || l.startsWith('echec:') || l.startsWith('envoye:'))).toBe(false);
   });
 });
 
-describe('🔴 ② l’échec remet le brouillon, PUIS alerte', () => {
-  /**
-   * 🔴 L'ORDRE COMPTE : l'alerte porte un lien vers le brouillon. Alerter d'abord, c'est risquer qu'on clique le
-   * lien avant que le brouillon existe — et qu'on cherche un mail perdu sur une page vide.
-   */
-  it('🔴 le brouillon est remis AVANT que l’alerte ne parte', async () => {
-    const d = deps({
-      lignesAPrendre: async () => [ligne()],
-      etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'x.pdf' }),
-    });
-    await envoyerCeQuiEstPret(d);
-    const iBrouillon = d.journal.findIndex((l) => l.startsWith('brouillon:'));
-    const iAlerte = d.journal.findIndex((l) => l.startsWith('alerte:'));
-    expect(iBrouillon).toBeGreaterThan(-1);
-    expect(iAlerte).toBeGreaterThan(iBrouillon);
+/**
+ * ══ 🔴🔴 Arno (16/12/2026, 21h36) — « parfois les mails qu'elle écrit ne partent pas. […] heureusement ils sont stockés en brouillon » ; puis :
+ * « Nouvelles tentatives : 5 s, 20 s, 60 s, puis toutes les 2 min, sans limite de nombre ; plus JAMAIS de retour en brouillon automatique. »
+ */
+describe('🔴🔴 ② l’échec REPORTE la tentative : 5 s, 20 s, 60 s, puis 2 min, sans limite — jamais de retour en brouillon', () => {
+  const refus = (o: Partial<LigneFile> = {}) => deps({
+    lignesAPrendre: async () => [ligne(o)],
+    envoyer: async () => ({ ok: false, motif: 'gmail muet' }),
   });
 
-  it('l’objet de l’alerte est celui d’Arno', async () => {
-    const d = deps({
-      lignesAPrendre: async () => [ligne({ objet: 'Relance loyer' })],
-      etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'x.pdf' }),
-    });
-    await envoyerCeQuiEstPret(d);
-    expect(d.journal).toContain('alerte:⚠️ Mail non envoyé : Relance loyer');
+  it('🔴 les paliers suivent le nombre de tentatives faites, celle qui échoue comprise : 5, 20, 60, puis 120 s pour toujours', async () => {
+    for (const [essais, attendu] of [[0, 5], [1, 20], [2, 60], [3, 120], [40, 120]] as const) {
+      const d = refus({ essais });
+      await envoyerCeQuiEstPret(d);
+      expect(d.journal.some((l) => l.startsWith(`reporte-tentative:1:${attendu}:`))).toBe(true);
+    }
   });
 
-  /** 🔴 Si l'alerte ne part pas, on perd un SIGNAL, jamais le travail : la ligne et le brouillon restent. */
-  it('🔴 une alerte qui échoue ne fait PAS échouer le reste', async () => {
+  it('🔴 une pièce déclarée perdue REPORTE aussi, en NOMMANT la pièce : le mail attend, il ne redevient pas un brouillon', async () => {
     const d = deps({
       lignesAPrendre: async () => [ligne()],
-      etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'x.pdf' }),
-      alerter: async () => { throw new Error('smtp muet'); },
+      etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'bail.pdf' }),
     });
     const r = await envoyerCeQuiEstPret(d);
     expect(r.echecs).toBe(1);
-    expect(d.journal).toContain('brouillon:1');
-    expect(d.journal).toContain('incident:alerte');
-    // …et elle n'est PAS marquée comme partie : on pourra la renvoyer.
-    expect(d.journal.some((l) => l.startsWith('alerte-marquee'))).toBe(false);
+    expect(d.journal.find((l) => l.startsWith('reporte-tentative:1:5:'))).toContain('bail.pdf');
+    expect(d.journal.some((l) => l === 'GMAIL' || l.startsWith('brouillon:'))).toBe(false);
   });
 
-  /** ⚠️ Un brouillon qu'on ne peut pas remettre ne doit pas empêcher l'alerte : c'est elle qui préviendra. */
-  it('un brouillon qu’on ne peut pas remettre n’empêche pas l’alerte', async () => {
+  it('une ligne qui JETTE est reportée elle aussi, avec le motif', async () => {
     const d = deps({
       lignesAPrendre: async () => [ligne()],
-      etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'x.pdf' }),
-      remettreEnBrouillon: async () => { throw new Error('base'); },
+      etatDesPieces: async () => { throw new Error('base muette'); },
     });
-    await envoyerCeQuiEstPret(d);
-    expect(d.journal).toContain('incident:brouillon');
-    expect(d.journal.some((l) => l.startsWith('alerte:'))).toBe(true);
+    const r = await envoyerCeQuiEstPret(d);
+    expect(r.echecs).toBe(1);
+    expect(d.journal).toContain('incident:file');
+    expect(d.journal.find((l) => l.startsWith('reporte-tentative:1:5:'))).toContain('base muette');
+  });
+
+  it('🔴 le travailleur ne sait plus ni « marquer en échec » ni « remettre en brouillon » : ces gestes ne sont plus dans ses dépendances', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('app/lib/gestion/travailleurEnvoi.ts', 'utf8');
+    expect(src).not.toContain('marquerEchec');
+    expect(src).not.toContain('remettreEnBrouillon');
+    expect(src).toContain('reporterTentative(id: number, cause: string, attendreS: number): Promise<void>;');
+  });
+
+  it('le résumé dit « NON envoyé » (le relevé des journaux le cherche) et que la tentative est programmée', () => {
+    expect(resumePasse({ piecesRecuperees: 0, piecesEchouees: 0, envoyes: 0, echecs: 2, alertes: 0, reportes: 0 }))
+      .toBe('file d’envoi : 2 mail(s) NON envoyé(s) — nouvelle tentative programmée.');
   });
 });
 
-describe('🔴 ③ une seule alerte, jamais de rafale', () => {
-  it('🔴 une ligne DÉJÀ alertée n’alerte plus — sinon une passe par minute ferait une alerte par minute', async () => {
-    const d = deps({
-      lignesAPrendre: async () => [ligne({ alerteLe: new Date(2026, 8, 28, 18, 12, 30) })],
-      etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'x.pdf' }),
-    });
+/**
+ * ══ 🔴 ③ L'ALERTE SE POSE SUR LA DURÉE D'ATTENTE, PLUS SUR L'ÉCHEC (Arno, 16/12/2026 : « si un mail est en attente depuis plus de 30 min ») ══
+ * Un refus passager, réparé à la tentative suivante, ne mérite pas de mail ; un mail qui attend depuis 30 min, si. Une seule alerte par ligne, jamais
+ * sur une alerte, jamais la même panne deux fois en peu de temps — les trois verrous d'avant, gardés.
+ */
+describe('🔴 ③ l’alerte : au-delà de 30 min d’attente, une seule, jamais de rafale, jamais sur une alerte', () => {
+  // l'horloge du bureau est à 18h13 : un clic à 17h40 attend depuis 33 min ; le clic ordinaire (18h12) depuis 1 min
+  const longue = (o: Partial<LigneFile> = {}) => ligne({ demandeLe: new Date(2026, 8, 28, 17, 40), ...o });
+  const refus = (l: LigneFile) => deps({ lignesAPrendre: async () => [l], envoyer: async () => ({ ok: false, motif: 'gmail muet' }) });
+
+  it('🔴 un échec RÉCENT n’alerte pas : la tentative suivante est dans quelques secondes', async () => {
+    const d = refus(ligne());
+    const r = await envoyerCeQuiEstPret(d);
+    expect(r.echecs).toBe(1);
+    expect(r.alertes).toBe(0);
+    expect(d.journal.some((l) => l.startsWith('alerte:'))).toBe(false);
+  });
+
+  it('🔴 au-delà de 30 min d’attente, l’alerte part — avec l’objet d’Arno — et la ligne est marquée alertée APRÈS', async () => {
+    const d = refus(longue({ objet: 'Relance loyer' }));
+    const r = await envoyerCeQuiEstPret(d);
+    expect(r.echecs).toBe(1);
+    expect(r.alertes).toBe(1);
+    const iReport = d.journal.findIndex((l) => l.startsWith('reporte-tentative:'));
+    const iAlerte = d.journal.indexOf('alerte:⚠️ Mail non envoyé : Relance loyer');
+    const iMarque = d.journal.indexOf('alerte-marquee:1');
+    expect(iReport).toBeGreaterThan(-1);
+    expect(iAlerte).toBeGreaterThan(iReport);   // la ligne porte déjà sa cause quand l'alerte part
+    expect(iMarque).toBeGreaterThan(iAlerte);   // marquée après l'envoi, jamais avant
+  });
+
+  it('🔴 une ligne DÉJÀ alertée n’alerte plus — sinon une passe toutes les 15 s ferait une alerte toutes les 15 s', async () => {
+    const d = refus(longue({ alerteLe: new Date(2026, 8, 28, 18, 10) }));
     const r = await envoyerCeQuiEstPret(d);
     expect(r.alertes).toBe(0);
     expect(d.journal.some((l) => l.startsWith('alerte:'))).toBe(false);
-    // …mais le brouillon est quand même remis : c'est le travail, pas le signal.
-    expect(d.journal).toContain('brouillon:1');
+    expect(d.journal.some((l) => l.startsWith('reporte-tentative:'))).toBe(true); // le report, lui, a bien lieu
   });
 
   /**
    * 🔴🔴 LE VERROU LE PLUS IMPORTANT. L'alerte part à `gestion@`, NOTRE propre boîte. Si son envoi échouait et
    * qu'on alertait là-dessus, on alerterait sur l'alerte, sans fin.
    */
-  it('🔴🔴 un mail d’ALERTE qui échoue ne déclenche JAMAIS une autre alerte', async () => {
-    const d = deps({
-      lignesAPrendre: async () => [ligne({ estUneAlerte: true })],
-      envoyer: async () => ({ ok: false, motif: 'gmail muet' }),
-    });
+  it('🔴🔴 un mail d’ALERTE en attente depuis longtemps ne déclenche JAMAIS une autre alerte', async () => {
+    const d = refus(longue({ estUneAlerte: true }));
     const r = await envoyerCeQuiEstPret(d);
     expect(r.echecs).toBe(1);
     expect(r.alertes).toBe(0);
@@ -203,38 +228,44 @@ describe('🔴 ③ une seule alerte, jamais de rafale', () => {
 
   /**
    * ══ 🔴🔴 LOT PJ-APRES-VIDAGE — LE TROISIÈME VERROU : DEUX CLICS, UNE ALERTE ════════════════════════════════
-   *
-   * Les deux verrous ci-dessus ne voient qu'UNE ligne. Mesuré en base le 30/09/2026 (fil 3494) : deux clics sur
-   * « transférer », à 14:55:31 et 14:56:53, ont fait DEUX lignes portant le MÊME brouillon et la MÊME cause —
-   * donc deux alertes identiques dans la boîte, pour une seule chose à réparer.
+   * Mesuré en base le 30/09/2026 (fil 3494) : deux clics sur « transférer » ont fait DEUX lignes portant le MÊME brouillon et la MÊME cause.
    */
-  it('🔴 la MÊME panne, déjà signalée il y a peu, ne re-alerte pas', async () => {
+  it('🔴 la MÊME panne, déjà signalée il y a peu, ne re-alerte pas ; la tentative est reportée quand même', async () => {
     const d = deps({
-      lignesAPrendre: async () => [ligne()],
-      etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'x.pdf' }),
+      lignesAPrendre: async () => [longue()],
+      envoyer: async () => ({ ok: false, motif: 'gmail muet' }),
       dejaSignale: async () => true,
     });
     const r = await envoyerCeQuiEstPret(d);
     expect(r.alertes).toBe(0);
     expect(d.journal.some((l) => l.startsWith('alerte:'))).toBe(false);
-    // …et l'échec reste MARQUÉ, et le brouillon remis : on tait le signal en double, jamais l'état.
-    expect(d.journal.some((l) => l.startsWith('echec:1'))).toBe(true);
-    expect(d.journal).toContain('brouillon:1');
+    expect(d.journal.some((l) => l.startsWith('reporte-tentative:1:'))).toBe(true);
   });
 
-  /**
-   * 🔴 UNE LECTURE QUI NE RÉPOND PAS NE DOIT PAS FAIRE TAIRE L'ALERTE. Une alerte en double est une gêne ; une
-   * alerte perdue est un mail qu'on croit parti.
-   */
+  /** 🔴 UNE LECTURE QUI NE RÉPOND PAS NE DOIT PAS FAIRE TAIRE L'ALERTE : une alerte en double est une gêne ; une alerte perdue, un mail qu'on croit parti. */
   it('🔴 si la question « déjà signalé ? » échoue, on alerte quand même', async () => {
     const d = deps({
-      lignesAPrendre: async () => [ligne()],
-      etatDesPieces: async () => ({ etats: ['echec'] as EtatPiece[], premiereEchouee: 'x.pdf' }),
+      lignesAPrendre: async () => [longue()],
+      envoyer: async () => ({ ok: false, motif: 'gmail muet' }),
       dejaSignale: async () => { throw new Error('base muette'); },
     });
     const r = await envoyerCeQuiEstPret(d);
     expect(r.alertes).toBe(1);
     expect(d.journal).toContain('incident:alerte-doublon');
+  });
+
+  /** 🔴 Si l'alerte ne part pas, on perd un SIGNAL, jamais le travail : la ligne reste en file, reportée. */
+  it('🔴 une alerte qui échoue ne fait PAS échouer le reste, et n’est pas marquée partie (on la retentera)', async () => {
+    const d = deps({
+      lignesAPrendre: async () => [longue()],
+      envoyer: async () => ({ ok: false, motif: 'gmail muet' }),
+      alerter: async () => { throw new Error('smtp muet'); },
+    });
+    const r = await envoyerCeQuiEstPret(d);
+    expect(r.echecs).toBe(1);
+    expect(d.journal).toContain('incident:alerte');
+    expect(d.journal.some((l) => l.startsWith('alerte-marquee'))).toBe(false);
+    expect(d.journal.some((l) => l.startsWith('reporte-tentative:1:'))).toBe(true);
   });
 });
 

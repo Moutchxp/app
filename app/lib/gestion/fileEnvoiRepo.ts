@@ -1,7 +1,8 @@
 import { query, withTransaction } from '../db/client';
 import { attenteAvantReprise, BAIL_SECONDES, ESSAIS_MAX } from './fileEnvoi';
 import {
-  envoiFileRattachementDisponible, envoiHorsGestionFileDisponible, envoiIgnoreDisponible, envoiInterneFileDisponible, fileEnvoiDisponible,
+  envoiFileAttenteDisponible, envoiFileRattachementDisponible, envoiHorsGestionFileDisponible, envoiIgnoreDisponible, envoiInterneFileDisponible,
+  fileEnvoiDisponible,
 } from './schema';
 import type { LigneFile, PieceAFond } from './travailleurEnvoi';
 import { rattachementRecu, type RattachementBrouillon } from './rattachementBrouillon';
@@ -237,12 +238,15 @@ export async function mettreEnFile(
  */
 export async function lignesAPrendre(max = 5): Promise<LigneFile[]> {
   if (!(await fileEnvoiDisponible())) return [];
+  // 🔴🔴 (Arno, 16/12/2026, migration 570) une ligne dont la tentative a échoué attend sa PROCHAINE TENTATIVE (5 s, 20 s, 60 s, puis 2 min) ; sans la
+  //    colonne, elle est reprise à la passe suivante. `NULL` = tout de suite (lignes neuves, lignes d'avant la 570).
+  const avecAttente = await envoiFileAttenteDisponible();
   return withTransaction(async (q) => {
     const { rows } = await q<LigneBrute>(
       `SELECT id::text, cle_idempotence, brouillon_id::text, fil_id::text, objet,
               dest_a, dest_cc, dest_cci, demande_le::text, essais, alerte_le::text, etat, derniere_erreur
          FROM gestion_envoi_file
-        WHERE etat = 'attente'
+        WHERE (etat = 'attente'${avecAttente ? ' AND (prochaine_tentative_le IS NULL OR prochaine_tentative_le <= now())' : ''})
            OR (etat = 'en_cours' AND (pris_le IS NULL OR pris_le < now() - ($2 || ' seconds')::interval))
         ORDER BY demande_le
         LIMIT $1
@@ -271,10 +275,32 @@ export async function marquerEnvoye(id: number, envoiId: number): Promise<void> 
       WHERE id = $1`, [id, envoiId]);
 }
 
+/**
+ * ⚠️ (Arno, 16/12/2026) PLUS APPELÉE PAR LE TRAVAILLEUR — « plus JAMAIS de retour en brouillon automatique » : une tentative échouée est REPORTÉE
+ * (`reporterTentative`), jamais marquée « Non envoyé ». Gardée telle quelle : l'état `echec` reste lisible (lignes d'avant, « Ignorer »), et un script
+ * peut toujours y recourir à la main.
+ */
 export async function marquerEchec(id: number, cause: string): Promise<void> {
   await query(
     `UPDATE gestion_envoi_file SET etat = 'echec', termine_le = now(), pris_le = NULL, derniere_erreur = $2
       WHERE id = $1`, [id, cause.slice(0, 2000)]);
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) LA TENTATIVE A ÉCHOUÉ : LA LIGNE RESTE EN FILE ═════════════════════════════════════════════════════════════════════════
+ * « Nouvelles tentatives : 5 s, 20 s, 60 s, puis toutes les 2 min, sans limite de nombre ; plus JAMAIS de retour en brouillon automatique. »
+ * La ligne rend son bail, garde sa CAUSE (en français, pour l'écran et l'alerte) et attend sa prochaine tentative (570). `termine_le` n'est pas touché :
+ * rien n'est terminé. Le brouillon reste marqué envoyé : il n'y a plus de retour en brouillon, le mail est « En attente d'envoi ».
+ * Sans la 570 : la cause est gardée, la ligne est reprise à la passe suivante.
+ */
+export async function reporterTentative(id: number, cause: string, attendreS: number): Promise<void> {
+  const avecAttente = await envoiFileAttenteDisponible();
+  const attente = String(Math.max(0, Math.floor(Number.isFinite(attendreS) ? attendreS : 0)));
+  await query(
+    `UPDATE gestion_envoi_file SET etat = 'attente', pris_le = NULL, derniere_erreur = $2${
+      avecAttente ? `, prochaine_tentative_le = now() + ($3 || ' seconds')::interval` : ''}
+      WHERE id = $1 AND etat = 'en_cours'`,
+    avecAttente ? [id, cause.slice(0, 2000), attente] : [id, cause.slice(0, 2000)]);
 }
 
 /** 🔴 Une seule alerte, pour toujours : cette date est le second verrou, celui qui survit à un redémarrage. */
@@ -321,6 +347,8 @@ export async function marquerAlerte(id: number): Promise<void> {
 
 /**
  * REMET LE BROUILLON DANS LES BROUILLONS, avec tout son contenu et ses pièces déjà récupérées.
+ *
+ * ⚠️ (Arno, 16/12/2026) PLUS APPELÉE PAR LE TRAVAILLEUR : « plus JAMAIS de retour en brouillon automatique ». Gardée pour un geste à la main.
  *
  * 🔴 ON ANNULE LE MARQUAGE, ON NE RECRÉE RIEN. Le brouillon n'a jamais été supprimé — il portait seulement
  * `envoye_le`, qui le faisait quitter la liste. L'effacer le fait réapparaître tel qu'il était, pièces comprises.

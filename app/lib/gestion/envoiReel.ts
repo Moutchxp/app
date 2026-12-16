@@ -9,11 +9,11 @@ import {
 import { enregistrerClassementEnvoi } from './envoiClassementRepo';
 import { envoyerViaGmail } from './envoiGmail';
 import { depsPiecesEnvoi, piecesDeLEnvoi } from './piecesEnvoiCablage';
-import { COMPTE_GESTION, lireIdentifiants, rafraichirJeton } from './google';
+import { chercherParMessageId, COMPTE_GESTION, lireIdentifiants, rafraichirJeton } from './google';
 import { lireJeton } from './googleJeton';
 import { actionJournalEnvoi, cibleJournalEnvoi, commentaireJournalEnvoi } from './journalEnvoi';
 import { motifLisible } from './motifEchec';
-import { finaliserEnvoi, marquerBrouillonEnvoye, ouvrirEnvoi } from './redactionRepo';
+import { finaliserEnvoi, marquerBrouillonEnvoye, ouvrirEnvoi, rouvrirEnvoi } from './redactionRepo';
 import { journalEnvoiDisponible } from './schema';
 // LOT ETOILE-ET-SIGNATURE — la signature part avec son logo, incorporé au message (`cid:`), jamais par un lien.
 import { imagesSignaturePourEnvoi } from './signatureImagesReel';
@@ -101,6 +101,18 @@ export function depsEnvoiReel(c: CablageEnvoi): DepsEnvoiComplet {
     ouvrirEnvoi,
     envoyer: (o) => envoyerViaGmail(o, { fetch }),
     finaliser: finaliserEnvoi,
+    /**
+     * 🔴🔴 (Arno, 16/12/2026) LE REJEU D'UNE LIGNE EXISTANTE (refus de Gmail, processus mort pendant l'envoi) : rouverte sous le MÊME Message-ID ; une
+     * ligne restée « en cours » est d'abord cherchée chez Gmail par ce Message-ID (`in:anywhere rfc822msgid:`) — trouvée, elle est partie et rien n'est
+     * renvoyé. Voir `envoi.ts`, `decisionRejeu`.
+     */
+    rouvrirEnvoi,
+    dejaAccepte: async (accessToken, messageIdRfc) => {
+      try {
+        const r = await chercherParMessageId(accessToken, messageIdRfc, { fetch });
+        return r.ok ? (r.valeur?.id ?? null) : undefined;
+      } catch { return undefined; }
+    },
     marquerBrouillonEnvoye,
     journaliser: async (l) => {
       const cible = cibleJournalEnvoi({

@@ -534,6 +534,19 @@ export async function finaliserEnvoi(
     [id, maj.etat, maj.gmailMessageId ?? null, maj.erreur ?? null]);
 }
 
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) ROUVRE une ligne d'envoi pour la REJOUER AVEC LE MÊME MESSAGE-ID ══════════════════════════════════════════════════════════
+ * « Jamais de double envoi : identifiant unique par mail (Message-ID fixé une fois pour toutes) ; une nouvelle tentative ne renvoie jamais un mail déjà
+ * accepté par le serveur d'envoi. » Une ligne refusée par Gmail (`echec`), ou laissée « en cours » par un processus mort — après que Gmail a dit ne pas
+ * avoir le message (`envoi.ts`, `decisionRejeu`) —, repart sous le MÊME identifiant, la MÊME clé, le MÊME Message-ID : seuls l'état, l'erreur et
+ * l'identifiant Gmail (vide) changent. Une ligne PARTIE n'est jamais rouverte (`etat IN ('echec', 'en_cours')`).
+ */
+export async function rouvrirEnvoi(id: number): Promise<void> {
+  await query(
+    `UPDATE gestion_envoi SET etat = 'en_cours', erreur = NULL, gmail_message_id = NULL
+      WHERE id = $1 AND etat IN ('echec', 'en_cours')`, [id]);
+}
+
 /** Les envois d'un échange, du plus récent au plus ancien — ce que la conversation montre sous les messages. */
 export async function lireEnvoisDuFil(filId: number, limite = 20): Promise<EnvoiEnBase[]> {
   const { rows } = await query<LigneEnvoi>(

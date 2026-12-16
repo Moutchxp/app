@@ -162,6 +162,16 @@ export interface DepsEnvoiComplet {
   envoyer(o: { accessToken: string; rfc822: string; cci: readonly string[]; threadId: string | null }): Promise<ResultatEnvoi>;
   /** ⑥ Finalise la ligne. */
   finaliser(id: number, maj: { etat: 'envoye' | 'echec'; gmailMessageId?: string | null; erreur?: string | null }): Promise<void>;
+  /**
+   * 🔴🔴 (Arno, 16/12/2026) ROUVRE une ligne refusée par Gmail, ou abandonnée par un processus mort, pour la REJOUER avec le MÊME Message-ID
+   * (`decisionRejeu`). Absente ⇒ aucun rejeu : une ligne existante est rendue telle quelle, comme avant.
+   */
+  rouvrirEnvoi?(id: number): Promise<void>;
+  /**
+   * 🔴🔴 (Arno, 16/12/2026) GMAIL A-T-IL DÉJÀ CE MESSAGE ? Par son Message-ID — écrit dans le message lui-même, il ne bouge jamais. Rend l'identifiant
+   * Gmail s'il est là, `null` s'il n'y est pas, `undefined` si Gmail n'a pas répondu. Absente ⇒ une ligne « en cours » n'est jamais rejouée.
+   */
+  dejaAccepte?(accessToken: string, messageIdRfc: string): Promise<string | null | undefined>;
   /** Marque le brouillon envoyé (il quitte la liste sans être supprimé). */
   marquerBrouillonEnvoye(id: number): Promise<void>;
   /**
@@ -247,6 +257,30 @@ export type IssueEnvoi =
   | { ok: true; envoi: EnvoiEnBase; deja: boolean }
   | { ok: false; motif: string; code: 'droit' | 'invalide' | 'sans_jeton' | 'refus_gmail' };
 
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) UNE LIGNE D'ENVOI EXISTE DÉJÀ POUR CETTE CLÉ : QUE FAIRE ? ═════════════════════════════════════════════════════════════
+ * « Jamais de double envoi : identifiant unique par mail (Message-ID fixé une fois pour toutes) ; une nouvelle tentative ne renvoie jamais un mail déjà
+ * accepté par le serveur d'envoi. Tests qui le prouvent (coupure juste après l'acceptation, redémarrage pendant l'envoi). »
+ *   · `envoye`   → rien à faire (double-clic, ou tentative rejouée après un départ réussi) ;
+ *   · `annule`   → refuser ;
+ *   · `echec`    → REJOUER avec le MÊME Message-ID : Gmail avait refusé, rien n'est parti ;
+ *   · `en_cours`, ligne JEUNE (moins de `BAIL_REJEU_MINUTES`) → un autre envoi est probablement en vol (double-clic, deux travailleurs) : on n'y touche pas ;
+ *   · `en_cours`, ligne ANCIENNE → un processus est mort pendant l'envoi, AVANT ou APRÈS l'acceptation de Gmail : on ne peut pas le savoir d'ici, on
+ *     DEMANDE À GMAIL (le Message-ID est dans le message). Trouvé → c'est parti, on finalise sans rien renvoyer ; introuvable → rejouer, même Message-ID ;
+ *     Gmail muet → on n'y touche pas, la tentative suivante redemandera.
+ * Dix minutes : plus long que le bail de la file (5 min) et qu'un envoi réel (pièces comprises) — un processus mort l'est depuis bien plus longtemps
+ * quand la file reprend sa ligne pour la 3e fois. PUR.
+ */
+export const BAIL_REJEU_MINUTES = 10;
+export type DecisionRejeu = 'rien_a_faire' | 'refuser' | 'rejouer' | 'en_vol' | 'demander_a_gmail';
+export function decisionRejeu(e: { etat: EnvoiEnBase['etat']; demandeLe: string }, maintenant: Date): DecisionRejeu {
+  if (e.etat === 'envoye') return 'rien_a_faire';
+  if (e.etat === 'annule') return 'refuser';
+  if (e.etat === 'echec') return 'rejouer';
+  const age = maintenant.getTime() - Date.parse(e.demandeLe);
+  return Number.isFinite(age) && age < BAIL_REJEU_MINUTES * 60_000 ? 'en_vol' : 'demander_a_gmail';
+}
+
 /** La phrase montrée quand la connexion Google n'est pas faite. Une seule formulation, à l'écran comme dans la route. */
 export const MENTION_SANS_JETON =
   'Envoi impossible : la connexion Google de gestion@ n’est pas encore faite — voir docs/GUIDE_CONNEXION_GOOGLE_GESTION.md';
@@ -286,8 +320,14 @@ export async function envoyerMessage(d: DemandeEnvoi, auteur: Auteur, deps: Deps
 
   const de = await deps.expediteur();
   const ancrage = await deps.ancrage(d.repondAMessageId);
-  const messageId = fabriquerMessageId(domaineDe(de.adresse), deps.alea(), deps.maintenant());
+  // NOTRE Message-ID, fabriqué pour une ligne NEUVE ; une ligne rejouée garde le sien (voir ci-dessous) : un mail = un identifiant, pour toujours.
+  let messageId = fabriquerMessageId(domaineDe(de.adresse), deps.alea(), deps.maintenant());
   const references = chainerReferences(ancrage.references, ancrage.messageIdRfc);
+
+  // Les gestes d'après-appel, AU MIEUX-EFFORT. Défini ici parce que le rejeu et la lecture des pièces peuvent déjà en avoir besoin.
+  const auMieux = async (etape: EtapeApresEnvoi, f: () => Promise<void>): Promise<void> => {
+    try { await f(); } catch (e) { try { deps.incident(etape, e); } catch { /* le filet ne se déchire pas */ } }
+  };
 
   // ④ LA LIGNE, AVANT L'APPEL. Et c'est la base qui tranche le double-clic.
   const envoi = await deps.ouvrirEnvoi({
@@ -296,13 +336,34 @@ export async function envoyerMessage(d: DemandeEnvoi, auteur: Auteur, deps: Deps
     inReplyTo: ancrage.messageIdRfc, references,
     a: d.a, cc: d.cc, cci: d.cci, objet: d.objet,
   }, auteur);
-  // 🔴 DOUBLE-CLIC : la ligne existait déjà. On ne renvoie RIEN — on rend l'issue du premier clic.
-  if (envoi.deja) return { ok: true, envoi, deja: true };
-
-  // Les gestes d'après-appel, AU MIEUX-EFFORT. Défini ici parce que la lecture des pièces peut déjà en avoir besoin.
-  const auMieux = async (etape: EtapeApresEnvoi, f: () => Promise<void>): Promise<void> => {
-    try { await f(); } catch (e) { try { deps.incident(etape, e); } catch { /* le filet ne se déchire pas */ } }
-  };
+  if (envoi.deja) {
+    /**
+     * ══ 🔴🔴 LA LIGNE EXISTAIT DÉJÀ (Arno, 16/12/2026 : « jamais de double envoi ») ══════════════════════════════════════════════════════════════
+     * Double-clic, ou NOUVELLE TENTATIVE de la file après un refus ou un redémarrage. `decisionRejeu` tranche ; ici on ne fait qu'obéir.
+     */
+    const decision = decisionRejeu(envoi, deps.maintenant());
+    // 🔴 DOUBLE-CLIC, ou envoi parti : on ne renvoie RIEN — on rend l'issue du premier.
+    if (decision === 'rien_a_faire' || decision === 'en_vol') return { ok: true, envoi, deja: true };
+    if (decision === 'refuser') return { ok: false, code: 'invalide', motif: 'Cet envoi a été annulé : il ne repart pas.' };
+    if (decision === 'demander_a_gmail') {
+      // Sans moyen de demander à Gmail : comme avant ce lot, on ne touche pas à une ligne en cours (on ne risque pas un doublon)
+      if (!deps.dejaAccepte) return { ok: true, envoi, deja: true };
+      const trouve = await deps.dejaAccepte(jeton, envoi.messageIdRfc);
+      if (trouve === undefined) {
+        return { ok: false, code: 'refus_gmail', motif: 'Impossible de savoir si ce message est déjà parti (Gmail n’a pas répondu) : nouvelle tentative plus tard.' };
+      }
+      if (trouve !== null) {
+        // 🔴 PARTI — le processus est mort APRÈS l'acceptation de Gmail : on finalise ce qui n'avait pas pu l'être, et on ne renvoie RIEN.
+        await auMieux('finaliser', () => deps.finaliser(envoi.id, { etat: 'envoye', gmailMessageId: trouve }));
+        if (d.brouillonId !== null) await auMieux('brouillon', () => deps.marquerBrouillonEnvoye(d.brouillonId as number));
+        return { ok: true, envoi: { ...envoi, etat: 'envoye' }, deja: true };
+      }
+    }
+    // REJOUER : la MÊME ligne, le MÊME Message-ID. Sans `rouvrirEnvoi` : comme avant ce lot.
+    if (!deps.rouvrirEnvoi) return { ok: true, envoi, deja: true };
+    await deps.rouvrirEnvoi(envoi.id);
+    messageId = envoi.messageIdRfc;
+  }
 
   // ④bis LES PIÈCES, au dernier moment (voir `DepsEnvoiComplet.pieces`).
   //   ⚠️ UNE LECTURE QUI ÉCHOUE N'ENVOIE PAS UN MESSAGE AMPUTÉ : mieux vaut un refus clair qu'un transfert dont la

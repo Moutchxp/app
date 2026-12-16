@@ -8,8 +8,8 @@ import { deposerPieceBrouillon, recuperer } from '../stockage';
 import { TAILLE_MAX_TOTALE } from './piecesEnvoi';
 import {
   dejaAlerteIdentique,
-  etatDesPieces, lignesAPrendre, lireDemande, marquerAlerte, marquerEchec, marquerEnvoye, marquerPiece,
-  mettreEnFile, piecesAPrendre, remettreEnAttente, remettreEnBrouillon,
+  etatDesPieces, lignesAPrendre, lireDemande, marquerAlerte, marquerEnvoye, marquerPiece,
+  mettreEnFile, piecesAPrendre, remettreEnAttente, reporterTentative,
 } from './fileEnvoiRepo';
 import { passeEnvoi, type DepsTravailleur, type RapportPasse } from './travailleurEnvoi';
 import { serialiser } from './travailleurEnvoiContinu';
@@ -143,8 +143,8 @@ export function depsTravailleurReel(): DepsTravailleur {
       return issue.ok ? { ok: true, envoiId: issue.envoi.id } : { ok: false, motif: issue.motif };
     },
     marquerEnvoye,
-    marquerEchec,
-    remettreEnBrouillon: async (l) => remettreEnBrouillon(l.brouillonId),
+    // 🔴🔴 (Arno, 16/12/2026) une tentative échouée est REPORTÉE (cause gardée, prochaine tentative programmée) : plus de « Non envoyé », plus de brouillon remis
+    reporterTentative,
     alerter: async (a) => alerterParLaFile({ objet: a.objet, corps: a.corps }),
     marquerAlerte,
     dejaSignale: (l, cause) => dejaAlerteIdentique(l, cause),

@@ -47,6 +47,27 @@ export function attenteAvantReprise(essais: number): number {
 }
 
 /**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 21h36) L'ATTENTE AVANT DE RÉESSAYER D'ENVOYER UN MAIL, en secondes ═══════════════════════════════════════════════════════
+ *
+ * « Ma collègue […] me dit que parfois les mails qu'elle écrit ne partent pas. […] Je préfère avoir des petits trous sur les relèves que sur les envois
+ * mails si je dois choisir. » Puis : « Nouvelles tentatives : 5 s, 20 s, 60 s, puis toutes les 2 min, sans limite de nombre ; plus JAMAIS de retour en
+ * brouillon automatique. »
+ *
+ * CE QU'IL Y AVAIT : un refus de Gmail = la ligne en « Non envoyé », le brouillon remis, une alerte. Et `ESSAIS_MAX` ci-dessus ne vaut que pour les
+ * PIÈCES (une pièce qu'on ne peut pas lire après trois essais est déclarée perdue) — il ne limite plus le mail lui-même.
+ *
+ * `tentatives` = le nombre de tentatives DÉJÀ faites, celle qui vient d'échouer comprise : après la 1re, 5 s ; la 2e, 20 s ; la 3e, 60 s ; ensuite
+ * 2 min, indéfiniment. Ce qui ne part pas n'est pas abandonné : la boîte le dit (« En attente d'envoi »), l'alerte des 30 min le dit, et Gmail revenu,
+ * le mail part — avec le même Message-ID (voir `envoi.ts`, `decisionRejeu`). PUR.
+ */
+export const ATTENTE_ENVOI_PALIERS_S: readonly number[] = [5, 20, 60];
+export const ATTENTE_ENVOI_MAX_S = 120;
+export function attenteAvantNouvelEnvoi(tentatives: number): number {
+  const n = Math.max(1, Math.floor(Number.isFinite(tentatives) ? tentatives : 1));
+  return ATTENTE_ENVOI_PALIERS_S[n - 1] ?? ATTENTE_ENVOI_MAX_S;
+}
+
+/**
  * 🔴 UN BAIL, PARCE QU'UN PROCESSUS PEUT MOURIR. Une ligne prise par un travailleur porte `pris_le`. Si le processus
  * disparaît (redémarrage, plantage, déploiement), la ligne resterait « en cours » pour toujours — c'est-à-dire un
  * mail qui ne part jamais et dont personne n'est prévenu. Au-delà de ce délai, elle est reprise par le suivant.
@@ -175,6 +196,46 @@ export function corpsAlerte(a: {
     '',
     'Rien n’est perdu : le message est retourné dans les Brouillons, avec son texte et les pièces déjà récupérées.',
     `Pour le reprendre et le renvoyer : ${a.lienBrouillon}`,
+  ].join('\n');
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) L'ALERTE SE POSE SUR LA DURÉE D'ATTENTE, PLUS SUR L'ÉCHEC ════════════════════════════════════════════════════════════
+ * « Alerte […] si un mail est en attente depuis plus de 30 min (avec la cause). » Un refus passager, réparé à la tentative suivante, ne mérite pas de
+ * mail ; un mail qui attend depuis 30 min, si. Les verrous d'avant restent : jamais sur un mail d'alerte, jamais deux fois pour la même ligne
+ * (`alerteLe`), et — chez l'appelant — jamais la même panne deux fois en peu de temps. PUR.
+ */
+export const ATTENTE_ALERTE_MINUTES = 30;
+export function doitAlerterAttente(l: { demandeLe: Date; alerteLe: Date | null; estUneAlerte: boolean; maintenant: Date }): boolean {
+  if (l.estUneAlerte || l.alerteLe !== null) return false;
+  return l.maintenant.getTime() - l.demandeLe.getTime() >= ATTENTE_ALERTE_MINUTES * 60_000;
+}
+
+/**
+ * LE CORPS DE L'ALERTE D'ATTENTE : QUOI, À QUI, QUAND on a cliqué, POURQOI ça ne part pas encore, combien de tentatives — et ce qui rassure : le mail
+ * repartira TOUT SEUL (plus de retour en brouillon), et où le voir (« En attente d'envoi », en tête de la boîte). PUR.
+ */
+export function corpsAlerteAttente(a: {
+  objet: string;
+  destinataires: readonly string[];
+  cliqueLe: Date;
+  cause: string;
+  tentatives: number;
+  lienBoite: string;
+}): string {
+  const dest = a.destinataires.filter((d) => d.trim() !== '');
+  return [
+    `Ce message n’est pas encore parti : il attend depuis plus de ${ATTENTE_ALERTE_MINUTES} minutes.`,
+    '',
+    `Objet : ${a.objet.trim() === '' ? '(sans objet)' : a.objet.trim()}`,
+    `Destinataires : ${dest.length === 0 ? '(aucun)' : dest.join(', ')}`,
+    `Envoi demandé le ${heureFr(a.cliqueLe)}`,
+    `Tentatives : ${a.tentatives}`,
+    '',
+    `Cause : ${a.cause}`,
+    '',
+    'Rien n’est perdu, rien à refaire : il repartira automatiquement (une tentative toutes les 2 minutes), avec son texte et ses pièces.',
+    `Pour le voir, ou le renvoyer tout de suite (« Réessayer maintenant ») : ${a.lienBoite}`,
   ].join('\n');
 }
 

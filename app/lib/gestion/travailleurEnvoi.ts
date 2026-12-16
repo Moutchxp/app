@@ -1,5 +1,5 @@
 import {
-  causeEnFrancais, corpsAlerte, doitAlerter, ESSAIS_MAX, objetAlerte, verdictPieces,
+  attenteAvantNouvelEnvoi, causeEnFrancais, corpsAlerteAttente, doitAlerterAttente, ESSAIS_MAX, objetAlerte, verdictPieces,
   type EtatPiece,
 } from './fileEnvoi';
 
@@ -17,12 +17,14 @@ import {
  *   ③ on regarde l'état des pièces AVANT d'appeler Gmail → jamais d'envoi partiel ;
  *   ④ on envoie, par le MÊME chemin que l'envoi synchrone (`envoyerMessage`) → une seule façon d'envoyer un mail
  *      dans toute l'application, donc une seule à surveiller ;
- *   ⑤ en cas d'échec : le brouillon est REMIS, PUIS l'alerte part. Dans cet ordre — l'alerte annonce un brouillon
- *      qui doit déjà exister quand on clique son lien.
+ *   ⑤ 🔴🔴 (Arno, 16/12/2026, 21h36) en cas d'échec : la ligne est REPORTÉE — elle reste en file, avec sa cause, et sa prochaine tentative est
+ *      programmée (5 s, 20 s, 60 s, puis toutes les 2 min, sans limite). « Plus JAMAIS de retour en brouillon automatique » : le mail est « En attente
+ *      d'envoi », il partira dès que l'obstacle sera levé, avec le même Message-ID. CE QU'IL Y AVAIT : au premier refus de Gmail, la ligne passait en
+ *      « Non envoyé », le brouillon était remis et une alerte partait — c'est ce que la collègue d'Arno voyait (« parfois les mails qu'elle écrit ne
+ *      partent pas […] ils sont stockés en brouillon »).
  *
- * 🔴🔴 CE TRAVAILLEUR NE SUPPRIME JAMAIS RIEN. Une ligne échouée reste en base avec sa cause ; un brouillon remis
- * garde son texte et ses pièces déjà récupérées. Le pire résultat possible de ce module est « ce mail n'est pas
- * parti, et voici pourquoi » — jamais « ce mail a disparu ».
+ * 🔴🔴 CE TRAVAILLEUR NE SUPPRIME JAMAIS RIEN. Une ligne reportée reste en base avec sa cause et son compte de tentatives. Le pire résultat possible de
+ * ce module est « ce mail n'est pas encore parti, et voici pourquoi » — jamais « ce mail a disparu ».
  * ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
  */
 
@@ -65,10 +67,11 @@ export interface DepsTravailleur {
   envoyer(l: LigneFile): Promise<{ ok: true; envoiId: number } | { ok: false; motif: string }>;
   /** Marque la ligne partie. */
   marquerEnvoye(id: number, envoiId: number): Promise<void>;
-  /** Marque la ligne échouée, avec sa cause en français. */
-  marquerEchec(id: number, cause: string): Promise<void>;
-  /** ⑤ Remet le brouillon dans les Brouillons, avec tout son contenu. */
-  remettreEnBrouillon(l: LigneFile): Promise<void>;
+  /**
+   * ⑤ 🔴🔴 (Arno, 16/12/2026) REPORTE la ligne : elle reste en file avec sa cause (en français) et sa prochaine tentative dans `attendreS` secondes.
+   * Jamais « Non envoyé », jamais remise en brouillon.
+   */
+  reporterTentative(id: number, cause: string, attendreS: number): Promise<void>;
   /** Envoie l'alerte. Ne doit JAMAIS lever : une alerte qui échoue ne doit pas bloquer la file. */
   alerter(a: { ligne: LigneFile; objet: string; corps: string }): Promise<void>;
   /** Note que l'alerte est partie — pour qu'elle ne reparte jamais. */
@@ -90,8 +93,10 @@ export interface RapportPasse {
   piecesRecuperees: number;
   piecesEchouees: number;
   envoyes: number;
+  /** 🔴 (16/12/2026) les tentatives ÉCHOUÉES de cette passe — reportées, jamais abandonnées. */
   echecs: number;
   alertes: number;
+  /** Les lignes rendues à la file parce que leurs pièces ne sont pas encore prêtes. */
   reportes: number;
 }
 
@@ -166,7 +171,8 @@ export async function envoyerCeQuiEstPret(deps: DepsTravailleur, max = 5): Promi
       }
 
       if (verdict.v === 'echec') {
-        await echouer(deps, l, causeEnFrancais({ sorte: 'piece', nom: premiereEchouee ?? 'une pièce jointe' }), r);
+        // une pièce déclarée perdue (3 essais) : le mail attend, avec sa cause ; « Réessayer maintenant » redonne sa chance à la pièce
+        await reporter(deps, l, causeEnFrancais({ sorte: 'piece', nom: premiereEchouee ?? 'une pièce jointe' }), r);
         continue;
       }
 
@@ -177,7 +183,7 @@ export async function envoyerCeQuiEstPret(deps: DepsTravailleur, max = 5): Promi
         r.envoyes += 1;
         continue;
       }
-      await echouer(deps, l, causeEnFrancais({ sorte: 'gmail', detail: issue.motif }), r);
+      await reporter(deps, l, causeEnFrancais({ sorte: 'gmail', detail: issue.motif }), r);
     } catch (e) {
       /**
        * ⚠️ UNE LIGNE QUI JETTE NE DOIT PAS EMPORTER LA PASSE. Les autres mails de la file n'y sont pour rien, et
@@ -186,7 +192,7 @@ export async function envoyerCeQuiEstPret(deps: DepsTravailleur, max = 5): Promi
       deps.incident('file', e);
       const motif = e instanceof Error ? e.message : String(e);
       try {
-        await echouer(deps, l, causeEnFrancais({ sorte: 'inconnue', detail: motif }), r);
+        await reporter(deps, l, causeEnFrancais({ sorte: 'inconnue', detail: motif }), r);
       } catch (e2) {
         deps.incident('file-echec', e2);
       }
@@ -196,55 +202,45 @@ export async function envoyerCeQuiEstPret(deps: DepsTravailleur, max = 5): Promi
 }
 
 /**
- * ⑤ L'ÉCHEC : ON MARQUE, ON REMET EN BROUILLON, PUIS ON ALERTE. Dans cet ordre, et il compte.
+ * ⑤ 🔴🔴 (Arno, 16/12/2026) L'ÉCHEC D'UNE TENTATIVE : LA LIGNE EST REPORTÉE, AVEC SA CAUSE ET SA PROCHAINE TENTATIVE.
  *
- * 🔴 LE BROUILLON AVANT L'ALERTE : l'alerte porte un lien vers le brouillon. Alerter d'abord, c'est risquer qu'on
- * clique le lien avant que le brouillon existe — et qu'on trouve une page vide en cherchant un mail perdu.
- *
- * 🔴 L'ALERTE NE PEUT PAS FAIRE ÉCHOUER LE RESTE. Si elle ne part pas, la ligne reste marquée « non envoyé », le
- * brouillon est là, la capsule rouge s'affiche à l'écran. On perd un signal, pas le travail.
+ * « Nouvelles tentatives : 5 s, 20 s, 60 s, puis toutes les 2 min, sans limite de nombre ; plus JAMAIS de retour en brouillon automatique. »
+ * `l.essais` compte les tentatives faites AVANT celle-ci (la prise de la ligne l'incrémente après la lecture) : celle qui vient d'échouer est donc la
+ * `l.essais + 1`-ième. Rien d'autre ici : l'alerte des 30 min d'attente est un geste à part (`alerterSiAttenteLongue`), posé sur la durée d'attente
+ * et non sur l'échec — un échec passager à 14h00 réparé à 14h01 ne mérite pas de mail.
  */
-async function echouer(deps: DepsTravailleur, l: LigneFile, cause: string, r: RapportPasse): Promise<void> {
-  await deps.marquerEchec(l.id, cause);
+async function reporter(deps: DepsTravailleur, l: LigneFile, cause: string, r: RapportPasse): Promise<void> {
+  await deps.reporterTentative(l.id, cause, attenteAvantNouvelEnvoi(l.essais + 1));
   r.echecs += 1;
+  await alerterSiAttenteLongue(deps, l, cause, r);
+}
 
-  try {
-    await deps.remettreEnBrouillon(l);
-  } catch (e) {
-    deps.incident('brouillon', e);
-  }
-
-  /**
-   * ⚠️ LA QUESTION EST POSÉE APRÈS `marquerEchec`, donc APRÈS que CETTE ligne porte sa cause — et elle s'exclut
-   * elle-même (`f.id <> $1`). L'interroger avant lirait une base où la panne du jour n'existe pas encore.
-   *
-   * 🔴 ET SON ÉCHEC NE FAIT PAS TAIRE L'ALERTE : si la lecture ne répond pas, on alerte. Une alerte en double est
-   * une gêne ; une alerte perdue est un mail qu'on croit parti.
-   */
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) L'ALERTE DES 30 MINUTES D'ATTENTE ══════════════════════════════════════════════════════════════════════════════════════
+ * « si un mail est en attente depuis plus de 30 min, mail d'alerte […] avec la cause ». Posée APRÈS le report (la ligne porte déjà sa cause quand on
+ * demande « déjà signalé ? », et elle s'exclut elle-même). Les trois verrous d'avant tiennent : jamais sur un mail d'alerte, jamais deux fois pour la
+ * même ligne (`alerteLe`, marquée APRÈS l'envoi), jamais la même panne deux fois en peu de temps (`dejaSignale` — et si cette lecture échoue, on
+ * alerte : une alerte en double est une gêne, une alerte perdue est un mail qu'on croit parti). Elle ne peut rien faire échouer.
+ */
+async function alerterSiAttenteLongue(deps: DepsTravailleur, l: LigneFile, cause: string, r: RapportPasse): Promise<void> {
+  if (!doitAlerterAttente({ demandeLe: l.demandeLe, alerteLe: l.alerteLe, estUneAlerte: l.estUneAlerte, maintenant: deps.maintenant() })) return;
   let dejaSignaleRecemment = false;
   try {
     dejaSignaleRecemment = await deps.dejaSignale(l, cause);
   } catch (e) {
     deps.incident('alerte-doublon', e);
   }
-
-  if (!doitAlerter({
-    etat: 'echec', alerteLe: l.alerteLe, estUneAlerte: l.estUneAlerte, dejaSignaleRecemment,
-  })) return;
+  if (dejaSignaleRecemment) return;
   try {
     await deps.alerter({
       ligne: l,
       objet: objetAlerte(l.objet),
-      corps: corpsAlerte({
-        objet: l.objet,
-        destinataires: l.destinataires,
-        cliqueLe: l.demandeLe,
-        cause,
-        lienBrouillon: deps.lienBrouillon(l.brouillonId),
+      corps: corpsAlerteAttente({
+        objet: l.objet, destinataires: l.destinataires, cliqueLe: l.demandeLe, cause, tentatives: l.essais + 1,
+        lienBoite: deps.lienBrouillon(null),
       }),
     });
-    // 🔴 MARQUÉE APRÈS L'ENVOI, jamais avant : marquer d'abord ferait perdre l'alerte si l'envoi échouait, et
-    //   personne ne serait prévenu de rien.
+    // 🔴 MARQUÉE APRÈS L'ENVOI, jamais avant : marquer d'abord ferait perdre l'alerte si l'envoi échouait.
     await deps.marquerAlerte(l.id);
     r.alertes += 1;
   } catch (e) {
@@ -278,7 +274,8 @@ export function resumePasse(r: RapportPasse): string | null {
   if (r.piecesRecuperees > 0) bouts.push(`${r.piecesRecuperees} pièce(s) récupérée(s)`);
   if (r.piecesEchouees > 0) bouts.push(`${r.piecesEchouees} pièce(s) en échec`);
   if (r.envoyes > 0) bouts.push(`${r.envoyes} mail(s) envoyé(s)`);
-  if (r.echecs > 0) bouts.push(`${r.echecs} mail(s) NON envoyé(s)`);
+  // 🔴 (16/12/2026) « NON envoyé » reste le mot (le relevé des journaux le cherche), mais la suite dit ce qui change : la tentative est programmée
+  if (r.echecs > 0) bouts.push(`${r.echecs} mail(s) NON envoyé(s) — nouvelle tentative programmée`);
   if (r.alertes > 0) bouts.push(`${r.alertes} alerte(s)`);
   if (r.reportes > 0) bouts.push(`${r.reportes} en attente de pièces`);
   return bouts.length === 0 ? null : `file d’envoi : ${bouts.join(', ')}.`;
