@@ -2171,6 +2171,51 @@ puis relève), sans attendre la sortie des journaux ».
   migration éventuelle ≥ 570, additive, sur svav_recette après `current_database()`, avec `.captures/migrations-570-XXX/` (copier-prod, epreuve,
   effacer-copie-prod) comme 561-569 ; un commit par correctif ; vérification à l'écran 1 280 / 390, clair / sombre, captures dans
   `.captures/audit-releve-2026-12-16/` seulement.
+- **FAIT le 16/12 au soir (recette, RIEN n'est poussé ni en production) — A et B, un commit par correctif :**
+  - **A1 `f247b429`** — la file d'envoi a SON minuteur dans `svav-gestion-continu` (`travailleurEnvoiContinu.ts`, pur) : une passe toutes les 15 s
+    quel que soit l'état ou le rythme de la relève ; passes d'un même processus sérialisées (`serialiser`) ; la relève garde son appel (filet).
+  - **A2 + A5 `7f627348`** — plus JAMAIS de retour en brouillon : une tentative échouée est REPORTÉE (`reporterTentative`, cause gardée, prochaine
+    tentative 5 s, 20 s, 60 s puis 2 min sans limite — **migration 570** `prochaine_tentative_le`, appliquée en recette) ; l'alerte dans gestion@ (par la
+    file) se pose sur 30 min d'ATTENTE, plus sur l'échec ; rejeu sans double envoi (`decisionRejeu` : ligne `echec` rouverte sous le MÊME Message-ID ;
+    ligne `en_cours` de plus de 10 min cherchée chez Gmail par `rfc822msgid:` — trouvée : finalisée sans renvoi ; absente : rejouée ; Gmail muet : on
+    attend). Les pièces gardent leurs 3 essais ; `marquerEchec` / `remettreEnBrouillon` restent (gestes à la main).
+  - **A2-écran `6be4681a`** — `BandeauEnvois` : « Envoi en cours » / « Envoyé à 14h32 » (vert, 15 min) / « Envoi en attente » (orange, cause, prochaine
+    tentative, **« Réessayer maintenant »** → PATCH `reessayer` : ligne prenable tout de suite, pièces perdues remises en attente, passe lancée ; ROUGE
+    au-delà de 30 min) / « Non envoyé » (lignes d'avant, « Rouvrir le brouillon » et « Ignorer » inchangés) ; compteur « N mails en attente d'envoi » ;
+    l'heure du SERVEUR (`maintenant`) juge les 30 min. Mots et tons dans `fileEnvoi.ts` (`etatAffiche`, `motEnAttente`, `heureCourteFr`).
+  - **B1 `589c21b1`** — le jour, après un échec : 60 s doublés, PLAFONNÉS À 300 s (1, 2, 4 puis 5 min — `attenteApresEchecS`, `REGLAGES_CONTINU_DEFAUT`
+    60/300) ; la reconstitution du 07/12 (`sessionImap.test.ts`) garde l'attente d'alors (30…900) et éprouve la nouvelle (plus de trous de 47 / 62 min).
+  - **B3 `29e2b476`** — au premier tour du jour, `boucleContinue` OUBLIE les échecs de la nuit (ligne « fin de la nuit — rythme de jour repris, N échec(s)
+    de la nuit oublié(s) ») : plus de débordement du matin ; la passe immédiate de 7h00 était déjà donnée par le rythme de nuit.
+  - **A3 `5b38afcb`** — surveillance : contrôle « Envois Gestion » (sonde `envoisEnAttente`, lecture seule de `gestion_envoi_file`) : au-delà de
+    30 min d'attente, un mail à a.jorel@ (SMTP : l'AUTRE canal) avec nombre, cause, prochaine tentative, « Réessayer maintenant » ; « ✅ Résolu : tout est
+    parti » dès que la file est vide. Sans la file ou sans la sonde : rien ne change.
+  - **B5 `a62da571`** — surveillance de la relève : 10 min le jour (**marge de confirmation du 04/12 retirée**, le mail part au premier contrôle qui voit le
+    retard), **45 min la nuit** (au lieu de 10 + 2 × 30 = 70), **« Résolu » dès la première passe réussie** (30 min de stabilité du 04/12 retirées) ; le
+    titre dit la CAUSE (`causeReleve` : refus Gmail / délai / connexion / plantage / inconnue, d'après la raison écrite par la relève, sonde `derniereErreur`),
+    le détail la réponse du serveur, le nombre d'échecs d'affilée et **l'heure de la prochaine tentative** (`prochaineTentativeReleve` : le jour, la même
+    fonction que la relève ; la nuit, le créneau suivant). ⚠️ Conséquences à faire valider par Arno : (a) une relève qui bat (ok, 12 min, ok, 12 min…) fait
+    un « ⚠ » et un « ✅ » à chaque fois (demandé) ; (b) la nuit, UN créneau refusé fait un trou de 60 min → alerte à 45 (si Arno préfère ne pas être
+    réveillé pour un seul créneau : 65) ; (c) l'alerte dans gestion@ (par la file, donc retardée par la panne qu'elle annonce) est gardée — à retirer ?
+  - **`7454fffe`** — trois épreuves d'avant adaptées (liste des migrations → 570 ; mail « 2 problèmes » quand le service est tombé ; `etatAffiche`).
+  - **A4 `e3ab8ede`** — les mails de SERVICE (`transportParDefaut` : complément propriétaire, nouvelle location, tâches, portefeuille, préavis,
+    invitations, compromis…) : envoi direct D'ABORD comme avant ; s'il échoue, mise en file avec leur expéditeur et leur Message-ID (**migration 571**
+    `transport jsonb`, appliquée en recette ; `transportFile.ts` pur ; `mettreEnFileTransport` ; `DemandeEnvoi.transport` → pas de classement exigé) ; le
+    service reçoit `{ ok, id: null, differe: true }`. ⚠️ **Un message avec pièces ou images n'entre PAS en file** (octets ≠ base, § 7) : il garde le
+    comportement d'avant — concerne les préavis de sortie (pièces, ICS, images) ; à cadrer avec Arno (stockage objet) si on veut les couvrir aussi.
+  - **`cf3c606f`** — deux gardes respectées (nom du destinataire du décompte retiré des commentaires : « [de la nouvelle location] » ; épreuve du
+    classement « des deux côtés » relue avec l'exemption des mails de service).
+  - **Contrôles** : `npm test` ENTIER vert (2 230 fichiers, 32 458 tests, 21 ignorés — `suite-3`) ; `npm run verif:build` vert (Turbopack 56 s, webpack
+    82 s, migrations rejouées sur base vide 10 s, `.captures/verif-build/2026-12-16-2249-*.log`) ; écran 1 280 / 390, clair / sombre :
+    `.captures/audit-releve-2026-12-16/ecran-*.png` + `ecran-envois.txt` (lecture de la file remplacée au vol, PATCH arrêté, aucune écriture ; à 390 px
+    le contenu de la Gestion est masqué en mode « colonne » — règle d'avant ce lot, `Sidebar.tsx` — le script passe au panneau « contenu » avant de
+    mesurer). ⚠️ Le golden SUR LA BASE (`pipeline.itest.ts`) ne peut pas tourner sur svav_recette (0 ligne LiDAR : 9 échecs « résultat null ») : il se
+    lance sur la base du `.env` (`sansvisavis`, 64 dalles MNT/MNS) : **golden 11/11 vert** (16/12, 23h07) ; le golden sans base est dans la suite.
+  - **Scripts de répétition des migrations** : `.captures/migrations-570-571/` (copier-prod.sh, epreuve.sh — 570 puis 571, 2 colonnes, 1 index, 2e passe,
+    golden sans base —, effacer-copie-prod.sh), à lancer par Arno.
+  - **RESTE (C, après la sortie des journaux)** : `RAPPORT.md` (chaque trou et chaque échec d'envoi par cause prouvée) ; IMAP persistant / IDLE (ou
+    UIDNEXT seul) sans réouverture de session après un échec ; chien de garde (6 min le jour → relance journalisée, puis alerte) ; priorité du quota
+    (envoi avant relève) ; plan API Gmail (relève `history.list` + envoi `users.messages.send`, compte de service + délégation ; ÉTUDE seule).
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -3205,9 +3250,12 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
 - **Le 20 % à restituer — les dates dans le cadre (16/12, 15h48, `f809a477` → `2a6ba07f`), puis le cadre en six cases et les réponses d'Arno (17h18,
   `a5a9391d` → `0d4da821`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno le décidera. Les cinq questions de
   15h48 sont répondues (§ 3, « 16/12/2026, 17h18 »), et les points (a) à (f) de 17h18 aussi (soir : gardés, sauf (f) — corrigé par `67f363fd`).
-- **🔴 EN COURS — l'audit des trous de relève et des envois (16/12, 21h32 / 21h36)** : § 3 (« 16/12/2026, 21h32 et 21h36 »). Arno doit lancer
-  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh` (lecture seule) ; sa sortie n'est pas
-  encore rendue. Les correctifs A (envois) puis B (relève) se font SANS l'attendre ; C (rapport, IMAP persistant, chien de garde, plan API Gmail) après.
+- **🔴 EN COURS — l'audit des trous de relève et des envois (16/12, 21h32 / 21h36)** : § 3 (« 16/12/2026, 21h32 et 21h36 »). **A et B sont FAITS en
+  recette** (commits `f247b429` → `cf3c606f`, migrations 570 et 571 appliquées en recette, suite entière et verif:build verts) ; **rien n'est poussé ni en
+  production**. Arno doit lancer `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh`
+  (lecture seule) ; sa sortie n'est pas encore rendue. Ensuite C : `RAPPORT.md`, IMAP persistant / IDLE, chien de garde, plan API Gmail. Trois choix à
+  faire valider (marge de confirmation retirée, 45 min la nuit = un créneau refusé alerte, alerte gestion@ gardée) et une limite (mails de service avec
+  pièces hors file) : voir § 3.
 - **Les champs de saisie de l'admin sans zoom sur iPhone (16/12, soir, `67f363fd`) : en recette seulement**, aucune migration ; à mettre en production avec
   le reste quand Arno le décidera. À lui dire : les points (a) à (d) du § 3 (« 16/12/2026, soir ») — d'abord (a), le téléphone en paysage, et (b) : un essai
   sur un vrai iPhone reste à faire (toucher un champ du cadre du 20 %, des Compléments, de la fiche du bien : la page ne doit plus zoomer).
