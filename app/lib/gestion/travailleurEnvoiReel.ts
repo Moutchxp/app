@@ -12,6 +12,7 @@ import {
   mettreEnFile, piecesAPrendre, remettreEnAttente, remettreEnBrouillon,
 } from './fileEnvoiRepo';
 import { passeEnvoi, type DepsTravailleur, type RapportPasse } from './travailleurEnvoi';
+import { serialiser } from './travailleurEnvoiContinu';
 import { fileEnvoiDisponible } from './schema';
 import { query } from '../db/client';
 
@@ -158,19 +159,28 @@ export function depsTravailleurReel(): DepsTravailleur {
 }
 
 /**
- * ══ 🔴 UNE PASSE, APPELÉE DE TROIS ENDROITS ══════════════════════════════════════════════════════════════════════
+ * ══ 🔴 UNE PASSE, APPELÉE DE QUATRE ENDROITS ═════════════════════════════════════════════════════════════════════
  *   ① juste après un clic sur « Envoyer » — pour que le mail parte dans la seconde, sans attendre la relève ;
- *   ② à chaque tour de la relève continue (une passe par minute) — le FILET DE SÉCURITÉ demandé par Arno ;
- *   ③ au démarrage du serveur, par la première relève venue — c'est ce qui fait reprendre les envois en attente.
+ *   ② 🔴🔴 (Arno, 16/12/2026) par le TRAVAILLEUR INDÉPENDANT de `svav-gestion-continu`, toutes les 15 s, quel que soit l'état ou le rythme de la
+ *      relève (`travailleurEnvoiContinu.ts`) — c'est lui qui porte désormais les nouvelles tentatives ;
+ *   ③ à chaque tour de la relève continue — le filet d'avant, gardé ;
+ *   ④ au démarrage du serveur, par la première passe venue — c'est ce qui fait reprendre les envois en attente.
+ *
+ * 🔴 UNE SEULE PASSE À LA FOIS DANS LE PROCESSUS (`serialiser`) : une demande pendant une passe en obtient une de plus juste après, jamais une en
+ * parallèle. Entre processus (le site et le service), `FOR UPDATE SKIP LOCKED` et le bail de `fileEnvoiRepo` font le reste.
  *
  * 🔴 ELLE NE JETTE JAMAIS. Appelée en tâche de fond depuis une route, une exception remonterait dans le vide et
  * deviendrait un `unhandledRejection` — c'est-à-dire, selon la configuration de Node, un processus qui s'arrête.
  * Une file qui ne se vide pas est un incident ; un serveur qui tombe est une panne.
  */
+const passeExclusive = serialiser(async (): Promise<RapportPasse | null> => {
+  if (!(await fileEnvoiDisponible())) return null;
+  return passeEnvoi(depsTravailleurReel());
+});
+
 export async function passeFileEnvoi(): Promise<RapportPasse | null> {
   try {
-    if (!(await fileEnvoiDisponible())) return null;
-    return await passeEnvoi(depsTravailleurReel());
+    return await passeExclusive();
   } catch (e) {
     console.error('[gestion/file] passe interrompue : %s', e instanceof Error ? e.message : String(e));
     return null;

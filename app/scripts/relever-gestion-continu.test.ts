@@ -37,6 +37,26 @@ describe('les options du CLI', () => {
     expect(enTete(false).join('\n')).toContain('connexion IMAP : UNE seule, gardée d’une passe à l’autre');
     expect(LIGNE_ANNEXES).toBe('spam et corbeille relus (sur la connexion IMAP gardée : aucune ouverture de session de plus)');
   });
+
+  /**
+   * 🔴🔴 Arno (16/12/2026) — « Un travailleur d'envoi INDÉPENDANT de la relève (son propre minuteur dans svav-gestion-continu ou équivalent) : il
+   * traite gestion_envoi_file toutes les 15 s, quel que soit l'état ou le rythme (jour/nuit) de la relève. » L'en-tête le dit au démarrage (c'est à
+   * cette ligne que le relevé d'après mise en production reconnaîtra le programme), et le câblage est bien là : sa propre minuterie, lancée AVANT
+   * la boucle de la relève, réveillée à l'arrêt, attendue dans le `finally`.
+   */
+  it('🔴🔴 le travailleur d’envoi a SON minuteur, toutes les 15 s, lancé avant la relève et arrêté avec elle', () => {
+    expect(enTete(false).join('\n')).toContain('file d’envoi : travailleur INDÉPENDANT de la relève — une passe toutes les 15 s, quel que soit le rythme (jour / nuit) ou l’état de la relève.');
+    const code = readFileSync('app/scripts/relever-gestion-continu.ts', 'utf8');
+    expect(code).toContain('const minuterieFile = creerMinuterie();');
+    expect(code).toContain('minuterieFile.reveiller();');
+    expect(code).toContain("const boucleFile = unTour ? Promise.resolve(0) : boucleFileEnvoi({");
+    expect(code).toContain('attendre: (s) => (vivant ? minuterieFile.attendre(s) : Promise.resolve()),');
+    // lancé AVANT `boucleContinue`, attendu dans le `finally` : un refus de Gmail à la première relève ne retarde pas le premier mail
+    expect(code.indexOf('const boucleFile = ')).toBeLessThan(code.indexOf('tours = await boucleContinue({'));
+    expect(code).toContain('const toursFile = await boucleFile.catch(() => 0);');
+    // la relève garde son appel de la file avant chaque passe (le filet) : rien n'est retiré
+    expect(code).toContain('const file = await passeFileEnvoi();');
+  });
 });
 
 describe('la minuterie entre deux tours', () => {

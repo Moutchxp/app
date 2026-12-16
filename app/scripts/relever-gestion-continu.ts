@@ -19,6 +19,7 @@
  */
 import '../lib/chargerEnv';
 import { estPointEntree } from '../lib/scripts/pointEntree';
+import { INTERVALLE_FILE_ENVOI_S } from '../lib/gestion/travailleurEnvoiContinu';
 
 /** Un seul tour puis sortie — pour vérifier que tout est branché sans lancer un processus de longue durée. PUR. */
 export function lireUnTour(argv: readonly string[]): boolean {
@@ -45,6 +46,8 @@ export function enTete(unTour: boolean): string[] {
     unTour ? '  mode : UN SEUL TOUR (--un-tour), puis sortie.' : '  mode : en continu. Ctrl-C pour arrêter proprement.',
     '  intervalle : lu dans gestion_config.releve_continue_secondes (60 s par défaut), relu à chaque tour.',
     '  connexion IMAP : UNE seule, gardée d’une passe à l’autre ; rouverte seulement si elle tombe (une ligne « connexion IMAP ouverte » à chaque fois).',
+    // 🔴🔴 (Arno, 16/12/2026) la file d'envoi ne dépend plus du tour de la relève : son travailleur a son propre minuteur
+    `  file d’envoi : travailleur INDÉPENDANT de la relève — une passe toutes les ${INTERVALLE_FILE_ENVOI_S} s, quel que soit le rythme (jour / nuit) ou l’état de la relève.`,
     '',
   ];
 }
@@ -132,6 +135,8 @@ async function main(): Promise<void> {
   let vivant = true;
   let toursRestants = unTour ? 1 : Number.POSITIVE_INFINITY;
   const minuterie = creerMinuterie();
+  // 🔴🔴 (Arno, 16/12/2026) le minuteur PROPRE du travailleur d'envoi : il n'attend jamais celui de la relève
+  const minuterieFile = creerMinuterie();
   /**
    * ══ 🔴🔴 (Arno, 07/12/2026) UNE SEULE CONNEXION IMAP, GARDÉE D'UNE PASSE À L'AUTRE ═════════════════════════════════════════════════
    *
@@ -168,9 +173,29 @@ async function main(): Promise<void> {
     console.log(`\n[gestion:relever-continu] ${signal} reçu — arrêt après le tour en cours.`);
     // Sans ce réveil, l'arrêt attendrait la fin du délai — jusqu'à une minute avant de rendre la main.
     minuterie.reveiller();
+    minuterieFile.reveiller();
   };
   process.on('SIGINT', () => arreter('SIGINT'));
   process.on('SIGTERM', () => arreter('SIGTERM'));
+
+  /**
+   * ══ 🔴🔴 (Arno, 16/12/2026, 21h36) LE TRAVAILLEUR D'ENVOI, INDÉPENDANT DE LA RELÈVE ═════════════════════════════════════════════════════════════
+   * « Je préfère avoir des petits trous sur les relèves que sur les envois mails si je dois choisir. » La file d'envoi ne tournait qu'au tour suivant
+   * de la relève : une relève en attente (refus de Gmail : jusqu'à 15 min ; nuit : 30 min) retardait d'autant les nouvelles tentatives d'un envoi.
+   * Elle tourne désormais À PART, toutes les 15 s, quel que soit l'état ou le rythme de la relève (`travailleurEnvoiContinu.ts`) ; la relève garde
+   * son appel avant chaque passe (le filet), les deux étant sérialisés (une passe à la fois dans ce processus). Lancée ICI, avant la boucle de la
+   * relève : un refus de Gmail à la première relève ne retarde pas le premier mail. En mode --un-tour, pas de boucle de file : le tour unique de la
+   * relève la passe déjà.
+   */
+  const { boucleFileEnvoi } = await import('../lib/gestion/travailleurEnvoiContinu');
+  const { passeFileEnvoi: passeFile } = await import('../lib/gestion/travailleurEnvoiReel');
+  const { resumePasse: resumeFile } = await import('../lib/gestion/travailleurEnvoi');
+  const boucleFile = unTour ? Promise.resolve(0) : boucleFileEnvoi({
+    passe: async () => { const r = await passeFile(); return r === null ? null : resumeFile(r); },
+    attendre: (s) => (vivant ? minuterieFile.attendre(s) : Promise.resolve()),
+    journal: (l) => console.log(`  ${l}`),
+    continuer: () => vivant,
+  });
 
   /**
    * 🔴 LA CONNEXION GARDÉE EST FERMÉE QUOI QU'IL ARRIVE (`finally`). Un socket ouvert RETIENT Node : sans cette fermeture, une erreur dans
@@ -295,6 +320,11 @@ async function main(): Promise<void> {
   });
 
   } finally {
+    // La relève a fini (SIGTERM, ou le tour unique) : le travailleur d'envoi s'arrête aussi, après sa passe en cours.
+    vivant = false;
+    minuterieFile.reveiller();
+    const toursFile = await boucleFile.catch(() => 0);
+    if (!unTour) console.log(`  file d’envoi : travailleur arrêté après ${toursFile} passe(s).`);
     // Rendue à Gmail proprement (LOGOUT, borné à quelques secondes), après le dernier tour — jamais au milieu d'une passe.
     await session.fermer();
   }
