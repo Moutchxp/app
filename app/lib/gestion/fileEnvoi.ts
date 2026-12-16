@@ -24,6 +24,27 @@
 /** L'état d'une pièce, du point de vue de la file. */
 export type EtatPiece = 'prete' | 'attente' | 'echec';
 
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) UN MAIL DE SERVICE MIS EN FILE — ce que le travailleur reprend TEL QUEL ════════════════════════════════════════════════════
+ * « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Un mail de service
+ * (tout ce qui part par `transportParDefaut`) est tenté tout de suite ; s'il échoue, il entre en file avec SON expéditeur et SON Message-ID — celui que
+ * le service a journalisé, c'est par lui qu'il reconnaît les réponses. `origine` : le service, pour l'écran et le journal (facultatif).
+ */
+export interface TransportEnFile {
+  de: string;
+  deNom: string;
+  messageId: string;
+  origine?: string | null;
+}
+
+/** Lit un transport depuis une colonne jsonb : la forme exacte, ou `null`. PUR. */
+export function transportRecu(brut: unknown): TransportEnFile | null {
+  if (typeof brut !== 'object' || brut === null) return null;
+  const o = brut as Record<string, unknown>;
+  if (typeof o.de !== 'string' || typeof o.deNom !== 'string' || typeof o.messageId !== 'string' || o.messageId.trim() === '') return null;
+  return { de: o.de, deNom: o.deNom, messageId: o.messageId, origine: typeof o.origine === 'string' ? o.origine : null };
+}
+
 /** L'état d'une ligne de la file. */
 export type EtatFile = 'attente' | 'en_cours' | 'envoye' | 'echec';
 

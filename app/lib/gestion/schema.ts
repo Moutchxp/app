@@ -1004,6 +1004,14 @@ export function envoiFileAttenteDisponible(): Promise<boolean> {
 }
 
 /**
+ * 🔴🔴 (Arno, 16/12/2026) la migration 571 est-elle appliquée ? Elle porte le TRANSPORT d'un mail de service mis en file après un échec (expéditeur,
+ * Message-ID du service). Sans elle, un mail de service qui échoue n'est pas mis en file : il garde le comportement d'avant (l'échec est rendu).
+ */
+export function envoiFileTransportDisponible(): Promise<boolean> {
+  return memoiser('envoi_file.transport', () => colonneExiste('gestion_envoi_file', 'transport'));
+}
+
+/**
  * 🔴 LOT CONTACTS-ET-EVENEMENT — la migration 267 est-elle appliquée ? Elle porte le LIBELLÉ DE LA COLONNE
  * WIPPIMMO d'où vient chaque coordonnée (« Mobile 1 », « Email 2 »).
  *

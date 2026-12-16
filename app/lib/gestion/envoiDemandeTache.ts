@@ -4,6 +4,8 @@ import { construireRfc822, envoyerViaGmail, type MessageAEnvoyer } from './envoi
 import { lireIdentifiants, rafraichirJeton } from './google';
 import { lireJeton } from './googleJeton';
 import { filtrerPourTest, perimetreCourant } from '../location/perimetreTest';
+import { transportAvecFile, type IssueTransport, type TransportDemande } from './transportFile';
+import { mettreEnFileTransport } from './fileEnvoiRepo';
 
 /**
  * ══ 🔴🔴 LOT TACHES-ACCEPTATION — LE TRANSPORT DU MAIL DE DEMANDE ═════════════════════════════════════════════════
@@ -16,8 +18,8 @@ import { filtrerPourTest, perimetreCourant } from '../location/perimetreTest';
  * que dise le réglage. Et en dehors des tests, rien ne part tant que le réglage « Envoyer les demandes
  * d'acceptation par mail » est désactivé (c'est `envoyerDemande` qui le lit, dans `acceptationRepo.ts`).
  */
-export type IssueTransport = { ok: true; id: string | null; factice: boolean } | { ok: false; motif: string };
-export interface TransportDemande { envoyer(m: MessageAEnvoyer): Promise<IssueTransport> }
+// (16/12/2026) les types vivent dans `transportFile.ts` (module pur) ; ré-exportés ici pour les douze services qui les importent de ce fichier
+export type { IssueTransport, TransportDemande };
 
 /** Les messages « envoyés » par le transport factice — lus par les tests, jamais par l'application. */
 export const ENVOIS_FACTICES: MessageAEnvoyer[] = [];
@@ -26,7 +28,8 @@ export const transportFactice: TransportDemande = {
   async envoyer(m) { ENVOIS_FACTICES.push(m); return { ok: true, id: null, factice: true }; },
 };
 
-export const transportReel: TransportDemande = {
+/** L'envoi DIRECT par l'API Gmail de gestion@ — ce que `transportReel` faisait seul avant le 16/12/2026. */
+export const envoiGmailDirect: TransportDemande = {
   async envoyer(m) {
     const identifiants = lireIdentifiants();
     const jeton = lireJeton();
@@ -37,6 +40,12 @@ export const transportReel: TransportDemande = {
     return r.ok ? { ok: true, id: r.gmailMessageId, factice: false } : { ok: false, motif: r.motif };
   },
 };
+
+/**
+ * 🔴🔴 (Arno, 16/12/2026) « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur
+ * contenu. » L'envoi direct d'abord, comme avant ; s'il échoue, la FILE D'ENVOI reprend le message tel quel (voir `transportFile.ts`).
+ */
+export const transportReel: TransportDemande = transportAvecFile(envoiGmailDirect, (m) => mettreEnFileTransport(m, null));
 
 /**
  * 🔴🔴 Arno (14/11/2026) — LE VERROU DES PRÉAVIS DE TEST, AU DERNIER POINT AVANT LE RÉSEAU : dans le périmètre d'un test (`perimetreTest.ts`),

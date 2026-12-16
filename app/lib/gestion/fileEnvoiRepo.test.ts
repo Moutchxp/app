@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const requetes: { sql: string; params: unknown[] }[] = [];
 let colonne570 = true;
+let colonne571 = true;
 const LIGNE_7: Record<string, unknown> = {
   id: '7', cle_idempotence: 'k7', brouillon_id: '42', fil_id: '3', objet: 'Relance', dest_a: ['a@b.fr'], dest_cc: [], dest_cci: [],
   demande_le: '2026-12-16T14:00:00Z', essais: 2, alerte_le: null, etat: 'attente', derniere_erreur: 'Gmail a refusé l’envoi : HTTP 429.',
@@ -17,7 +18,7 @@ let lignesSelect: Record<string, unknown>[] = [LIGNE_7];
 let lignesTouchees = 1;
 const q = vi.fn(async (sql: string, params: unknown[] = []) => {
   requetes.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
-  if (/^SELECT/i.test(sql.trim())) return { rows: lignesSelect, rowCount: lignesSelect.length };
+  if (/^SELECT/i.test(sql.trim()) || /RETURNING/i.test(sql)) return { rows: lignesSelect, rowCount: lignesSelect.length };
   return { rows: [] as Record<string, unknown>[], rowCount: lignesTouchees };
 });
 vi.mock('../db/client', () => ({
@@ -27,15 +28,66 @@ vi.mock('../db/client', () => ({
 vi.mock('./schema', () => ({
   fileEnvoiDisponible: async () => true,
   envoiFileAttenteDisponible: async () => colonne570,
+  envoiFileTransportDisponible: async () => colonne571,
   envoiIgnoreDisponible: async () => true,
   envoiInterneFileDisponible: async () => false,
   envoiHorsGestionFileDisponible: async () => false,
   envoiFileRattachementDisponible: async () => false,
 }));
 
-import { compterEnAttente, envoisEnCours, lignesAPrendre, marquerEchec, MINUTES_ENVOYE_VISIBLE, reessayerMaintenant, remettreEnBrouillon, reporterTentative } from './fileEnvoiRepo';
+import {
+  compterEnAttente, envoisEnCours, lignesAPrendre, lireDemande, marquerEchec, mettreEnFileTransport, MINUTES_ENVOYE_VISIBLE, reessayerMaintenant,
+  remettreEnBrouillon, reporterTentative,
+} from './fileEnvoiRepo';
 
-beforeEach(() => { requetes.length = 0; colonne570 = true; lignesSelect = [LIGNE_7]; lignesTouchees = 1; q.mockClear(); });
+beforeEach(() => { requetes.length = 0; colonne570 = true; colonne571 = true; lignesSelect = [LIGNE_7]; lignesTouchees = 1; q.mockClear(); });
+
+/**
+ * 🔴🔴 Arno (16/12/2026) — « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. »
+ */
+describe('🔴🔴 un mail de service entre en file après un envoi direct refusé (571)', () => {
+  const m = { de: 'gestion@criterimmo.fr', deNom: 'Gestion', a: ['proprietaire@exemple.test'], cc: ['copie@exemple.test'], cci: [], objet: 'Décompte', corps: 'Bonjour', corpsHtml: '<p>Bonjour</p>', messageId: '<m-1@criterimmo.fr>' };
+
+  it('la ligne porte le transport (expéditeur, Message-ID, origine), la clé = le Message-ID, la voie « service », l’auteur « service », aucun brouillon, aucun classement', async () => {
+    lignesSelect = [{ id: '9' }];
+    expect(await mettreEnFileTransport(m, 'complément propriétaire')).toBe(9);
+    const r = requetes[0];
+    expect(r.sql).toContain('INSERT INTO gestion_envoi_file');
+    expect(r.sql).toContain('auteur_libelle, transport)');
+    expect(r.sql).toContain('ON CONFLICT (cle_idempotence) DO NOTHING');
+    expect(r.params.slice(0, 5)).toEqual(['transport:<m-1@criterimmo.fr>', null, null, null, 'service']);
+    expect(JSON.parse(r.params[5] as string)).toEqual(['proprietaire@exemple.test']);
+    expect(r.params[8]).toBe('Décompte');
+    expect(r.params[11]).toBe('[]');                        // aucune cible de classement
+    expect(r.params[12]).toBeNull();                        // aucun auteur (le service)
+    expect(r.params[13]).toBe('service (complément propriétaire)');
+    expect(JSON.parse(r.params[14] as string)).toEqual({ de: 'gestion@criterimmo.fr', deNom: 'Gestion', messageId: '<m-1@criterimmo.fr>', origine: 'complément propriétaire' });
+  });
+
+  it('🔴 avec des pièces ou des images : PAS de mise en file (les octets ne vont pas en base) — `null`, aucune requête', async () => {
+    expect(await mettreEnFileTransport({ ...m, pieces: [{ nom: 'x.pdf', typeMime: 'application/pdf', octets: Buffer.from('x') }] })).toBeNull();
+    expect(await mettreEnFileTransport({ ...m, imagesIntegrees: [{ cid: 'c', nom: 'l.png', typeMime: 'image/png', octets: Buffer.from('x') }] })).toBeNull();
+    expect(requetes).toHaveLength(0);
+  });
+
+  it('🔴 sans la colonne 571 : `null`, aucune requête (le service garde le comportement d’avant)', async () => {
+    colonne571 = false;
+    expect(await mettreEnFileTransport(m)).toBeNull();
+    expect(requetes).toHaveLength(0);
+  });
+
+  it('le travailleur relit le transport de la ligne (571) ; sans la colonne : NULL, comme pour les autres colonnes facultatives', async () => {
+    lignesSelect = [{ ...LIGNE_7, voie: 'service', corps: 'Bonjour', corps_html: null, cibles: [], auteur_id: null, auteur_libelle: 'service',
+      transport: { de: 'gestion@criterimmo.fr', deNom: 'Gestion', messageId: '<m-1@criterimmo.fr>' } }];
+    const d = await lireDemande(7);
+    expect(requetes[0].sql).toContain(', transport FROM gestion_envoi_file WHERE id = $1');
+    expect(d?.transport).toEqual({ de: 'gestion@criterimmo.fr', deNom: 'Gestion', messageId: '<m-1@criterimmo.fr>', origine: null });
+    // sans la colonne, la requête rend NULL (c'est la base simulée qui le dit ici) et la requête ne nomme pas la colonne
+    colonne571 = false; requetes.length = 0; lignesSelect = [{ ...lignesSelect[0], transport: null }];
+    expect((await lireDemande(7))?.transport).toBeNull();
+    expect(requetes[0].sql).toContain('NULL::jsonb AS transport');
+  });
+});
 
 describe('🔴🔴 prendre des lignes : une tentative échouée attend son heure (570)', () => {
   it('avec la 570, une ligne « attente » n’est prise que si sa prochaine tentative est passée (ou jamais posée) ; le bail des « en cours » reste', async () => {

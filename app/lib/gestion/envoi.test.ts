@@ -125,6 +125,34 @@ describe('🔴 ② LA LIGNE EST ÉCRITE AVANT L’APPEL RÉSEAU', () => {
   });
 });
 
+/**
+ * ══ 🔴🔴 Arno (16/12/2026) — « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur
+ * contenu. » Un mail de service repris par la file part avec SON expéditeur et SON Message-ID, et sans le classement du composeur.
+ */
+describe('🔴🔴 ②ter un mail de SERVICE repris par la file : son expéditeur, son Message-ID, pas de classement exigé', () => {
+  const SERVICE = { ...DEMANDE, brouillonId: null, filId: null, cibles: [], interne: false, horsGestion: false, rattachement: null };
+  const TRANSPORT = { de: 'service@criterimmo.fr', deNom: 'Service Gestion', messageId: '<fixe-par-le-service@criterimmo.fr>', origine: 'nouvelle location' };
+
+  it('🔴 sans classement et sans transport : refusé (la règle du composeur) ; avec le transport : il part', async () => {
+    const sans = monde();
+    expect(await envoyerMessage(SERVICE, AUTEUR, sans.deps)).toMatchObject({ ok: false, code: 'invalide' });
+    expect(sans.trace.envois).toEqual([]);
+    const avec = monde();
+    expect(await envoyerMessage({ ...SERVICE, transport: TRANSPORT }, AUTEUR, avec.deps)).toMatchObject({ ok: true, deja: false });
+    expect(avec.trace.envois).toHaveLength(1);
+  });
+
+  it('🔴 le Message-ID est CELUI DU SERVICE (celui qu’il a journalisé), dans la ligne d’envoi comme dans le message ; l’expéditeur aussi', async () => {
+    const { deps, trace } = monde();
+    await envoyerMessage({ ...SERVICE, transport: TRANSPORT }, AUTEUR, deps);
+    expect((trace.ouvertures[0] as { messageIdRfc: string }).messageIdRfc).toBe('<fixe-par-le-service@criterimmo.fr>');
+    const rfc822 = (trace.envois[0] as { rfc822: string }).rfc822;
+    expect(rfc822).toContain('Message-ID: <fixe-par-le-service@criterimmo.fr>');
+    expect(rfc822).toContain('<service@criterimmo.fr>');
+    expect(rfc822).not.toContain('gestion@criterimmo.fr'); // l'expéditeur par défaut de la boîte n'est pas pris
+  });
+});
+
 describe('🔴 ③ DOUBLE-CLIC : un seul envoi', () => {
   it('la ligne existait déjà → on ne rappelle PAS Gmail, et on rend l’issue du premier clic', async () => {
     const { deps, trace } = monde({ deja: true });

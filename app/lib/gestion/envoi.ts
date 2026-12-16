@@ -37,6 +37,7 @@ import { pretAEnvoyer } from './redaction';
 import { rattachementVide, type RattachementBrouillon } from './rattachementBrouillon';
 // 🔴 LOT CLASSER-AVANT-ENVOI — le garde « ce mail est-il classé ? », MODULE PUR partagé avec l'écran et la route.
 import { refusSiNonClasse } from './classementAvantEnvoi';
+import type { TransportEnFile } from './fileEnvoi';
 // LOT ETOILE-ET-SIGNATURE — reconnaître NOS adresses d'images de signature dans le corps, et les remplacer par des `cid:`.
 import { corpsPourEnvoi, rangSignature, type ImageSignature } from './signatureImages';
 // 🔴 LOT MODALE-SUIVI-ET-DEFILEMENT (point 0) — les images du corps CITÉ partent avec leurs octets, elles aussi.
@@ -100,6 +101,13 @@ export interface DemandeEnvoi {
    * puis appliqué par `poserClassement` quand la relève a capturé le mail. Absent ⇒ le chemin d'avant.
    */
   rattachement?: RattachementBrouillon | null;
+  /**
+   * ══ 🔴🔴 (Arno, 16/12/2026) UN ENVOI DE SERVICE, VENU D'UN TRANSPORT (`transportParDefaut`) ═══════════════════════════════════════════════════════
+   * « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Un mail de service
+   * mis en file après un échec garde SON expéditeur et SON Message-ID (celui que le service a journalisé : c'est par lui qu'il reconnaît les réponses),
+   * et n'est pas soumis au classement du composeur (il n'y a jamais été). Absent ⇒ un envoi de la boîte, comme avant.
+   */
+  transport?: TransportEnFile | null;
 }
 
 export interface DepsEnvoiComplet {
@@ -311,17 +319,19 @@ export async function envoyerMessage(d: DemandeEnvoi, auteur: Auteur, deps: Deps
    * ⚠️ `code: 'invalide'`, comme le refus d'un brouillon incomplet : du point de vue de l'appelant, c'est la
    * même nature de refus — quelque chose manque, et c'est dit en toutes lettres.
    */
-  const nonClasse = refusSiNonClasse(d);
+  // (16/12/2026) un mail de SERVICE (venu d'un transport) n'a jamais été soumis au classement du composeur : la règle vaut pour la boîte seule
+  const nonClasse = d.transport ? null : refusSiNonClasse(d);
   if (nonClasse !== null) return { ok: false, code: 'invalide', motif: nonClasse };
 
   // ③ LA CONNEXION GOOGLE. Sans elle on ne prétend rien : on le DIT, et le brouillon reste où il est.
   const jeton = await deps.jetonAcces();
   if (jeton === null) return { ok: false, code: 'sans_jeton', motif: MENTION_SANS_JETON };
 
-  const de = await deps.expediteur();
+  // (16/12/2026) un mail de service garde l'expéditeur et le Message-ID que le service a fabriqués et journalisés
+  const de = d.transport ? { adresse: d.transport.de, nom: d.transport.deNom } : await deps.expediteur();
   const ancrage = await deps.ancrage(d.repondAMessageId);
   // NOTRE Message-ID, fabriqué pour une ligne NEUVE ; une ligne rejouée garde le sien (voir ci-dessous) : un mail = un identifiant, pour toujours.
-  let messageId = fabriquerMessageId(domaineDe(de.adresse), deps.alea(), deps.maintenant());
+  let messageId = d.transport?.messageId ?? fabriquerMessageId(domaineDe(de.adresse), deps.alea(), deps.maintenant());
   const references = chainerReferences(ancrage.references, ancrage.messageIdRfc);
 
   // Les gestes d'après-appel, AU MIEUX-EFFORT. Défini ici parce que le rejeu et la lecture des pièces peuvent déjà en avoir besoin.

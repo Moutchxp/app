@@ -1,12 +1,13 @@
 import { query, withTransaction } from '../db/client';
 import { attenteAvantReprise, BAIL_SECONDES, ESSAIS_MAX } from './fileEnvoi';
 import {
-  envoiFileAttenteDisponible, envoiFileRattachementDisponible, envoiHorsGestionFileDisponible, envoiIgnoreDisponible, envoiInterneFileDisponible,
-  fileEnvoiDisponible,
+  envoiFileAttenteDisponible, envoiFileRattachementDisponible, envoiFileTransportDisponible, envoiHorsGestionFileDisponible, envoiIgnoreDisponible,
+  envoiInterneFileDisponible, fileEnvoiDisponible,
 } from './schema';
 import type { LigneFile, PieceAFond } from './travailleurEnvoi';
 import { rattachementRecu, type RattachementBrouillon } from './rattachementBrouillon';
-import type { EtatPiece, MentionNonEnvoye } from './fileEnvoi';
+import { transportRecu, type EtatPiece, type MentionNonEnvoye, type TransportEnFile } from './fileEnvoi';
+import type { MessageAEnvoyer } from './envoiGmail';
 
 /**
  * MODULE « GESTION » — LOT ENVOI-ARRIERE-PLAN : LA FILE D'ENVOI EN BASE. Accès base, lecture et écriture.
@@ -119,6 +120,8 @@ export interface DemandeEnFile {
   horsGestion?: boolean;
   /** 🔴 LOT COMPOSEUR-FENETRE-COMPLETE — la portée et les biens du suivi de fond décochés (migration 351). */
   rattachement?: RattachementBrouillon | null;
+  /** 🔴🔴 (Arno, 16/12/2026) un mail de SERVICE mis en file après un échec : son expéditeur et son Message-ID (migration 571). Absent : un envoi de la boîte. */
+  transport?: TransportEnFile | null;
 }
 
 /** L'état d'une ligne tel que l'écran le montre. */
@@ -208,10 +211,15 @@ export async function mettreEnFile(
   const avecHorsGestion = await envoiHorsGestionFileDisponible();
   /* 🔴 LOT COMPOSEUR-FENETRE-COMPLETE — une colonne facultative de plus (migration 351), poussée comme les autres. */
   const avecRattachement = await envoiFileRattachementDisponible();
+  /* 🔴🔴 (Arno, 16/12/2026) le transport d'un mail de service (571) : SANS la colonne, un tel mail n'est PAS mis en file (il perdrait son Message-ID
+     et son expéditeur) — l'appelant retombe sur l'échec d'origine, comme avant. */
+  const avecTransport = await envoiFileTransportDisponible();
+  if (d.transport && !avecTransport) return null;
   const optionnelles: { nom: string; valeur: unknown }[] = [
     ...(avecInterne ? [{ nom: 'interne_demande', valeur: d.interne === true }] : []),
     ...(avecHorsGestion ? [{ nom: 'hors_gestion_demande', valeur: d.horsGestion === true }] : []),
     ...(avecRattachement ? [{ nom: 'rattachement', valeur: d.rattachement == null ? null : JSON.stringify(d.rattachement) }] : []),
+    ...(avecTransport ? [{ nom: 'transport', valeur: d.transport == null ? null : JSON.stringify(d.transport) }] : []),
   ];
   // ⚠️ $1..$14 SONT LES COLONNES OBLIGATOIRES : les facultatives commencent donc à $15.
   const nomsOptionnels = optionnelles.map((o) => `, ${o.nom}`).join('');
@@ -236,6 +244,25 @@ export async function mettreEnFile(
   );
   // Aucune ligne rendue = la clé existait déjà : c'est un doublon, et c'est le bon résultat.
   return rows[0] ? Number(rows[0].id) : null;
+}
+
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026) UN MAIL DE SERVICE ENTRE EN FILE après un envoi direct refusé ════════════════════════════════════════════════════════════
+ * « Le complément propriétaire et les mails Addoc/Monga passent aussi par cette file (mêmes garanties), sans changer leur contenu. » Le message est celui
+ * que le service a construit (destinataires, objet, corps, HTML) ; son expéditeur et son Message-ID voyagent dans `transport` (571) pour repartir tels
+ * quels. Clé d'idempotence = le Message-ID : un service qui réessaie le même message n'en met pas deux en file.
+ *
+ * ⚠️ UN MESSAGE AVEC PIÈCES OU IMAGES N'ENTRE PAS EN FILE (`null`) : les octets ne vont pas en base (règle du projet, § 7), et la file ne sait reprendre que
+ * les pièces d'un brouillon. L'appelant garde alors le comportement d'avant : l'échec est rendu au service, qui le dit. `null` aussi sans la file (271) ou
+ * sans la colonne (571).
+ */
+export async function mettreEnFileTransport(m: MessageAEnvoyer, origine: string | null = null): Promise<number | null> {
+  if ((m.pieces ?? []).length > 0 || (m.imagesIntegrees ?? []).length > 0) return null;
+  return mettreEnFile({
+    cleIdempotence: `transport:${m.messageId}`, brouillonId: null, filId: null, repondAMessageId: null, voie: 'service',
+    a: [...m.a], cc: [...m.cc], cci: [...m.cci], objet: m.objet, corps: m.corps, corpsHtml: m.corpsHtml ?? null, cibles: [],
+    transport: { de: m.de, deNom: m.deNom, messageId: m.messageId, origine },
+  }, { id: null, libelle: origine === null ? 'service' : `service (${origine})` });
 }
 
 /**
@@ -540,6 +567,7 @@ export async function lireDemande(id: number): Promise<(DemandeEnFile & {
     interne_demande: boolean | null;
     hors_gestion_demande: boolean | null;
     rattachement: unknown;
+    transport: unknown;
     auteur_id: string | null; auteur_libelle: string;
   }>(
     `SELECT cle_idempotence, brouillon_id::text, fil_id::text, repond_a_message_id::text, voie,
@@ -547,7 +575,8 @@ export async function lireDemande(id: number): Promise<(DemandeEnFile & {
     await envoiInterneFileDisponible() ? ', interne_demande' : ', NULL::boolean AS interne_demande'}${
     await envoiHorsGestionFileDisponible()
       ? ', hors_gestion_demande' : ', NULL::boolean AS hors_gestion_demande'}${
-    await envoiFileRattachementDisponible() ? ', rattachement' : ', NULL::jsonb AS rattachement'}
+    await envoiFileRattachementDisponible() ? ', rattachement' : ', NULL::jsonb AS rattachement'}${
+    await envoiFileTransportDisponible() ? ', transport' : ', NULL::jsonb AS transport'}
        FROM gestion_envoi_file WHERE id = $1`, [id]);
   const r = rows[0];
   if (!r) return null;
@@ -563,6 +592,7 @@ export async function lireDemande(id: number): Promise<(DemandeEnFile & {
     interne: r.interne_demande === true,
     horsGestion: r.hors_gestion_demande === true,
     rattachement: rattachementRecu(r.rattachement),
+    transport: transportRecu(r.transport),
     auteurId: r.auteur_id === null ? null : Number(r.auteur_id),
     auteurLibelle: r.auteur_libelle,
   };

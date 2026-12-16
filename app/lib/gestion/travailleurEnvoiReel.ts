@@ -133,6 +133,8 @@ export function depsTravailleurReel(): DepsTravailleur {
         horsGestion: d.horsGestion === true,
         /* 🔴 LOT COMPOSEUR-FENETRE-COMPLETE — la portée choisie dans la fenêtre survit elle aussi à la file. */
         rattachement: d.rattachement ?? null,
+        // 🔴🔴 (Arno, 16/12/2026) un mail de SERVICE mis en file après un échec repart avec SON expéditeur et SON Message-ID (571)
+        transport: d.transport ?? null,
       }, auteur, depsEnvoiReel({
         // 🔴 LE DROIT EST RELU EN BASE, pour l'auteur enregistré : un droit retiré entre le clic et l'envoi
         //   différé coupe l'envoi. C'est le cas que cette relecture existe précisément pour attraper.
