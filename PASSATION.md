@@ -1888,7 +1888,39 @@ téléphone et mail. » Un commit, aucune migration, aucune donnée modifiée, r
   (1 280 compris) : « Propriétaire » en colonne à droite sur deux lignes, État / Demandée puis Relances / Bien à gauche — CE QU'IL Y AVAIT à 1 280 :
   État / Demandée / Relances, puis Bien dessous ; cinq colonnes sur une ligne les auraient réduites à 136 px (essayé, capturé, écarté). Plus étroit
   (390 px) : la grille d'avant, « Propriétaire » sous les autres. Rien de retiré ni de masqué ; sans propriétaire connu, le cadre d'avant à l'identique.
+  ✅ **Agencement accepté par Arno** (16/12/2026, 11h08 : « Arno accepte l'agencement de la colonne Propriétaire à 1 280 px »).
 - Contrôles : § 6 (« Contrôles du 16/12, 10h21 »).
+
+### 16/12/2026, 11h08 — 20 % à restituer : deux sous-catégories dans « Dates / copropriétés manquantes » (Gestion et Location, recette)
+
+Arno, mot pour mot : « Dans la catégorie "Dates / copropriétés manquantes", lorsque l'on ouvre cette catégorie, il faut avant d'afficher les lignes des
+locataires faire 2 sous-catégories matérialisées en 2 lignes distinctes : une catégorie "Aucune demande en cours" (avec une icône d'enveloppe barrée pour
+matérialiser qu'aucun envoi mail n'a été effectué depuis la boîte mail de ce module) et une autre "Mail envoyé, demande en cours" (avec une icône d'enveloppe
+avec une flèche pour matérialiser l'envoi depuis ce module). Chaque ligne locataire doit être obligatoirement dans une seule de ces 2 catégories. […] » Un
+commit, aucune migration, aucune donnée modifiée, recette seulement :
+
+- **`399689ef`** — l'écran « 20 % à restituer » (le même en Gestion et en Location), catégorie « Dates / copropriétés manquantes » dépliée : sous la phrase
+  d'aide, AVANT les blocs des locataires, deux lignes de sous-catégorie — « Aucune demande en cours » (enveloppe barrée, grise) et « Mail envoyé, demande en
+  cours » (enveloppe avec une flèche, bleue), au trait des enveloppes de l'écran, avec leur libellé pour les lecteurs d'écran ; chacune avec son compteur de
+  LOCATAIRES (colocataires un par un, comme la catégorie : la somme des deux est le compteur de la catégorie), repliée par défaut, dépliable (▸/▾) sur ses
+  blocs de copropriété — les mêmes blocs qu'avant, chacun avec ses SEULS locataires de la sous-catégorie (une copropriété dont un locataire a reçu un mail et
+  l'autre non paraît dans les deux, chaque locataire une fois).
+- Règle (`app/lib/location/vingtSousCategories.ts`, pure) : « Mail envoyé, demande en cours » si la ligne a au moins un mail RÉELLEMENT parti de son
+  « Envoyer un mail » — `l.mails`, déjà lu par le serveur (`mailsEnvoyesDesSorties` → `mailsDeLaBoite`, 515 : envoi « envoye », parti, non simulé ; les
+  mails déjà tracés comptent ; en file, en échec, annulé ou simulé : non) ; sinon « Aucune demande en cours ». Rien n'est stocké, aucune lecture nouvelle.
+- Les blocs de « Mail envoyé » ont une 4ᵉ ligne « Dernier mail le 16/12 à 10h12 à … » (le destinataire : le nom d'un locataire ou d'un propriétaire de la
+  ligne quand l'adresse est la sienne, « syndic » et son cabinet pour un modèle « Syndic » quand il est connu, sinon l'adresse ; l'année si elle n'est pas
+  celle d'aujourd'hui) — interligne serré pour garder la hauteur des blocs (92 px, ordinateur) ; plusieurs locataires dans un bloc : le sien sur chaque tête.
+  La phrase « Dernier mail échangé le … » de droite (envoyés ET reçus) reste.
+- Après un envoi depuis une ligne de la catégorie : la route met le mail en file et rend la main avant qu'il parte ; l'écran se relit donc à 1,5, 4, 8, 15 et
+  30 s (`DELAIS_RELECTURE_APRES_ENVOI`) jusqu'à ce que le mail compte — la ligne passe dans « Mail envoyé », qui s'ouvre pour la montrer, sans recharger la
+  page ; un envoi en échec ou annulé ne compte jamais (la ligne reste, les relectures s'arrêtent). `onEnvoye` (facultatif) ajouté au module d'envoi PARTAGÉ
+  (`ModuleMailSuivi`, Entretiens compris : sans lui, comme avant) ; les autres catégories ne déclenchent rien de nouveau.
+- La recherche ouvre aussi les sous-catégories qui ont un résultat ; vidée, tout se replie. L'arrivée par « Envoyer un mail » de la Location ouvre la
+  sous-catégorie de la ligne.
+- ⚠️ EN RECETTE, tout envoi de la boîte Gestion est SIMULÉ (identifiant « recette-… », `lib/recette/interception.ts`) : par la règle « réellement parti »,
+  il ne compte pas — une ligne y reste dans « Aucune demande en cours » après un envoi (les deux mails simulés de la recette aussi). En production, elle passe.
+- Contrôles : § 6 (« Contrôles du 16/12, 11h08 »).
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -2254,7 +2286,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (16/12/2026, matin)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 10h21 consigné), qui suit **`100b4a9d`** (les coordonnées du
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 11h08 consigné), qui suit **`399689ef`** (20 % à restituer : les deux
+  sous-catégories de « Dates / copropriétés manquantes », recette seulement), `f25f50d2` (le lot de 10h21 consigné), **`100b4a9d`** (les coordonnées du
   propriétaire dans la ligne dépliée des Compléments, recette seulement), `86745779` (le lot de 23h52 consigné), **`7028e914` à `57ba539b`** (les
   compléments : validations sans fenêtre, champ vide, « Valider cette information ? », vérification avant « Classer » / « Redemander », faux « Complété »
   d'une rubrique retirée, baux lus sans le droit Location — recette seulement), `544150b9` (le lot de 22h41 consigné), **`be097956`** (la fiche du bien :
@@ -2262,8 +2295,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
 - `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
   même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
-  mis en production. Soit **12 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
-  `07286686`, `57ba539b`, `86745779`, `100b4a9d` et ce fichier ; aucun n'est en production, aucune migration.
+  mis en production. Soit **14 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
+  `07286686`, `57ba539b`, `86745779`, `100b4a9d`, `f25f50d2`, `399689ef` et ce fichier ; aucun n'est en production, aucune migration.
 - La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
   production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
@@ -2761,11 +2794,37 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   coordonnées de son propriétaire (`2c-fiche.sortie.txt`). Largeurs du cadre mesurées : `2b-largeurs.sortie.txt`. Captures `A-*` (cadre), `B-*` (sans
   téléphone), `C-*` (deux copropriétaires), `D-1280-clair-ecrire-depuis-gestion.png` : `.captures/complements-coordonnees/`.
 
+### Contrôles du 16/12, 11h08 (`399689ef` : les deux sous-catégories de « Dates / copropriétés manquantes »)
+
+- `npm test` (`tsc` compris), VERT du premier coup : **2 218 fichiers, 32 308 réussis**, 21 ignorés
+  (`.captures/vingt-pourcent-sous-categories/4-suite-entiere.sortie.txt`).
+- Épreuves neuves : `vingtSousCategories.test.ts` (la règle : sans mail, mail envoyé, envoi en échec — non rendu par le serveur —, répartition, compteurs
+  et leur somme, « Dernier mail le … à … », recherche), `VingtSousCategories.test.tsx` (l'écran, Location ET Gestion : les deux lignes avant les locataires,
+  icônes dites, repliées, compteurs, une ligne une fois, dépliage ▸/▾, recherche ; après un envoi, relu à 1,5 s — pas encore parti, rien ne bouge — puis
+  à 4 s — parti : la ligne passe, la sous-catégorie s'ouvre, plus aucune relecture ; un envoi en échec : relu aux délais prévus, puis plus rien, la ligne
+  reste). Suivies sans changement : `VingtPourcent.test.tsx`, `vingtPourcent.test.ts`, `mailVingtPourcent.test.ts` (déjà : « seulement les envois envoye
+  et partis, jamais une simulation »), et les 9 fichiers des Entretiens et du module d'envoi partagé (141 épreuves). Sur la base de recette, en transaction
+  ANNULÉE, seul : `vingtSousCategories.itest.ts` (la vraie lecture : échec, en file, annulé, simulé → « Aucune demande » ; parti → « Mail envoyé »), vert ;
+  aucun reste « _TEST-SOUSCAT », relu ensuite (`1b-aucun-reste.sortie.txt`). Le golden sur base, `pipeline.itest.ts` (aucune écriture), seul : **11/11**.
+- `npm run verif:build` VERT (Turbopack 51 s, webpack 77 s, migrations sur base vide 10 s — `.captures/verif-build/2026-12-16-1143-*`) ; `/admin/login`
+  200, ni « Build Error » ni « Module not found » (recette 3000 et serveur jetable 3100, `3-preuve-login.sortie.txt`) ; `tsconfig.json` identique à HEAD,
+  `next-env.d.ts` remis à la forme que la recette écrit.
+- À l'écran (serveur JETABLE 3100 sur la base de recette, effacé ensuite ; compte 2 ; 1 280 et 390 px, clair et sombre ; Location ET Gestion) : catégorie
+  à 7 locataires (5 + 2 = 7), deux lignes avant les blocs, icônes dites, repliées, chaque ligne une fois, « Dernier mail le 17/11 à 14h40 à DURAND Camille
+  (locataire) » sur les blocs de « Mail envoyé », blocs à 92 px ; recherche « DURAND » : « Mail envoyé » s'ouvre seule, vidée : tout se replie ; APRÈS UN
+  VRAI GESTE « ENVOYER » (Gestion, ligne 12, modèle « Syndic », adresse fictive « _TEST » en « À ») : la requête d'envoi reçoit une FAUSSE réponse « ok »
+  dans le navigateur (rien n'a quitté le navigateur), la relecture suivante est complétée au vol du mail — la ligne passe dans « Mail envoyé », qui
+  s'ouvre (5 + 2 → 4 + 3 = 7). L'enregistrement automatique du brouillon a été ARRÊTÉ par le script (une écriture) ; la route des propositions de classement
+  (lecture seule) a passé. **128 vérifications, aucun écart, aucune erreur de console de l'écran** (`2-ecran-ABCD-…sortie.txt`). Captures `A-*` (Location),
+  `B-*` (Gestion), `C-1280-clair-recherche.png`, `D-1280-clair-apres-envoi.png` : `.captures/vingt-pourcent-sous-categories/`.
+
 ### Prochaine action immédiate
 
+- **Les deux sous-catégories du 20 % (16/12, 11h08, `399689ef`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno
+  le décidera. À savoir pour l'essayer en recette : un envoi y est SIMULÉ (« recette-… ») et ne compte donc pas — la ligne reste dans « Aucune demande en
+  cours » ; le passage se voit en production (et dans `D-1280-clair-apres-envoi.png`). § 3, « 16/12/2026, 11h08 ».
 - **Les coordonnées du propriétaire dans la ligne dépliée des Compléments (16/12, 10h21, `100b4a9d`) : en recette seulement**, aucune migration ; à mettre
-  en production avec le reste quand Arno le décidera. À regarder par Arno : la disposition à 1 280 px (« Propriétaire » en colonne à droite ; État /
-  Demandée, puis Relances / Bien — avant : État / Demandée / Relances, puis Bien), captures `A-1280-*` et `C-1280-*` (§ 3, « 16/12/2026, 10h21 »).
+  en production avec le reste quand Arno le décidera. L'agencement à 1 280 px est accepté par Arno (16/12, 11h08).
 - **Les compléments (nuit du 15 au 16/12, `7028e914` à `57ba539b`) et la fiche du bien (22h41, `be097956`) : en recette seulement**, aucune migration ;
   à mettre en production quand Arno le décidera. Les trois questions du lot de 22h41 sont tranchées (§ 3, « 23h52 »). À Arno de confirmer deux lectures
   de l'agent (§ 3, « 23h52 ») : au point 4, la fenêtre du motif du classement et le panneau « Redemander » restent après « Confirmer » ; au point 3,
