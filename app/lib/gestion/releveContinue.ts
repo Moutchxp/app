@@ -55,7 +55,7 @@ export interface ReglagesContinu {
  * quart d'heure entre deux tentatives — et les trous de journée lus dans les mails de surveillance (05, 06, 11 et 16/12) en étaient faits.
  *
  * ICI : 60 s, doublés, PLAFONNÉS À 5 MIN (60, 120, 240, 300, 300…). Jamais d'arrêt (`suiteDuTour` ne rend pas ce mot). La nuit (rythme de nuit, 562) :
- * inchangé, on attend le créneau suivant. Un succès remet le compteur à zéro.
+ * inchangé, on attend le créneau suivant. Un succès remet le compteur à zéro ; la fin de la nuit aussi (`boucleContinue`).
  */
 export const REGLAGES_CONTINU_DEFAUT: Omit<ReglagesContinu, 'intervalleS'> = {
   backoffBaseS: 60,
@@ -148,6 +148,7 @@ export interface DepsContinu {
 export async function boucleContinue(deps: DepsContinu, reglages = REGLAGES_CONTINU_DEFAUT): Promise<number> {
   let etat: EtatContinu = { echecsConsecutifs: 0 };
   let tours = 0;
+  let etaitNuit = false;
 
   while (deps.continuer()) {
     const intervalleS = await deps.intervalle();
@@ -155,6 +156,18 @@ export async function boucleContinue(deps: DepsContinu, reglages = REGLAGES_CONT
     tours += 1;
 
     const nuit = deps.rythme === undefined ? null : await deps.rythme().catch(() => null);
+    /**
+     * ══ 🔴🔴 (Arno, 16/12/2026) À 7H00, LE JOUR REPREND DE FORCE ═══════════════════════════════════════════════════════════════════════════════════
+     * « À 7h00 : reprise forcée du rythme de jour + passe immédiate. » La passe immédiate, c'est le rythme de nuit qui la donne (la dernière attente de la
+     * nuit va jusqu'à sa fin, puis une relève complète). Mais le COMPTEUR D'ÉCHECS, lui, traversait la nuit : après une nuit de refus de Gmail, la première
+     * relève du jour qui échouait attendait d'emblée le plafond — c'est le débordement du matin (06/12, 07/12, 11/12 : « Résolu » à 9h20, 10h15). Ici, au
+     * premier tour du jour, les échecs de la nuit sont oubliés : le jour repart de sa première attente (1 min), comme s'il n'y avait pas eu de nuit.
+     */
+    if (etaitNuit && nuit === null && etat.echecsConsecutifs > 0) {
+      deps.journal(`[${deps.maintenant().toISOString()}] fin de la nuit — rythme de jour repris, ${etat.echecsConsecutifs} échec(s) de la nuit oublié(s)`);
+      etat = { echecsConsecutifs: 0 };
+    }
+    etaitNuit = nuit !== null;
     const suite = suiteDuTour(issue, etat, { ...reglages, intervalleS, nuit });
     etat = etatApres(issue, etat);
     // Une ligne par tour, horodatée : c'est ce qui permet de dire « elle tourne et ne trouve rien » plutôt que de

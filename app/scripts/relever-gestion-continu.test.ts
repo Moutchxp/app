@@ -28,9 +28,10 @@ describe('les options du CLI', () => {
     expect(enTete(false).join('\n')).toContain('releve_continue_secondes');
   });
 
-  /** 🔴🔴 Arno (16/12/2026) : « tentatives à 1, 2, 4 puis toutes les 5 min AU PLUS ; jamais 15, 30 ou 60 min ». */
-  it('🔴🔴 l’en-tête annonce la règle du jour (1, 2, 4 puis 5 min au plus)', () => {
+  /** 🔴🔴 Arno (16/12/2026) : « tentatives à 1, 2, 4 puis toutes les 5 min AU PLUS ; jamais 15, 30 ou 60 min » ; « À 7h00 : reprise forcée du rythme de jour ». */
+  it('🔴🔴 l’en-tête annonce la règle du jour (1, 2, 4 puis 5 min au plus) et la reprise du jour à la fin de la nuit', () => {
     expect(enTete(false).join('\n')).toContain('après un échec, le jour : nouvelle tentative dans 1, 2, 4 puis 5 min au plus (jamais 15, 30 ou 60)');
+    expect(enTete(false).join('\n')).toContain('à la fin de la nuit : rythme de jour repris, compteur d’échecs remis à zéro');
   });
 
   /**

@@ -45,8 +45,8 @@ export function enTete(unTour: boolean): string[] {
     '  + file d’envoi : les mails en attente partent, et les pièces du Drive sont récupérées (lot ENVOI-ARRIERE-PLAN).',
     unTour ? '  mode : UN SEUL TOUR (--un-tour), puis sortie.' : '  mode : en continu. Ctrl-C pour arrêter proprement.',
     '  intervalle : lu dans gestion_config.releve_continue_secondes (60 s par défaut), relu à chaque tour.',
-    // 🔴🔴 (Arno, 16/12/2026) le jour, jamais plus de 5 min sans nouvelle tentative
-    '  après un échec, le jour : nouvelle tentative dans 1, 2, 4 puis 5 min au plus (jamais 15, 30 ou 60) ; la nuit : au créneau suivant.',
+    // 🔴🔴 (Arno, 16/12/2026) le jour, jamais plus de 5 min sans nouvelle tentative ; à 7h00, le jour repart de zéro
+    '  après un échec, le jour : nouvelle tentative dans 1, 2, 4 puis 5 min au plus (jamais 15, 30 ou 60) ; la nuit : au créneau suivant ; à la fin de la nuit : rythme de jour repris, compteur d’échecs remis à zéro.',
     '  connexion IMAP : UNE seule, gardée d’une passe à l’autre ; rouverte seulement si elle tombe (une ligne « connexion IMAP ouverte » à chaque fois).',
     // 🔴🔴 (Arno, 16/12/2026) la file d'envoi ne dépend plus du tour de la relève : son travailleur a son propre minuteur
     `  file d’envoi : travailleur INDÉPENDANT de la relève — une passe toutes les ${INTERVALLE_FILE_ENVOI_S} s, quel que soit le rythme (jour / nuit) ou l’état de la relève.`,

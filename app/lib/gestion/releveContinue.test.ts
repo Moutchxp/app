@@ -125,6 +125,42 @@ describe('🔴 ③ elle ne martèle pas — mais, le jour, jamais plus de 5 min 
   });
 });
 
+/**
+ * 🔴🔴 Arno (16/12/2026) : « À 7h00 : reprise forcée du rythme de jour + passe immédiate. » Le compteur d'échecs traversait la nuit : après une nuit de
+ * refus, la première relève du jour qui échouait attendait d'emblée le plafond — le débordement du matin (« Résolu » à 9h20, 10h15).
+ */
+describe('🔴🔴 à la fin de la nuit, le jour repart de zéro (Arno, 16/12/2026)', () => {
+  it('une nuit d’échecs, puis un échec au premier tour du jour : l’attente est celle d’un PREMIER échec (1 min), et le journal le dit', async () => {
+    const attentes: number[] = []; const journal: string[] = []; let n = 0;
+    const nuit = { attendreS: 1800, a: '06h30' };
+    await boucleContinue({
+      relever: async () => { n += 1; return issue({ resultat: n <= 4 ? 'erreur' : 'ok' }); },
+      intervalle: async () => 60,
+      attendre: async (s) => { attentes.push(s); },
+      journal: (l) => journal.push(l),
+      continuer: () => n < 5,
+      maintenant: () => new Date('2026-12-16T06:00:00Z'),
+      // trois passes de nuit (toutes en échec), puis le jour
+      rythme: async () => (n <= 3 ? nuit : null),
+    });
+    expect(attentes).toEqual([1800, 1800, 1800, 60]); // 4e passe : le jour, 1 min — pas 300 s (le plafond qu'aurait valu un 4e échec d'affilée)
+    expect(journal.some((l) => l.includes('fin de la nuit — rythme de jour repris, 3 échec(s) de la nuit oublié(s)'))).toBe(true);
+    expect(journal.filter((l) => l.includes('fin de la nuit'))).toHaveLength(1);
+  });
+
+  it('une nuit SANS échec ne dit rien de plus au matin (pas de ligne inutile) ; le jour, le compteur reste celui d’avant', async () => {
+    const journal: string[] = []; const attentes: number[] = []; let n = 0;
+    await boucleContinue({
+      relever: async () => { n += 1; return issue({ resultat: n === 3 || n === 4 ? 'erreur' : 'ok' }); },
+      intervalle: async () => 60, attendre: async (s) => { attentes.push(s); }, journal: (l) => journal.push(l),
+      continuer: () => n < 5, maintenant: () => new Date('2026-12-16T06:00:00Z'),
+      rythme: async () => (n === 1 ? { attendreS: 1800, a: '06h30' } : null),
+    });
+    expect(journal.some((l) => l.includes('fin de la nuit'))).toBe(false);
+    expect(attentes).toEqual([1800, 60, 60, 120]); // deux échecs d'affilée LE JOUR : 1 min puis 2 min, comme toujours
+  });
+});
+
 describe('l’intervalle vit en base, et se relit à chaque tour', () => {
   it('le défaut est 60 s — un mail apparaît dans la minute', () => {
     expect(CONFIG_GESTION_DEFAUT.releveContinueSecondes).toBe(60);
