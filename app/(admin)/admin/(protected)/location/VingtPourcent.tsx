@@ -2,7 +2,7 @@
 
 import { allerALaConversation, CSS_ENVELOPPE, EnveloppeLigne } from './EnveloppeConversation';
 import { BandeauModuleInactif, InterrupteurModule } from './InterrupteurModule';
-import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CSS_LOCATION_ECRANS } from './commun';
 import { ChampNombre } from './ChampNombre';
 import { FicheCopropriete } from '../gestion/FicheCopropriete';
@@ -16,6 +16,15 @@ import {
   coordonneesDuContact, nomContactAffiche, type CategorieVingt, type ContactsSortie, type GroupeManquant, type LigneDatesManquantes, type LigneVingtPourcent, type SuiviVingtLu,
 } from '../../../../lib/location/vingtPourcent';
 import { CapsuleDecompte } from './CapsuleDecompte';
+import { blocDeLaSousCategorie, dernierMailParti, locatairesDesGroupes, phraseDernierMail, repartirManquantes, SOUS_CATEGORIES_MANQUANTES, sousCategorieDeLaLigne,
+  sousCategoriesOuvertesPourRecherche, type BlocSousCategorie, type SousCategorieManquantes } from '../../../../lib/location/vingtSousCategories';
+
+/**
+ * 🔴🔴 (Arno, 16/12/2026, 11h08) « Juste après un envoi, la ligne passe dans « Mail envoyé » » : la route d'envoi met le mail en file et rend la main avant
+ * qu'il parte ; un mail ne compte qu'une fois RÉELLEMENT parti. Après un envoi depuis une ligne de « Dates / copropriétés manquantes », l'écran se relit donc
+ * à ces délais (ms), jusqu'à ce que le mail compte ; un envoi en échec ou annulé ne compte jamais : la ligne reste où elle est.
+ */
+export const DELAIS_RELECTURE_APRES_ENVOI = [1500, 4000, 8000, 15000, 30000] as const;
 
 /**
  * ══ 🔴🔴 « 20 % À RESTITUER » (Arno, 23/11/2026) ═════════════════════════════════════════════════════════════════════════════════════════════════
@@ -90,17 +99,42 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
   const active = rechercheActive(recherche);
   // 🔴🔴 Arno (25/11/2026) — « par défaut toutes les lignes de chaque catégorie sont fermées » : tout replié à l'ouverture ; une recherche ouvre les
   //    catégories qui ont des résultats ; effacée, tout se replie (catégories ET lignes : `replis` les remonte fermées)
-  const [ouverts, setOuverts] = useState<ReadonlySet<BlocRepliableVingt>>(new Set());
+  // 🔴🔴 (Arno, 16/12/2026, 11h08) les deux sous-catégories de « Dates / copropriétés manquantes » se replient et suivent la recherche comme les catégories
+  const [ouverts, setOuverts] = useState<ReadonlySet<BlocRepliableVingt | BlocSousCategorie>>(new Set());
   const [replis, setReplis] = useState(0);
   const chercher = (q: string): void => {
     setRecherche(q);
-    if (lu.etat === 'ok') setOuverts(new Set(blocsOuvertsPourRecherche(lu.data, q)));
+    if (lu.etat === 'ok') setOuverts(new Set([...blocsOuvertsPourRecherche(lu.data, q), ...sousCategoriesOuvertesPourRecherche(lu.data, q)]));
     if (!rechercheActive(q)) setReplis((r) => r + 1);
   };
-  const ouvert = (b: BlocRepliableVingt) => ({ ouvert: ouverts.has(b), onBasculer: (o: boolean) => setOuverts((s) => {
+  const ouvert = (b: BlocRepliableVingt | BlocSousCategorie) => ({ ouvert: ouverts.has(b), onBasculer: (o: boolean) => setOuverts((s) => {
     if (s.has(b) === o) return s;
     const n = new Set(s); if (o) n.add(b); else n.delete(b); return n;
   }) });
+  // 🔴🔴 (Arno, 16/12/2026, 11h08) après un envoi depuis une ligne de « Dates / copropriétés manquantes » : relire (`DELAIS_RELECTURE_APRES_ENVOI`) jusqu'à
+  //    ce que son mail compte ; la ligne passe alors dans « Mail envoyé, demande en cours », qui s'ouvre pour la montrer
+  const attentesEnvoi = useRef(new Map<number, number>());
+  const minuteursEnvoi = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const onMailParti = useCallback((sortieId: number, avant: number): void => {
+    attentesEnvoi.current.set(sortieId, avant);
+    for (const t of minuteursEnvoi.current) clearTimeout(t);
+    minuteursEnvoi.current = DELAIS_RELECTURE_APRES_ENVOI.map((ms) => setTimeout(() => { if (attentesEnvoi.current.size > 0) setVersion((v) => v + 1); }, ms));
+  }, []);
+  useEffect(() => () => { for (const t of minuteursEnvoi.current) clearTimeout(t); }, []);
+  useEffect(() => {
+    if (lu.etat !== 'ok' || attentesEnvoi.current.size === 0) return;
+    let passee = false;
+    for (const [id, avant] of [...attentesEnvoi.current]) {
+      const l = lu.data.lignes.find((x) => x.sortieId === id);
+      if (l === undefined) { attentesEnvoi.current.delete(id); continue; }
+      if ((l.mails ?? []).length > avant) {
+        attentesEnvoi.current.delete(id);
+        if (categorieVingt(l, lu.data.aujourdhui) === 'manquantes') passee = true;
+      }
+    }
+    if (passee) setOuverts((s) => new Set([...s, 'manquantes', blocDeLaSousCategorie('mail_envoye')]));
+    if (attentesEnvoi.current.size === 0) { for (const t of minuteursEnvoi.current) clearTimeout(t); minuteursEnvoi.current = []; }
+  }, [lu]);
   useEffect(() => {
     let vivant = true;
     fetch(`${api}?vingtPourcent=1&v=${version}`, { cache: 'no-store' })
@@ -132,7 +166,9 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
     // ligne absente (restitution faite depuis, sortie annulée) : le n° est oublié, rien ne s'ouvrira plus tard
     if (l === undefined) { consommerMailInitial(); return; }
     const cat = categorieVingt(l, lu.data.aujourdhui);
-    setOuverts((s) => (s.has(cat) ? s : new Set([...s, cat])));
+    // 🔴 (Arno, 16/12/2026, 11h08) une ligne de « Dates / copropriétés manquantes » : sa sous-catégorie s'ouvre aussi
+    const sous = cat === 'manquantes' ? blocDeLaSousCategorie(sousCategorieDeLaLigne(l)) : null;
+    setOuverts((s) => (s.has(cat) && (sous === null || s.has(sous)) ? s : new Set([...s, cat, ...(sous === null ? [] : [sous])])));
     const t = setTimeout(() => document.querySelector(`[data-vgp-sortie="${mailInitial}"], [data-vgp-concerne="${mailInitial}"]`)?.scrollIntoView({ block: 'start' }), 50);
     return () => clearTimeout(t);
   }, [mailInitial, lu]);
@@ -147,7 +183,7 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
       </header>
       <BandeauModuleInactif module="vingt_pourcent" />
       {lu.etat === 'charge' ? <p className="loc-muet" role="status">Lecture…</p>
-        : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : <GestesLigne.Provider value={{ onFiche: setFiche, mail, mailInitial, onMailInitialConsomme: consommerMailInitial, onRelire: () => setVersion((v) => v + 1) }}>
+        : lu.etat === 'erreur' ? <p className="cp-refus" role="alert">{lu.message}</p> : <GestesLigne.Provider value={{ onFiche: setFiche, mail, mailInitial, onMailInitialConsomme: consommerMailInitial, onRelire: () => setVersion((v) => v + 1), onMailParti }}>
           {/* 🔴🔴 Arno (24/11/2026, 23h53) — la recherche, sous le titre et au-dessus du listing : filtrage instantané, sur toutes les catégories */}
           <div className="vgp-recherche" role="search">
             <input type="search" value={recherche} onChange={(e) => chercher(e.target.value)} placeholder={PLACEHOLDER_RECHERCHE_VINGT}
@@ -161,7 +197,8 @@ export function EcranVingtPourcent({ api, retour, mail }: { api: string; retour?
             return <>
               {rien && <p className="loc-muet vgp-aucun-resultat" role="status" data-vgp-aucun-resultat>Aucun résultat</p>}
               {/* 🔴 (Arno, 25/11/2026, 10h14) le bloc n'apparaît que s'il contient des locataires (et, en recherche, s'il y trouve quelque chose) */}
-              {datesManquantesVisibles(vu) && <DatesManquantes key={`manquantes:${replis}`} {...ouvert('manquantes')} groupes={cl.manquantes} aujourdhui={vu.aujourdhui} onCompleter={setFiche} onRestituer={setRestituer} />}
+              {datesManquantesVisibles(vu) && <DatesManquantes key={`manquantes:${replis}`} {...ouvert('manquantes')} groupes={cl.manquantes} aujourdhui={vu.aujourdhui} onCompleter={setFiche} onRestituer={setRestituer}
+                sousOuvert={(s) => ouvert(blocDeLaSousCategorie(s))} />}
               {/* 🔴🔴 Arno (25/11/2026) — « Alerte restitution en retard » REMPLACE le bloc « Alerte du lundi », même place (2e), fond rouge : une catégorie
                   comme les autres (AGO officielle, date limite dépassée), ABSENTE SI VIDE (recherche comprise) ; le mode essai du mail est dans son bloc */}
               {cl.retard.length > 0 && <Categorie key={`retard:${replis}`} {...ouvert('retard')} cle="retard" lignes={cl.retard} aujourdhui={vu.aujourdhui} onRestituer={setRestituer}>
@@ -301,11 +338,14 @@ const MOT_MANQUE: Record<'derniere_ago' | 'arrete', string> = { derniere_ago: 'd
  * (TOUTES celles de la pastille, même si leurs locataires ont une date provisoire) : l'immeuble, les locataires concernés, ce qui manque (orange) ;
  * à droite « Fiche copropriété » ; déplié : une ligne par locataire concerné (logement, sortie, catégorie où il apparaît), avec « Restitution faite ».
  */
-function DatesManquantes({ groupes, aujourdhui, onCompleter, onRestituer, ouvert, onBasculer }: { groupes: readonly GroupeManquant[];
-  aujourdhui: string; onCompleter: (l: LigneDatesManquantes) => void; onRestituer: (l: LigneVingtPourcent) => void } & Repli) {
+function DatesManquantes({ groupes, aujourdhui, onCompleter, onRestituer, ouvert, onBasculer, sousOuvert }: { groupes: readonly GroupeManquant[];
+  aujourdhui: string; onCompleter: (l: LigneDatesManquantes) => void; onRestituer: (l: LigneVingtPourcent) => void;
+  /** 🔴🔴 (Arno, 16/12/2026, 11h08) l'état replié / ouvert de chaque sous-catégorie, tenu par l'écran (la recherche l'ouvre) */ sousOuvert: (s: SousCategorieManquantes) => Repli } & Repli) {
   // 🔴 Arno (24/11/2026) — les copropriétés dans l'ordre de leur locataire sorti le plus anciennement (déjà fait par `classerVingtPourcent`)
   // 🔴🔴 (Arno, 26/11/2026) le compteur : les LOCATAIRES sans date (colocataires un par un), comme les autres catégories
   const nombre = groupes.reduce((n, g) => n + g.lignes.reduce((k, l) => k + locatairesDeLaLigne(l), 0), 0);
+  // 🔴🔴 (Arno, 16/12/2026, 11h08) chaque locataire dans UNE sous-catégorie ; la somme de leurs compteurs est celui de la catégorie
+  const reparties = repartirManquantes(groupes);
   return (
     <section className={`vgp-bloc vgp-manquantes${nombre > 0 ? ' vgp-manquantes--a-faire' : ''}`} aria-label={TITRES_CATEGORIES.manquantes} data-vgp-manquantes={nombre} data-vgp-categorie="manquantes" data-vgp-nombre={nombre}>
       <details open={ouvert} onToggle={(e) => onBasculer(e.currentTarget.open)} className="vgp-repli">
@@ -313,12 +353,58 @@ function DatesManquantes({ groupes, aujourdhui, onCompleter, onRestituer, ouvert
       {groupes.length === 0 ? <p className="loc-muet" data-vgp-manquantes-aucune>Aucun locataire sans date d’AGO.</p> : <>
         <p className="loc-muet vgp-aide">Ces locataires n’ont aucune date d’AGO officielle connue (bien sans copropriété, ou copropriété sans AGO officielle) : complétez la fiche de la copropriété pour calculer leur date de restitution.</p>
         {/* 🔴 (Arno, 24/11/2026, 23h53) « N copropriétés à compléter » retiré : la pastille de la rubrique le dit déjà */}
-        <ul className="vgp-liste">
-          {groupes.map((g) => <BlocCoproACompleter key={g.copro.cle} m={g.copro} aujourdhui={aujourdhui} onCompleter={onCompleter} onRestituer={onRestituer} concernes={g.lignes} />)}
+        {/* 🔴🔴 (Arno, 16/12/2026, 11h08) « avant d'afficher les lignes des locataires faire 2 sous-catégories matérialisées en 2 lignes distinctes » : « Aucune
+            demande en cours » (enveloppe barrée) et « Mail envoyé, demande en cours » (enveloppe avec une flèche), repliées, chacune sur ses blocs de
+            copropriété (le même bloc qu'avant, avec ses seuls locataires de la sous-catégorie) */}
+        <ul className="vgp-liste vgp-sous-categories" data-vgp-sous-categories>
+          {SOUS_CATEGORIES_MANQUANTES.map((s) => (
+            <SousCategorie key={s.cle} s={s} groupes={reparties[s.cle]} {...sousOuvert(s.cle)}>
+              {reparties[s.cle].map((g) => <BlocCoproACompleter key={g.copro.cle} m={g.copro} aujourdhui={aujourdhui} onCompleter={onCompleter} onRestituer={onRestituer} concernes={g.lignes} />)}
+            </SousCategorie>))}
         </ul>
       </>}
       </details>
     </section>
+  );
+}
+
+/** 🔴🔴 (Arno, 16/12/2026, 11h08) l'icône d'une sous-catégorie, au trait des enveloppes de l'écran (`EnveloppeConversation`) : barrée (aucun mail envoyé
+ *  depuis ce module), avec une flèche (mail envoyé depuis ce module) ; son libellé pour les lecteurs d'écran et en info-bulle. */
+function IconeSousCategorie({ cle, libelle }: { cle: SousCategorieManquantes; libelle: string }) {
+  const t = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  return (
+    <span className={`vgp-sous-cat-icone vgp-sous-cat-icone--${cle}`} role="img" aria-label={libelle} title={libelle} data-vgp-sous-icone={cle}>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+        {cle === 'sans_demande'
+          ? <><rect x="2.5" y="5.5" width="19" height="13" rx="2" {...t} /><path d="M3.3 6.6 12 12.8l8.7-6.2" {...t} /><path d="M3.5 3.5l17 17" {...t} /></>
+          : <><rect x="2.5" y="8.5" width="15" height="11" rx="1.6" {...t} /><path d="M3.2 9.6 10 14.3l6.8-4.7" {...t} /><path d="M13.5 5h8" {...t} /><path d="M18.5 2l3 3-3 3" {...t} /></>}
+      </svg>
+    </span>
+  );
+}
+
+/**
+ * 🔴🔴 (Arno, 16/12/2026, 11h08) une sous-catégorie de « Dates / copropriétés manquantes » : une ligne (▸/▾, icône, titre, compteur de LOCATAIRES), repliée
+ * par défaut, dépliable sur ses blocs de copropriété. Ses blocs restent montés repliée (cachés), comme ceux d'une catégorie fermée : l'arrivée par
+ * « Envoyer un mail » de la Location retrouve sa ligne.
+ */
+function SousCategorie({ s, groupes, ouvert, onBasculer, children }: { s: (typeof SOUS_CATEGORIES_MANQUANTES)[number]; groupes: readonly GroupeManquant[];
+  children: ReactNode } & Repli) {
+  const id = useId();
+  const n = locatairesDesGroupes(groupes);
+  return (
+    <li className={`vgp-sous-cat vgp-sous-cat--${s.cle}`} data-vgp-sous-categorie={s.cle} data-vgp-sous-nombre={n} data-vgp-sous-ouvert={ouvert ? '1' : '0'}>
+      <div className="vgp-sous-cat-tete" onClick={() => onBasculer(!ouvert)}>
+        <button type="button" className="vgp-chevron" aria-expanded={ouvert} aria-controls={id} data-vgp-sous-deplier
+          aria-label={`${ouvert ? 'Replier' : 'Déplier'} « ${s.titre} »`} onClick={(e) => { e.stopPropagation(); onBasculer(!ouvert); }}>{ouvert ? '▾' : '▸'}</button>
+        <IconeSousCategorie cle={s.cle} libelle={s.icone} />
+        <span className="vgp-sous-cat-titre" data-vgp-sous-titre>{s.titre}</span>
+        <span className="loc-pastille vgp-sous-cat-compteur" data-vgp-sous-compteur>{n}</span>
+      </div>
+      <div id={id} className="vgp-sous-cat-contenu" hidden={!ouvert} data-vgp-sous-contenu>
+        {groupes.length === 0 ? <p className="loc-muet" data-vgp-sous-vide>Aucun locataire.</p> : <ul className="vgp-liste">{children}</ul>}
+      </div>
+    </li>
   );
 }
 
@@ -329,8 +415,8 @@ function DatesManquantes({ groupes, aujourdhui, onCompleter, onRestituer, ouvert
  * sans droit d'envoi : inactif, dit pourquoi), les « Échanges (N) » de la sortie avec « Répondre », et le module d'écriture (`ModuleMailLigne`) déplié
  * dessous. `ouvertInitial` : la ligne visée par l'adresse (arrivée de la Location), module déplié une fois.
  */
-function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean) {
-  const { mail, onRelire } = useContext(GestesLigne);
+function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean, suivreEnvoi = false) {
+  const { mail, onRelire, onMailParti } = useContext(GestesLigne);
   // 🔴🔴 (Arno, 25/11/2026) « Envoyer un mail » : le module existant, déplié sous les coordonnées ; un nouveau clic (ou « Fermer ») le replie
   const [mailOuvert, setMailOuvert] = useState(ouvertInitial && mail != null);
   const [fermetureMail, setFermetureMail] = useState(0);
@@ -355,7 +441,9 @@ function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean) {
         setMailOuvert(true);
       } : undefined} />}
     {mailOuvert && mail != null && <ModuleMailLigne key={reponse?.n ?? 0} l={l} mail={mail} fermeture={fermetureMail} reponse={reponse?.b ?? null}
-      onFermer={() => { setMailOuvert(false); setFermetureMail(0); setReponse(null); }} />}
+      onFermer={() => { setMailOuvert(false); setFermetureMail(0); setReponse(null); }}
+      // 🔴🔴 (Arno, 16/12/2026, 11h08) une ligne de « Dates / copropriétés manquantes » : son envoi la fera passer dans « Mail envoyé, demande en cours »
+      {...(suivreEnvoi && onMailParti !== undefined ? { onEnvoye: () => onMailParti(l.sortieId, (l.mails ?? []).length) } : {})} />}
   </>;
   return { bouton, suite };
 }
@@ -373,6 +461,7 @@ function ConcerneDuBloc({ l, seul, deplie, aujourdhui, logement, onRestituer }: 
   useEffect(() => { if (vise) onMailInitialConsomme?.(); }, []);
   const cat = categorieVingt(l, aujourdhui);
   const nom = l.locataires.length > 0 ? l.locataires.join(', ') : `Sortie n° ${l.sortieId}`;
+  const dernier = dernierMailParti([l]);
   return (
     <li className={`vgp-concerne${seul ? ' vgp-concerne--seul' : ''}`} data-vgp-concerne={l.sortieId} data-vgp-concerne-categorie={cat}>
       {!seul && (
@@ -382,6 +471,8 @@ function ConcerneDuBloc({ l, seul, deplie, aujourdhui, logement, onRestituer }: 
             {logement !== null && <>{' — '}{logement}</>}
             {' — '}{cat === 'manquantes' ? <span className="loc-muet" data-vgp-statut-court>Sans date</span>
               : <span className="vgp-incertaine" data-vgp-statut-court>Date provisoire → {TITRES_CATEGORIES[cat]}</span>}
+            {/* 🔴🔴 (Arno, 16/12/2026, 11h08) plusieurs locataires dans le bloc : le dernier mail de CE locataire */}
+            {dernier !== null && <>{' — '}<span className="vgp-dernier-mail-concerne" data-vgp-dernier-mail-concerne>{phraseDernierMail(dernier.m, l, aujourdhui)}</span></>}
           </span>
           <span className="vgp-ligne-boutons">
             <EnveloppeLigne e={l.enveloppe} repere={String(l.sortieId)} onOuvrir={() => allerALaConversation(() => undefined, `[data-vgp-concerne="${l.sortieId}"]`)} />
@@ -404,6 +495,8 @@ function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestitue
   const nomsConcernes = concernes.flatMap((l) => l.locataires);
   const noms = nomsConcernes.length > 0 ? nomsConcernes.join(', ') : m.locataires.join(', ');
   const sansCopro = m.coproprieteId === null;
+  // 🔴🔴 (Arno, 16/12/2026, 11h08) le dernier mail parti du module de ses locataires (dans « Mail envoyé, demande en cours ») ; aucun : rien
+  const dernier = dernierMailParti(concernes);
   // 🔴🔴 (Arno, 25/11/2026) « tout bloc locataire qui inclut des échanges mails doit apparaître dans le bloc original, en dessous du cartouche de statut
   //    […] qui indique le nombre de mails échangés » : ici aussi, le total des locataires du bloc (envoyés + reçus) et le plus récent
   const echanges = concernes.flatMap((l) => (l.echanges !== undefined ? [l.echanges] : []));
@@ -423,6 +516,9 @@ function BlocCoproACompleter({ m, concernes, aujourdhui, onCompleter, onRestitue
             {/* 🔴 Arno (23/11/2026) — un bien sans copropriété : « Bien sans copropriété » (compté dans la pastille) */}
             {sansCopro ? <><span className="vgp-sans-copro" data-vgp-bien-sans-copro>Bien sans copropriété</span> Aucune copropriété</>
               : `Manque : ${m.manque.map((x) => MOT_MANQUE[x]).join(' et ')}`}</p>
+          {/* 🔴🔴 (Arno, 16/12/2026, 11h08) « Mail envoyé, demande en cours » : la date du dernier envoi et son destinataire */}
+          {dernier !== null && <p className="vgp-dernier-mail vgp-une-ligne" title={phraseDernierMail(dernier.m, dernier.l, aujourdhui)} data-vgp-dernier-mail>
+            {phraseDernierMail(dernier.m, dernier.l, aujourdhui)}</p>}
         </div>
         <div className="vgp-ligne-droite" onClick={(e) => e.stopPropagation()}>
           {mentionMailsEchanges(total) !== null && <span className="vgp-ligne-ago"><PhraseEchanges e={total} /></span>}
@@ -471,7 +567,9 @@ export function PhraseEchanges({ e }: { e: EchangesVingt | null | undefined }) {
 
 /** 🔴 (Arno, 24/11/2026, 23h16) les gestes d'une ligne qui sortent de l'écran : ouvrir la fiche Copropriété (puis tout relire). */
 const GestesLigne = createContext<{ onFiche: (c: { immeuble: string | null; lotId: number }) => void; mail?: MailVingt | null; mailInitial?: number | null;
-  /** 🔴 (23h52) la ligne visée par l'adresse l'a utilisé : il est oublié (et retiré de l'adresse) */ onMailInitialConsomme?: () => void; onRelire?: () => void }>({ onFiche: () => {} });
+  /** 🔴 (23h52) la ligne visée par l'adresse l'a utilisé : il est oublié (et retiré de l'adresse) */ onMailInitialConsomme?: () => void; onRelire?: () => void;
+  /** 🔴🔴 (Arno, 16/12/2026, 11h08) un mail vient d'être envoyé depuis une ligne de « Dates / copropriétés manquantes » (et le nombre de ses mails partis
+   *  avant lui) : l'écran se relit jusqu'à ce qu'il compte */ onMailParti?: (sortieId: number, avant: number) => void }>({ onFiche: () => {} });
 
 /**
  * 🔴🔴 (Arno, 25/11/2026, 22h06) — LE MONTANT DES 20 % RETENUS dans le détail de la ligne : « 400,00 € » et son origine (calculé sur le dépôt / saisi à la main) ;
@@ -527,7 +625,7 @@ export function derniereAgoDite(l: Pick<LigneVingtPourcent, 'copropriete' | 'sui
  */
 function CorpsDeLaLigne({ l, deplie, ouvertInitial, dansUnBloc = false }: { l: LigneVingtPourcent; deplie: boolean; ouvertInitial: boolean; dansUnBloc?: boolean }) {
   // 🔴🔴 (Arno, 30/11/2026, 16h39) le mail de la ligne : le code partagé par toutes les catégories (`useMailDeLaLigne`)
-  const { bouton, suite } = useMailDeLaLigne(l, ouvertInitial);
+  const { bouton, suite } = useMailDeLaLigne(l, ouvertInitial, dansUnBloc);
   const s = l.suivi;
   const adresse = l.logement ?? `Bien ${l.lotId}`;
   return <>
@@ -965,4 +1063,18 @@ button.vgp-capsule[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
   .vgp-concerne-tete{flex-direction:column;align-items:stretch} .vgp-concerne .gst-btn{width:100%}
   .vgp-coords-ligne{flex-direction:column;align-items:stretch} .vgp-envoyer-mail{width:100%;justify-content:center}
   .vgp-completer,.vgp-restituer{align-self:stretch;width:100%} .vgp-actions{flex-direction:column-reverse} .vgp-actions .gst-btn{width:100%} }
+/* (Arno, 16/12/2026, 11h08) les deux sous-catégories de « Dates / copropriétés manquantes » : une ligne chacune (chevron, icône, titre, compteur), puis leurs
+   blocs en retrait ; jetons de la charte seulement (clair et sombre) ; cible de la ligne ≥ 44 px */
+.vgp-sous-categories{gap:10px;margin-top:4px}
+.vgp-sous-cat{display:flex;flex-direction:column;gap:8px;min-width:0}
+.vgp-sous-cat-tete{display:flex;align-items:center;gap:8px;min-height:44px;box-sizing:border-box;padding:2px 12px 2px 2px;border:1px solid var(--color-svv-line-strong);border-radius:10px;background:var(--color-svv-field);cursor:pointer;min-width:0}
+.vgp-sous-cat-icone{display:inline-flex;flex:0 0 auto;color:var(--color-svv-muted)}
+.vgp-sous-cat-icone--mail_envoye{color:var(--color-svv-blue)}
+.vgp-sous-cat-titre{flex:1 1 auto;min-width:0;font-weight:800;color:var(--color-svv-ink)}
+.vgp-sous-cat-compteur{flex:0 0 auto}
+.vgp-sous-cat-tete .vgp-sous-cat-compteur{background:var(--color-svv-surface);color:var(--color-svv-ink);border:1px solid var(--color-svv-line)}
+.vgp-sous-cat-contenu{padding-left:16px;min-width:0}
+.vgp-sous-cat-contenu[hidden]{display:none}
+.vgp-dernier-mail{margin:0;font-size:.85rem;line-height:1.2;color:var(--color-svv-ink)}
+@media (max-width:640px){ .vgp-sous-cat-contenu{padding-left:0} .vgp-ligne-gauche > .vgp-dernier-mail.vgp-une-ligne{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.3} }
 `;

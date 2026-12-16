@@ -150,10 +150,12 @@ async function infosDuServeur(l: LigneVingtPourcent): Promise<InfosADemander> {
   return d?.etat === 'ok' && typeof d.data?.ago === 'boolean' && typeof d.data?.cloture === 'boolean' ? { ago: d.data.ago, cloture: d.data.cloture } : infosADemander(l);
 }
 
-export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }: {
+export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null, onEnvoye }: {
   l: LigneVingtPourcent; mail: MailVingt; fermeture: number; onFermer: () => void;
   /** 🔴 (Arno, 25/11/2026) « Répondre » : le brouillon de réponse (pas de modèle : il remplacerait le message cité) ; absent : un nouveau message */
   reponse?: BrouillonEcran | null;
+  /** 🔴🔴 (Arno, 16/12/2026, 11h08) un mail de ce module vient d'être envoyé (la route l'a accepté) ; absent : rien de plus qu'avant */
+  onEnvoye?: () => void;
 }) {
   /* 🔴🔴 (Arno, 30/11/2026, 16h39) « demander uniquement les informations qui nous manquent » : ce qui manque est LU PAR LE SERVEUR (à l'ouverture, et de
      nouveau à chaque choix d'un modèle de demande — l'aperçu) ; le serveur le relit encore à l'envoi. Lecture impossible : le calcul sur la ligne. */
@@ -169,6 +171,7 @@ export function ModuleMailLigne({ l, mail, fermeture, onFermer, reponse = null }
   // 🔴 (01/12/2026) le module est PARTAGÉ avec le suivi des entretiens (`ModuleMailSuivi`) : le 20 % y apporte ses modèles, sa marque et son contrôle
   return (
     <ModuleMailSuivi donnees={{ 'data-vgp-mail': l.sortieId }} mail={mail} fermeture={fermeture} onFermer={onFermer} reponse={reponse}
+      {...(onEnvoye !== undefined ? { onEnvoye } : {})}
       brouillonNeuf={() => brouillonDeLaLigne(l, mail.contexte)}
       options={modelesProposes(infos).map((m) => ({ id: m.cle, libelle: m.libelle }))}
       choisirModele={async (cle, base) => {

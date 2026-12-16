@@ -18,9 +18,11 @@ export interface MailSuivi { contexte: ContexteRedactionEcran; onGeste?: (messag
 export const TITRE_BIBLIOTHEQUE = 'Bibliothèque de mails pré-remplis';
 
 export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = null, brouillonNeuf, options, choisirModele, aide, refus, lotFiche, verrou,
-  filtreSuggestions, normaliser, modeleInitial = null, titreModeles, noteVerrou, legende }: {
+  filtreSuggestions, normaliser, modeleInitial = null, titreModeles, noteVerrou, legende, onEnvoye }: {
   /** 🔴 (Arno, 01/12/2026, 17h29) la phrase sous « Rattaché » : `null` = aucune (Entretiens) ; absente = celle du 20 % */
   noteVerrou?: string | null;
+  /** 🔴🔴 (Arno, 16/12/2026, 11h08) un mail de ce module vient d'être envoyé (la route l'a accepté), en plus de son retrait ; absent : comme avant */
+  onEnvoye?: () => void;
   /** les attributs `data-…` du module (les repères des tests) */
   donnees: Record<string, string | number>;
   mail: MailSuivi; fermeture: number; onFermer: () => void;
@@ -113,7 +115,7 @@ export function ModuleMailSuivi({ donnees, mail, fermeture, onFermer, reponse = 
               {...(filtreSuggestions !== undefined ? { filtreSuggestions } : {})}
               onChange={(nb) => setBrouillons((bs) => (bs ?? []).map((x, j) => (j === i ? normaliser(nb, x) : x)))}
               onFerme={() => retirer(i)}
-              onEnvoye={() => retirer(i)}
+              onEnvoye={() => { retirer(i); onEnvoye?.(); }}
               onGeste={(m, o) => mail.onGeste?.(m, o)} />
           </div>
         );
