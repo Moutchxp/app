@@ -1922,6 +1922,43 @@ commit, aucune migration, aucune donnée modifiée, recette seulement :
   il ne compte pas — une ligne y reste dans « Aucune demande en cours » après un envoi (les deux mails simulés de la recette aussi). En production, elle passe.
 - Contrôles : § 6 (« Contrôles du 16/12, 11h08 »).
 
+### 16/12/2026, 11h50 — Fiche locataire : un logement + ses annexes dans UN seul cadre ; les annexes à part dans « Ses annexes » (Gestion et Location, recette)
+
+Arno, mot pour mot : « Je ne comprends pas ce qu'il se passe avec ce bien. Il n'y a qu'un seul bien principal avec 2 annexes et le système affiche 3 cadres de
+logements alors qu'il n'y en a qu'un seul avec ses annexes. […] Et si on détache des annexes du logement principal, ces lots doivent faire partie d'une
+catégorie Annexe et non Logement (un parking et une cave sont des annexes et non un logement). » Cas réel en PRODUCTION : /admin/location/locataire/549,
+« Ses logements 3 », trois cadres « 12 Rue De L'Abreuvoir, COURBEVOIE ».
+
+- **ÉTAPE 0 — la cause (lue dans le code, à confirmer sur la production par le script ci-dessous)** : les trois clés `app-1796742376059-aohdup`,
+  `-340-p73tz1`, `-571-9qmj9n` sont horodatées le **08/12/2026 à 16:06:16, à une demi-seconde d'écart, dans cet ordre** : un seul « Nouveau bien »
+  (`creerBienComplet` : le logement, puis ses annexes, chacune avec sa catégorie — « cave », « parking » — et son lien `gestion_lot_annexe`). Le
+  15/12, « Nouveau locataire » (`creerLocatairesSurBien`) a posé UNE OCCUPATION PAR LOT COCHÉ (le logement et ses deux annexes, le même bail) — c'est
+  voulu : le locataire loue aussi la cave et le parking. La fiche locataire montrait une carte par occupation, sans lire ni la catégorie du lot ni son lien
+  d'annexe : trois cadres « 12 Rue De L'Abreuvoir », celui du logement portant « Logement · 2 annexes ». Aucun chemin de création n'écrit une annexe en
+  « logement » (« Nouveau bien » : la catégorie de l'annexe, « cave » par défaut ; « Ajouter une annexe » : les seules catégories d'annexe) : rien à
+  corriger côté création. Recette : aucune annexe rattachée louée ; **26 occupations en cours sur un garage / parking / box de l'import** jamais rattaché
+  (ex. locataire 52 : un appartement et un garage, deux baux) ; aucun lot de type annexe classé « logement ».
+- **Script de production, en LECTURE SEULE, À LANCER PAR ARNO** (une commande ssh, ni nom de client, adresses e-mail masquées ; SQL éprouvé tel quel sur la
+  recette, `.captures/annexes-cadre-unique/0c-essai-sql-recette.sortie.txt`) :
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-annexes-en-logement-lecture-seule.sh` — les occupations du 549 (lot, catégorie, lien
+  d'annexe, bail), les trois lots et LEUR JOURNAL (« location_bien_cree … logement + 2 annexe(s) » attendu, puis les entrées de l'occupant), et pour tout le
+  portefeuille : les annexes louées (rattachées / à part), les DONNÉES MAL CLASSÉES (rien n'est corrigé ; s'il y en a, un script rejouable `--essai` /
+  `--appliquer`, journalisé avec l'ancienne valeur, sera préparé — à lancer après l'accord d'Arno), les locataires dont le compteur change.
+- **`ecd5b9f2`** — fiche locataire (`Annuaire.tsx`, la même en Gestion et en Location) : une annexe RATTACHÉE dont le logement est loué au même locataire
+  n'a plus de cadre (elle est dans celui de son logement : « Logement · N annexes », ses cases, « Détacher ») ; une annexe détachée, louée seule, ou de TYPE
+  annexe (cave, parking, box, garage, cellier — catégorie de l'application ou nature de l'import, `estLotAnnexe`) va dans **« Ses annexes »** (« Son
+  annexe »), cadre **« Annexe · Cave »** (l'adresse dessous ; la même carte : syndic, copropriété, Historique, Fiche du propriétaire, dossier Drive du
+  lot, référence) ; de même pour un bail passé (« Logements précédents » / **« Annexes précédentes »**). « Ses logements N » ne compte que les logements ;
+  sans logement mais avec une annexe : « Son logement 0 » et sa phrase. Le lot des échanges affichés et d'« Ajouter un occupant » est le LOGEMENT, jamais
+  une annexe (avant : la première occupation, souvent le parking). Lecture : `ficheLocataire` porte la catégorie, le lien d'annexe et le détachement
+  (sondés) ; règle pure `app/lib/gestion/logementsDuLocataire.ts`. Encart de la boîte (`indicesParEmail`) : un locataire compte ses logements, un
+  propriétaire ne compte plus ses annexes rattachées (comme sa fiche) ; le lieu cité est d'abord un logement.
+- ⚠️ À DIRE À ARNO / À TRANCHER : ① la **fiche propriétaire** range déjà les annexes rattachées dans la carte de leur bien et ne les compte pas ; une annexe
+  DÉTACHÉE y garde sa carte de « bien à part entière » dans « Biens en gestion » (décision du 21/10) — inchangée : la veut-il aussi en « Ses annexes » ?
+  ② les **26 garages / parkings de l'import** (recette) sont désormais dans « Ses annexes » des fiches locataires, plus comptés en logements ;
+  ③ « Annexes précédentes » est une rubrique nouvelle (les baux passés, même règle).
+- Contrôles : § 6 (« Contrôles du 16/12, 11h50 »).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -2286,7 +2323,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ### Dépôt (16/12/2026, matin)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 11h08 consigné), qui suit **`399689ef`** (20 % à restituer : les deux
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot de 11h50 consigné), qui suit **`ecd5b9f2`** (fiche locataire : un logement
+  + ses annexes dans un seul cadre, « Ses annexes », recette seulement), `61114669` (le lot de 11h08 consigné), **`399689ef`** (20 % à restituer : les deux
   sous-catégories de « Dates / copropriétés manquantes », recette seulement), `f25f50d2` (le lot de 10h21 consigné), **`100b4a9d`** (les coordonnées du
   propriétaire dans la ligne dépliée des Compléments, recette seulement), `86745779` (le lot de 23h52 consigné), **`7028e914` à `57ba539b`** (les
   compléments : validations sans fenêtre, champ vide, « Valider cette information ? », vérification avant « Classer » / « Redemander », faux « Complété »
@@ -2295,8 +2333,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
   **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
 - `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
   même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
-  mis en production. Soit **14 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
-  `07286686`, `57ba539b`, `86745779`, `100b4a9d`, `f25f50d2`, `399689ef` et ce fichier ; aucun n'est en production, aucune migration.
+  mis en production. Soit **16 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
+  `07286686`, `57ba539b`, `86745779`, `100b4a9d`, `f25f50d2`, `399689ef`, `61114669`, `ecd5b9f2` et ce fichier ; aucun n'est en production, aucune migration.
 - La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
   production : ses scripts se lancent depuis le Mac.
 - **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
@@ -2818,8 +2856,33 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   (lecture seule) a passé. **128 vérifications, aucun écart, aucune erreur de console de l'écran** (`2-ecran-ABCD-…sortie.txt`). Captures `A-*` (Location),
   `B-*` (Gestion), `C-1280-clair-recherche.png`, `D-1280-clair-apres-envoi.png` : `.captures/vingt-pourcent-sous-categories/`.
 
+### Contrôles du 16/12, 11h50 (`ecd5b9f2` : un logement + ses annexes dans un seul cadre)
+
+- `npm test` (`tsc` compris), VERT du premier coup : **2 220 fichiers, 32 322 réussis**, 21 ignorés (`.captures/annexes-cadre-unique/4-suite-entiere.sortie.txt`).
+- Épreuves neuves : `logementsDuLocataire.test.ts` (la règle : logement + 2 annexes = 1 cadre, annexe détachée, annexe louée seule, type par la catégorie ou la
+  nature, compteurs), `LogementsDuLocataire.test.tsx` (la fiche, le vrai composant : le cas du 549 — « Son logement 1 », un cadre, « Logement · 2 annexes » ;
+  la cave détachée — « Son annexe 1 », « Annexe · Cave » ; un garage de l'import ; seulement un parking — « Son logement 0 » ; « Ses logements 2 » ;
+  « Logements précédents » / « Annexes précédentes » ; aucune fonction retirée ; le lot des échanges et d'« Ajouter un occupant » ; l'encart). Les 11
+  fichiers qui touchaient déjà la fiche locataire, l'encart et les étiquettes : verts sans changement (225 épreuves). Sur la base de recette, en transaction
+  ANNULÉE, seul : `logementsDuLocataire.itest.ts` — le cas du 549 REJOUÉ (« Nouveau bien » avec une cave et un parking, l'entrée du locataire sur les trois
+  lots, `ficheLocataire`, l'encart, puis le vrai « Détacher »), vert ; aucun reste « _TEST ANNEXES », relu ensuite (`1b-aucun-reste.sortie.txt`). Le
+  golden sur base, `pipeline.itest.ts` (aucune écriture), seul : **11/11**.
+- `npm run verif:build` VERT (Turbopack 52 s, webpack 78 s, migrations sur base vide 9 s — `.captures/verif-build/2026-12-16-1341-*`) ; `/admin/login`
+  200, ni « Build Error » ni « Module not found » (recette 3000 et serveur jetable 3100) ; `tsconfig.json` identique à HEAD, `next-env.d.ts` remis.
+- À l'écran (serveur JETABLE 3100 sur la base de recette, effacé ensuite ; compte 2 ; 1 280 et 390 px, clair et sombre ; aucun envoi) : le locataire 52
+  RÉEL, depuis la Location ET la Gestion — « Son logement 1 », « Son annexe 1 — Annexe · Garage » avec tous ses gestes ; le CAS DU 549 rejoué par une
+  lecture remplacée au vol (des occupations sur les vrais lots 625 / 626 / 627, un logement et ses deux annexes ; rien en base) — UN cadre « Logement · 2
+  annexes » avec ses cases « Détacher » ; la cave détachée (la lecture des annexes du 625 aussi remplacée) — « Logement · 1 annexe » et « Son annexe 1 —
+  Annexe · Cave ». **81 vérifications, aucun écart, aucune erreur de console** (`2-ecran-AB-…sortie.txt`). Captures `A-Location-*`, `A-Gestion-*`,
+  `B-un-cadre-*`, `B-cave-detachee-*` : `.captures/annexes-cadre-unique/`.
+
 ### Prochaine action immédiate
 
+- **Le contrôle des annexes en production (16/12, 11h50)** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-annexes-en-logement-lecture-seule.sh` ; la sortie se range à côté du script. Elle confirme
+  la cause sur le 549 (catégories, liens d'annexe, journal) et liste les données mal classées : s'il y en a, préparer le script de correction rejouable
+  (`--essai` / `--appliquer`, journalisé avec l'ancienne valeur), à lancer après l'accord d'Arno. La correction de l'affichage (`ecd5b9f2`) : en recette
+  seulement, aucune migration ; les points ① à ③ du § 3 (« 16/12/2026, 11h50 ») sont à dire à Arno.
 - **Les deux sous-catégories du 20 % (16/12, 11h08, `399689ef`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno
   le décidera. À savoir pour l'essayer en recette : un envoi y est SIMULÉ (« recette-… ») et ne compte donc pas — la ligne reste dans « Aucune demande en
   cours » ; le passage se voit en production (et dans `D-1280-clair-apres-envoi.png`). § 3, « 16/12/2026, 11h08 ».
