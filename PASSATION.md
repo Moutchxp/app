@@ -2116,6 +2116,62 @@ de la page (pas de maximum-scale ni user-scalable=no). Sur ordinateur, rien ne c
   tout envoi.
 - Contrôles : § 6 (« Contrôles du 16/12, soir : champs sans zoom »).
 
+### 16/12/2026, 21h32 et 21h36 — AUDIT des trous de relève en journée ET des envois qui ne partent pas (en cours ; recette pour le code, production en lecture seule)
+
+Arno, mot pour mot (21h32) : « Je veux que tu refasses un check complet des erreurs serveurs que je reçois dans ma boîte mail avec des relèves qui ne fonctionnent
+pas pendant plusieurs minutes en pleine journée de travail. Il faut absolument qu'il n'y ait aucun problème de relève en pleine journée ; on peut se le permettre
+uniquement en pleine nuit. Je ne veux aucun trou de relève pendant les heures de travail jusqu'à 21h30 ; ensuite on peut faire une relève toutes les 30 min. […]
+Je veux un arrêt définitif de ces erreurs de relève à répétition ! » Et (21h36) : « Ma collègue qui travaille toute la journée sur la boîte mail custom me dit
+que parfois les mails qu'elle écrit ne partent pas. C'est encore plus grave que l'absence de relève […] heureusement ils sont stockés en brouillon […]. Je
+préfère avoir des petits trous sur les relèves que sur les envois mails si je dois choisir. » Puis (soir) : « Démarre MAINTENANT les correctifs sûrs (envois
+puis relève), sans attendre la sortie des journaux ».
+
+- **Les 11 trous lus par Arno dans les mails « [SVAV serveur] »** (dernière passe réussie → « Résolu », Paris) : 05/12 20:12→21:19, 05/12 21:21→22:26,
+  06/12 01:02→09:22, 06/12 18:14→20:27, 06/12 21:17→22:23, 07/12 00:20→09:20, 11/12 03:11→10:15, 11/12 14:19→16:12, 11/12 16:18→17:26, 16/12 07:19→08:26,
+  16/12 10:19→11:24. ⚠️ « Résolu » n'est envoyé qu'après 30 min de relève STABLE (`surveillance.ts:50`) : chaque durée compte ~30 min de trop ; le script
+  mesure la vraie reprise.
+- **Le script de lecture (étape 0, point 1), À LANCER PAR ARNO** (une commande ssh, lecture seule, adresses masquées sur le serveur, aucun secret lu) :
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh` → sortie complète dans
+  `1-journaux-prod-lecture-seule.sortie.txt` (relève : passes, trous > 5 min, erreurs exactes, sessions, redémarrages, veille, surveillance, chaque trou en
+  détail ; ENVOIS : chaque envoi de la file en échec / en retard / repris, erreur exacte, coïncidence avec la relève ; file maintenant ; svav-next). Éprouvé
+  sur un banc local (fausses commandes, base de recette en lecture seule) : une colonne fausse corrigée (`gestion_journal.horodatage`). Sortie PAS ENCORE RENDUE.
+- **DIAGNOSTIC RELÈVE (code lu, fichiers à l'appui)** : jour = 1 passe / 60 s (`gestion_config.releve_continue_secondes`, relu à chaque tour,
+  `relever-gestion-continu.ts:284`) ; nuit (562) 21h30→7h00, 1 passe / 30 min, complète, connexion fermée entre deux (`rythmeNuit.ts`,
+  `relever-gestion-continu.ts:234-241`). Après une erreur LE JOUR : 30 s doublés jusqu'à 15 min (`releveContinue.ts:48-52`, `:85`), jamais d'arrêt, compteur
+  remis à zéro par un succès seulement ; la connexion gardée est ABANDONNÉE après chaque passe en erreur (`releveReelle.ts:545` → `sessionImap.ts:178`) :
+  la tentative suivante rouvre une session complète (AUTHENTICATE) — ce que Gmail refuse justement. À 7h00 : la dernière attente de nuit va jusqu'à 7h00 puis
+  une relève complète ; si elle échoue, le compteur de la nuit continue (attente 15 min d'emblée), rien ne force le jour → le débordement 9h-10h. Connexions
+  IMAP : la relève (1, rouverte au démarrage / tombée / après échec / chaque passe de nuit), la VEILLE des permis (1 session par passe, toutes les 15 min,
+  MÊME boîte — `svav-veille.timer`, `executerVeille.ts:171-177`), « Relever maintenant » (1 par passe) ; + Mail du Mac hors serveur. Commandes par passe :
+  EXAMINE + UID SEARCH SINCE + FETCH des enveloppes inconnues + FETCH des nouveaux ; une passe sur dix : Spam et Corbeille en plus ; aucun STATUS ; IDLE
+  seulement par imapflow (auto après 15 s), non exploité ; une session neuve ≈ 11 commandes. Surveillance (toutes les 5 min) : jour 10 min + confirmation
+  10 min (≥ 20 min avant le 1er mail), nuit 10 + 2 × 30 = 70 min, « Résolu » après 30 min stables, cause NON dite (`surveillance.ts:39-50`, `:386-393`).
+  Hypothèse (07/12, mesurée alors) : refus Gmail « Account exceeded command or bandwidth limits » à l'AUTHENTICATE, limite de la BOÎTE entière (a.jorel@,
+  lue aussi par Mail du Mac), étiré par l'attente croissante.
+- **DIAGNOSTIC ENVOIS (accepté par Arno)** : boîte Gestion (Nouveau / Répondre / Transférer / « Envoyer un mail » du 20 %) → `/api/admin/gestion/envois`
+  → file `gestion_envoi_file` (clé d'idempotence UNIQUE, 271) + brouillon marqué envoyé + passe lancée aussitôt (`route-logique.ts:347-367`) → API Gmail
+  de gestion@ (`users.messages.send`, `envoiGmail.ts:20`, jeton rafraîchi), Message-ID fixé avant l'appel (`fabriquerMessageId`), AUCUN SMTP, AUCUN IMAP
+  (Gmail range lui-même dans « Envoyés »). Complément propriétaire (`complement/envoi.ts:78`) et Addoc/Monga (`mailNouvelleLocationRepo.ts:444`) : la même
+  API, EN DIRECT, sans file. Échec : 3 essais (5, 20, 60 s — `fileEnvoi.ts:39-47`), bail 5 min (`:58`), au 3e échec REMIS EN BROUILLON + alerte à
+  gestion@ (`travailleurEnvoi.ts` étape ⑤, `travailleurEnvoiReel.ts:96-103`, `:146`). 🔴 LE POINT FAIBLE : les tentatives ne tournent qu'au TOUR SUIVANT
+  DE LA RELÈVE (`relever-gestion-continu.ts:201-208`, `travailleurEnvoiReel.ts:161-178`) — relève en attente de 15 min (refus Gmail) ou de 30 min (nuit)
+  = essais espacés d'autant, un mail en brouillon 30-45 min après le clic ; les 5/20/60 s ne sont jamais tenus. Deux comptes : relève IMAP = a.jorel@
+  (quota partagé avec Mail du Mac), envois = API Gmail gestion@ — les refus IMAP ne touchent pas l'envoi lui-même, seulement son RYTHME de reprise.
+- **PLAN (ordre d'Arno)** — **A. ENVOIS** (priorité 1, SANS attendre les journaux) : ① travailleur d'envoi INDÉPENDANT de la relève (son propre minuteur,
+  toutes les 15 s, quel que soit l'état/le rythme de la relève) ; ② tentatives 5 s, 20 s, 60 s puis toutes les 2 min SANS limite, plus JAMAIS de retour en
+  brouillon automatique ; état « En attente d'envoi » pour l'auteur (« il partira automatiquement », heure de la prochaine tentative, « Réessayer
+  maintenant »), compteur dans la boîte ; ③ alerte à a.jorel@sansvisavis.com au-delà de 30 min d'attente, avec la cause ; ④ complément et Addoc/Monga
+  par la même file (mêmes garanties, contenu inchangé) ; ⑤ jamais de double envoi (Message-ID fixé une fois, idempotence), tests y compris redémarrage
+  pendant l'envoi ; ⑥ brouillons existants intacts. **B. RELÈVE** (points sûrs) : ① jour 7h00-21h30 : après erreur, 1, 2, 4 puis toutes les 5 min AU PLUS
+  (jamais 15/30/60) ; ③ à 7h00 reprise FORCÉE du jour + passe immédiate ; ⑤ surveillance 10 min jour / 45 min nuit, « Résolu » dès la 1re passe réussie,
+  le mail dit la cause. **C. APRÈS LES JOURNAUX** : `RAPPORT.md` (chaque trou et chaque échec d'envoi par cause prouvée), IMAP persistant / IDLE, chien
+  de garde (6 min le jour → relance journalisée, puis alerte), priorité du quota (envoi avant relève), plan API Gmail (relève ET envoi :
+  `users.messages.send`, `history.list`, compte de service + délégation ; étude seule, aucune connexion à Google Cloud sans accord).
+- Règles du lot : recette seulement ; aucun ssh par l'agent ; aucun mail réel ; aucune donnée existante modifiée (brouillons intacts) ; aucun secret lu ;
+  migration éventuelle ≥ 570, additive, sur svav_recette après `current_database()`, avec `.captures/migrations-570-XXX/` (copier-prod, epreuve,
+  effacer-copie-prod) comme 561-569 ; un commit par correctif ; vérification à l'écran 1 280 / 390, clair / sombre, captures dans
+  `.captures/audit-releve-2026-12-16/` seulement.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -3149,6 +3205,9 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
 - **Le 20 % à restituer — les dates dans le cadre (16/12, 15h48, `f809a477` → `2a6ba07f`), puis le cadre en six cases et les réponses d'Arno (17h18,
   `a5a9391d` → `0d4da821`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno le décidera. Les cinq questions de
   15h48 sont répondues (§ 3, « 16/12/2026, 17h18 »), et les points (a) à (f) de 17h18 aussi (soir : gardés, sauf (f) — corrigé par `67f363fd`).
+- **🔴 EN COURS — l'audit des trous de relève et des envois (16/12, 21h32 / 21h36)** : § 3 (« 16/12/2026, 21h32 et 21h36 »). Arno doit lancer
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh` (lecture seule) ; sa sortie n'est pas
+  encore rendue. Les correctifs A (envois) puis B (relève) se font SANS l'attendre ; C (rapport, IMAP persistant, chien de garde, plan API Gmail) après.
 - **Les champs de saisie de l'admin sans zoom sur iPhone (16/12, soir, `67f363fd`) : en recette seulement**, aucune migration ; à mettre en production avec
   le reste quand Arno le décidera. À lui dire : les points (a) à (d) du § 3 (« 16/12/2026, soir ») — d'abord (a), le téléphone en paysage, et (b) : un essai
   sur un vrai iPhone reste à faire (toucher un champ du cadre du 20 %, des Compléments, de la fiche du bien : la page ne doit plus zoomer).
