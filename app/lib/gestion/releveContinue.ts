@@ -45,11 +45,28 @@ export interface ReglagesContinu {
   nuit?: { attendreS: number; a: string } | null;
 }
 
+/**
+ * ══ 🔴🔴 (Arno, 16/12/2026, 21h32) LE JOUR, JAMAIS PLUS DE 5 MINUTES SANS NOUVELLE TENTATIVE ═══════════════════════════════════════════════════════
+ * « Il faut absolument qu'il n'y ait aucun problème de relève en pleine journée ; on peut se le permettre uniquement en pleine nuit. Je ne veux aucun trou
+ * de relève pendant les heures de travail jusqu'à 21h30 ». Puis : « Jour (7h00–21h30, Paris) : après un refus/erreur, tentatives à 1, 2, 4 puis toutes
+ * les 5 min AU PLUS ; jamais 15, 30 ou 60 min. »
+ *
+ * CE QU'IL Y AVAIT : 30 s, doublés à chaque échec, jusqu'à 15 min (30, 60, 120, 240, 480, 900, 900…). Après six refus d'affilée, la relève attendait un
+ * quart d'heure entre deux tentatives — et les trous de journée lus dans les mails de surveillance (05, 06, 11 et 16/12) en étaient faits.
+ *
+ * ICI : 60 s, doublés, PLAFONNÉS À 5 MIN (60, 120, 240, 300, 300…). Jamais d'arrêt (`suiteDuTour` ne rend pas ce mot). La nuit (rythme de nuit, 562) :
+ * inchangé, on attend le créneau suivant. Un succès remet le compteur à zéro.
+ */
 export const REGLAGES_CONTINU_DEFAUT: Omit<ReglagesContinu, 'intervalleS'> = {
-  backoffBaseS: 30,
-  backoffMaxS: 900,
+  backoffBaseS: 60,
+  backoffMaxS: 300,
   attenteVerrouS: 10,
 };
+
+/** L'attente, en secondes, après le `echecs`-ième échec d'affilée, LE JOUR : base × 2^(n−1), plafonnée. PUR. (La surveillance s'en sert pour dire l'heure de la prochaine tentative.) */
+export function attenteApresEchecS(echecs: number, r: Pick<ReglagesContinu, 'backoffBaseS' | 'backoffMaxS'> = REGLAGES_CONTINU_DEFAUT): number {
+  return Math.min(r.backoffBaseS * 2 ** Math.max(0, echecs - 1), r.backoffMaxS);
+}
 
 /** Ce que la boucle retient d'un tour à l'autre. */
 export interface EtatContinu {
@@ -82,7 +99,7 @@ export function suiteDuTour(issue: IssuePasse, etat: EtatContinu, r: ReglagesCon
   if (issue.resultat === 'erreur') {
     const echecs = etat.echecsConsecutifs + 1;
     // (15/12/2026) la nuit : jusqu'au créneau suivant — le format de la ligne ne change pas (« échec N — nouvelle tentative dans S s — raison »)
-    const attendreS = nuit !== null ? nuit.attendreS : Math.min(r.backoffBaseS * 2 ** Math.max(0, echecs - 1), r.backoffMaxS);
+    const attendreS = nuit !== null ? nuit.attendreS : attenteApresEchecS(echecs, r);
     const raison = (issue.raison ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
     return { attendreS, motif: `échec ${echecs} — nouvelle tentative dans ${attendreS} s${raison !== '' ? ` — ${raison}` : ''}` };
   }

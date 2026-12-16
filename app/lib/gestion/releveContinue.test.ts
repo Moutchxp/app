@@ -83,16 +83,24 @@ describe('🔴 ② le verrou : jamais deux captures en même temps', () => {
   });
 });
 
-describe('🔴 ③ elle ne martèle pas', () => {
-  it('un échec fait attendre, et l’attente DOUBLE à chaque échec d’affilée', () => {
-    expect(suiteDuTour(issue({ resultat: 'erreur' }), { echecsConsecutifs: 0 }, reglages).attendreS).toBe(30);
-    expect(suiteDuTour(issue({ resultat: 'erreur' }), { echecsConsecutifs: 1 }, reglages).attendreS).toBe(60);
-    expect(suiteDuTour(issue({ resultat: 'erreur' }), { echecsConsecutifs: 3 }, reglages).attendreS).toBe(240);
+describe('🔴 ③ elle ne martèle pas — mais, le jour, jamais plus de 5 min sans nouvelle tentative (Arno, 16/12/2026)', () => {
+  it('un échec fait attendre, et l’attente DOUBLE à chaque échec d’affilée : 1 min, 2 min, 4 min', () => {
+    expect(suiteDuTour(issue({ resultat: 'erreur' }), { echecsConsecutifs: 0 }, reglages).attendreS).toBe(60);
+    expect(suiteDuTour(issue({ resultat: 'erreur' }), { echecsConsecutifs: 1 }, reglages).attendreS).toBe(120);
+    expect(suiteDuTour(issue({ resultat: 'erreur' }), { echecsConsecutifs: 2 }, reglages).attendreS).toBe(240);
   });
 
-  it('…mais elle est PLAFONNÉE : insister n’a jamais fait rendre la main plus vite', () => {
-    expect(suiteDuTour(issue({ resultat: 'erreur' }), { echecsConsecutifs: 20 }, reglages).attendreS)
-      .toBe(REGLAGES_CONTINU_DEFAUT.backoffMaxS);
+  /**
+   * 🔴🔴 Arno (16/12/2026) : « Jour (7h00–21h30, Paris) : après un refus/erreur, tentatives à 1, 2, 4 puis toutes les 5 min AU PLUS ; jamais 15, 30 ou
+   * 60 min. » Avant : 30 s doublés jusqu'à 15 min — les trous de journée des 05, 06, 11 et 16/12 en étaient faits.
+   */
+  it('🔴🔴 …et elle est PLAFONNÉE À 5 MIN : 1, 2, 4, puis 5, 5, 5… — jamais 15, 30 ni 60 min', async () => {
+    const { attenteApresEchecS } = await import('./releveContinue');
+    expect(REGLAGES_CONTINU_DEFAUT).toEqual({ backoffBaseS: 60, backoffMaxS: 300, attenteVerrouS: 10 });
+    expect([1, 2, 3, 4, 5, 6, 10, 50].map((n) => attenteApresEchecS(n))).toEqual([60, 120, 240, 300, 300, 300, 300, 300]);
+    expect(attenteApresEchecS(0)).toBe(60);
+    expect(suiteDuTour(issue({ resultat: 'erreur' }), { echecsConsecutifs: 20 }, reglages).attendreS).toBe(300);
+    expect(REGLAGES_CONTINU_DEFAUT.backoffMaxS).toBeLessThanOrEqual(5 * 60);
   });
 
   it('un SUCCÈS remet le compteur à zéro : seuls les échecs d’AFFILÉE allongent l’attente', () => {
@@ -113,7 +121,7 @@ describe('🔴 ③ elle ne martèle pas', () => {
       continuer: () => i < resultats.length,
       maintenant: () => new Date('2026-09-24T12:00:00Z'),
     });
-    expect(dodos).toEqual([30, 60, 60]); // deux attentes croissantes, puis l'intervalle ordinaire
+    expect(dodos).toEqual([60, 120, 60]); // deux attentes croissantes, puis l'intervalle ordinaire
   });
 });
 
@@ -213,8 +221,9 @@ describe('🔴 (Arno, 04/12/2026 — svav-prod) la ligne « échec N » dit POUR
   it('la raison suit le délai ; sans raison : la ligne d’avant, au caractère près', () => {
     const r = { ...REGLAGES_CONTINU_DEFAUT, intervalleS: 60 };
     expect(suiteDuTour({ resultat: 'erreur', captures: null, raison: 'Command failed (réponse du serveur : NO [THROTTLED] ; commande LOGIN)' }, { echecsConsecutifs: 0 }, r).motif)
-      .toBe('échec 1 — nouvelle tentative dans 30 s — Command failed (réponse du serveur : NO [THROTTLED] ; commande LOGIN)');
-    expect(suiteDuTour({ resultat: 'erreur', captures: null }, { echecsConsecutifs: 6 }, r).motif).toBe('échec 7 — nouvelle tentative dans 900 s');
+      .toBe('échec 1 — nouvelle tentative dans 60 s — Command failed (réponse du serveur : NO [THROTTLED] ; commande LOGIN)');
+    // (16/12/2026) le plafond du jour est 5 min — plus jamais « 900 s »
+    expect(suiteDuTour({ resultat: 'erreur', captures: null }, { echecsConsecutifs: 6 }, r).motif).toBe('échec 7 — nouvelle tentative dans 300 s');
   });
 });
 

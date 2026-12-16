@@ -292,7 +292,9 @@ describe('🔴🔴 la nuit rejouée : le blocage mesuré sur svav-prod, puis sa 
   });
 
   /** Joue `heures` de relève continue (horloge simulée, une passe = 12 s). `garder` : la connexion gardée, ou une session par passe. */
-  async function nuit(garder: boolean, heures: number) {
+  /** 🔴 (16/12/2026) l'attente après échec d'ALORS (30 s … 15 min) : la reconstitution du 07/12 la garde ; le jour vaut désormais 1, 2, 4 puis 5 min au plus. */
+  const REGLAGES_DU_07_12 = { backoffBaseS: 30, backoffMaxS: 900, attenteVerrouS: 10 };
+  async function nuit(garder: boolean, heures: number, reglages: typeof REGLAGES_CONTINU_DEFAUT = REGLAGES_CONTINU_DEFAUT) {
     let maintenant = Date.parse('2026-12-07T00:00:00+01:00');
     const fin = maintenant + heures * 3_600_000;
     const boite = fausseBoite();
@@ -341,14 +343,14 @@ describe('🔴🔴 la nuit rejouée : le blocage mesuré sur svav-prod, puis sa 
     await boucleContinue({
       relever, intervalle: async () => 60, attendre: async (s) => { maintenant += s * 1000; }, journal: (l) => journal.push(l),
       continuer: () => maintenant < fin, maintenant: () => new Date(maintenant),
-    }, REGLAGES_CONTINU_DEFAUT);
+    }, reglages);
 
     const trous = reussies.slice(1).map((t, i) => (t - reussies[i]) / 60_000).filter((min) => min > 10);
     return { boite, journal, reussies, trous, echecs: journal.filter((l) => l.includes('échec ')) };
   }
 
-  it('AVANT (une session par passe) : Gmail refuse, l’attente croissante étire le refus — des trous de plus de 20 min, comme sur svav-prod', async () => {
-    const n = await nuit(false, 8);
+  it('AVANT (une session par passe, l’attente d’alors) : Gmail refuse, l’attente croissante étire le refus — des trous de plus de 20 min, comme sur svav-prod', async () => {
+    const n = await nuit(false, 8, REGLAGES_DU_07_12);
     expect(n.boite.sessionsRefusees).toBeGreaterThan(20);
     expect(n.trous.length).toBeGreaterThanOrEqual(5);
     expect(Math.max(...n.trous)).toBeGreaterThan(20); // la surveillance alerte à 20 min sans passe réussie
@@ -357,6 +359,15 @@ describe('🔴🔴 la nuit rejouée : le blocage mesuré sur svav-prod, puis sa 
     // et les attentes sont bien 30 s, 60 s, 120 s, 240 s, 480 s, 900 s… : c'est l'escalier qui donne des trous de 17, 32, 47, 62 min
     expect(n.echecs.slice(0, 6).map((l) => /dans (\d+) s/.exec(l)![1])).toEqual(['30', '60', '120', '240', '480', '900']);
     expect(n.trous.every((min) => [17, 32, 47, 62].some((palier) => Math.abs(min - palier) < 1.5))).toBe(true);
+  });
+
+  /** 🔴🔴 Arno (16/12/2026) : « tentatives à 1, 2, 4 puis toutes les 5 min AU PLUS ; jamais 15, 30 ou 60 min » — même sans la connexion gardée, le refus n'est plus étiré. */
+  it('AVEC LA RÈGLE DU JOUR (16/12), une session par passe : chaque attente ≤ 5 min, et aucun trou ne dépasse le verrou de Gmail de plus de 6 min', async () => {
+    const n = await nuit(false, 8);
+    expect(n.boite.sessionsRefusees).toBeGreaterThan(0);                  // Gmail refuse toujours dans ce modèle…
+    expect(n.echecs.every((l) => Number(/dans (\d+) s/.exec(l)![1]) <= 300)).toBe(true); // …mais on réessaie au plus toutes les 5 min
+    expect(Math.max(...n.trous)).toBeLessThan(VERROU + 6);                  // le trou, c'est le verrou de Gmail, plus une attente au plus
+    expect(Math.max(...n.trous)).toBeLessThan(47);                          // plus jamais les paliers 47 et 62 min d'avant
   });
 
   it('APRÈS (la connexion gardée) : la même nuit, la même boîte — UNE ouverture de session, aucun refus, aucun trou', async () => {

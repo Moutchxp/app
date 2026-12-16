@@ -28,6 +28,11 @@ describe('les options du CLI', () => {
     expect(enTete(false).join('\n')).toContain('releve_continue_secondes');
   });
 
+  /** 🔴🔴 Arno (16/12/2026) : « tentatives à 1, 2, 4 puis toutes les 5 min AU PLUS ; jamais 15, 30 ou 60 min ». */
+  it('🔴🔴 l’en-tête annonce la règle du jour (1, 2, 4 puis 5 min au plus)', () => {
+    expect(enTete(false).join('\n')).toContain('après un échec, le jour : nouvelle tentative dans 1, 2, 4 puis 5 min au plus (jamais 15, 30 ou 60)');
+  });
+
   /**
    * 🔴🔴 (Arno, 07/12/2026) La relève garde UNE connexion IMAP (Gmail refusait une ouverture de session par passe). L'en-tête le dit au
    * démarrage : c'est à cette ligne que la vérification d'après mise en production reconnaît le nouveau programme
