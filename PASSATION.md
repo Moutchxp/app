@@ -2411,6 +2411,96 @@ d'idempotence que le composeur. Ils reprennent alors automatiquement comme le co
 - **Reste à Arno** : les scripts 570-573 (copier-prod, epreuve, effacer) avant la mise en production ; puis la mise en production de `6b7a92f9` à
   `e2389da0` (570 à 573) ; et ce qui restait du lot précédent (`2-envois-historique-lecture-seule.sh`, section D4, la ligne avant/après Mail coupé).
 
+### 17/12/2026 (matin) — LOT « Une clé par geste pour TOUS les autres mails » (recette uniquement, FAIT — à mettre en production avec 570-573)
+
+Décision d'Arno (17/12, après le lot « mails de service » et son « Choix à connaître ») : « tous les gestes de mail encore non couverts reçoivent la
+clé par clic et la reprise automatique, sur le modèle EXACT du lot précédent » (table `gestion_geste_idempotent`, 5 s / 15 s / 30 s puis toutes les
+30 s pendant 10 min, « Réessayer maintenant », « Arrêter », l'administrateur prévenu après 10 min, l'hôte des confirmations muet sur une coupure).
+Message de commit citant « je préfère avoir des petits trous sur les relèves que sur les envois mails ». Rien poussé, rien en production.
+**AUCUNE migration nouvelle : la 573 est réutilisée telle quelle — prochain numéro libre toujours 574.**
+- **FAIT (17/12, matin) — quatre commits (un par point), PASSATION à part (hash recopiés de `git log`) :**
+  - **`2a3ababa` feat(gestion): Garde par clé tous les gestes de mail des routes** (le serveur) : chaque route qui écrit puis envoie un mail passe par
+    `routeAvecGesteIdempotent`, la clé posée APRÈS les contrôles de la demande (un 400 ne pose jamais de clé) et AVANT l'écriture ; une clé déjà reçue ne
+    refait rien et rejoue la réponse de la première fois (`deja: true`) ; sans clé, le geste d'avant ; les APERÇUS (lecture) restent hors garde.
+    `location/route.ts` (`gardeMail` : creer-bien, creer-proprietaires-et-bien, creer-locataires, sortir / reactiver / sortir-biens, sortie-locataires,
+    valider-sortie-edls, enregistrer-preavis, planifier / deplacer / reattribuer-edls, valider-rdv-main et son annulation, relancer-invitation,
+    envoyer-lien-compte-rendu, programmer / deplacer / reaffecter-previsite, compte-rendu-previsite, refus-previsite, creer-preavis-test,
+    digicode-planifier-envoyer), `gestion/annuaire/location` (fiche commune : `fiche:<action>` — statut-bien, modifier-fiche-bien, enregistrer-preavis,
+    sortir / reactiver, digicode), `gestion/annuaire` (`annuaire:depart`), `gestion/coproprietes/fiche` (`copropriete:digicode-planifier-envoyer`),
+    `gestion/taches` (`tache:creer`) et `gestion/taches/[id]` (`tache:<geste>` : modifier, décaler, annuler, renvoyer la demande ou l'invitation, changer
+    de destinataire), `location/entretiens` (`entretiens:facture-recue`) et `location/suivis` (`suivis:<suivi>:facture-recue`, JSON et multipart — la clé
+    est un champ du formulaire), `location/nouvelle-location` (`location:nouvelle-location`), `comptes` (`compte:creer`) et `comptes/[id]/invitation`
+    (`compte:renvoyer-invitation`), `mon-espace/compromis` (`mon-espace:creer-compromis` / `modifier-compromis`), `permis/demander-pieces`,
+    `permis/repondre`, `permis/cascade-partielle`, `permis/saisines` (`permis:saisine-lancer`). 🔒 `gesteIdempotentRepo.ts` : `deps.rediger` — la
+    réponse ÉCRITE dans la table (donc rejouée) est rédigée ; la création d'un compte n'y laisse jamais le mot de passe temporaire
+    (`motDePasseTemporaire: null`). Épreuves : onze tests `*.cle.route.test.ts` / `*.cle.test.ts` (vraies routes, vraie garde, base simulée, dépôts comptés :
+    trois requêtes de la même clé = UN envoi, réponse rejouée ; un refus rejoué tel quel ; deux clés = deux envois ; sans clé = comme avant ; un 400 avant la
+    garde = aucune clé), `gesteIdempotentRepo.test.ts` (réponse rédigée), `gesteIdempotent.itest.ts` sur svav_recette en transaction annulée (6/6, le cas
+    rédigé ajouté : le secret n'est pas dans la ligne).
+  - **`8f02e447` feat(location): Reprend chaque geste de mail avec sa clé** (les écrans Location) : `GesteAvecReprise.tsx` — `envoyerGesteMail` (la clé et
+    la reprise autour de `envoyer`) et `LignesGesteReprise` (ligne d'attente + ligne « non abouti ») ; `commun.tsx` — `envoyer` pose l'en-tête
+    `x-svav-confirmation: reprise` dès qu'une reprise est donnée. Préavis et pré-visite (`PreavisAccueil`, `PrevisiteAccueil`, `PreavisTest`,
+    `ParcoursPreavisSortie`, `ValidationSortieEdls`) : planifier / modifier / confier l'EDLS, valider à la main, programmer / déplacer / réaffecter /
+    refuser la pré-visite, le compte rendu, le lien du compte rendu (la question reste ouverte pendant l'envoi : c'est elle qui porte l'attente, ses
+    boutons inactifs — comme la relance d'invitation), le préavis avec ses mails, la sortie, la validation de la sortie, le préavis de test ;
+    `CreationBien`, `CreationLocataire`, `ArchivageProprietaire`, `EnvoiAdhocMonga`, `Entretiens`. Épreuves : `EnvoiAdhocMonga.reprise.test.tsx` ; les tests
+    existants attendent la clé dans les corps et, sur une coupure, la ligne d'attente (plus de fenêtre d'erreur).
+  - **`bb75293d` feat(gestion): Reprend les gestes de mail des tâches et des fiches** : tâches (`tachesClient.ts` — `GESTES_TACHE_MAIL`, `agirSurTache` /
+    `creerTache` avec `{ cle, reprise }` —, `FenetreTache`, `LigneTache`, `RecapEnvoisTache` — `useRecapEnvois({ reprise })` : la ligne d'attente DANS le
+    récapitulatif, ses boutons inactifs, aucune erreur affichée pendant l'attente, le bouton devient « Réessayer maintenant » après dix minutes et garde la
+    clé ; la clé n'est gardée que si le serveur n'a JAMAIS répondu — `cleEnAttente` sur `limite` seulement) ; fiche commune (`SectionsLocationFiche`,
+    `StatutDuBien`, `ModifierFicheBien`), annuaire (`Annuaire` : « Enregistrer le départ »), copropriété (`FicheCopropriete`, `DigicodesCopropriete`).
+    Épreuves : `FenetreTache.reprise.test.tsx` ; les tests existants adaptés (`Taches.refus` : la ligne d'attente à la place de la fenêtre d'erreur).
+  - **`117d015f` feat(admin): Reprend l'invitation, le compromis et les envois des permis** : comptes (`page-contenu.tsx` : « Créer le compte », « Renvoyer le
+    mail d'invitation » ; 🔒 une création dont la réponse est REJOUÉE n'a plus le mot de passe : la modale le dit — `MOT_DE_PASSE_PERDU_A_LA_REPRISE` — et
+    renvoie à « Régénérer le mot de passe »), Mon espace (`NouveauCompromis`, `FormulaireDossier` : `complement`), permis (`BlocDemandePieces`,
+    `BlocFilEchanges`, `SuiviDemandes`, `SaisinesVue` / `SaisinesRendu`). Le dernier geste en ÉTAT React, jamais dans une ref lue au rendu
+    (`react-hooks/refs`). Épreuves : `comptes/invitation.reprise.test.tsx`, `permis/BlocDemandePieces.reprise.test.tsx`.
+- **L'inventaire des gestes qui envoient un mail** (tout ce qui a été trouvé ; « non » seulement quand c'est impossible ou sans objet, raison à l'appui) :
+  - COUVERTS (clé + reprise + lignes) — Location : préavis « Valider et envoyer » (accueil, parcours, fiche commune) ; sortie des locataires avec mails ;
+    « Valider la sortie » (EDLS) ; planifier / modifier / confier l'état des lieux de sortie ; valider un RDV à la main (et l'annuler) ; pré-visite :
+    programmer / déplacer / réaffecter, compte rendu (fenêtre et page), refus / absence, lien du compte rendu ; relancer l'invitation d'un collègue (lot
+    précédent) ; préavis de test ; créer un bien, des propriétaires et un bien, des locataires ; sortir / réactiver du portefeuille (archivage, fiche
+    commune) ; digicode « Valider et envoyer » (bien, fiche commune, copropriété) ; « Envoi ADHOC & MONGA » ; « Justificatif reçu » + « Prévenir »
+    (entretiens et suivis annuels) ; compléments propriétaires (lot précédent). Gestion : créer une tâche (avis aux collègues et contacts) ; modifier /
+    décaler / annuler / renvoyer la demande / renvoyer l'invitation / changer de destinataire ; statut du bien ; « Modifier le bien » (fiche entière) ;
+    « Enregistrer le départ » (annuaire). Comptes : « Créer le compte », « Renvoyer le mail d'invitation ». Mon espace : créer / modifier le compromis
+    commun. Permis : « Envoyer à la mairie » (pièces), « Envoyer la réponse », relance / annonce de cascade partielle, « Lancer la demande CADA ».
+  - NON COUVERTS, et pourquoi : les parcours PUBLICS (certificat de l'internaute, sa réinitialisation, la confirmation CADA par lien, les réponses aux
+    tâches et rendez-vous par lien) — hors admin, jetons à usage unique / index unique / anti-rafale déjà en place, et aucune session pour prévenir un
+    administrateur ; « mot de passe oublié » de l'admin — route publique, réponse indistinguable par conception, anti-rafale par adresse et IP ; « Relever »
+    et « Relever le dépôt » — une relève, pas un envoi (l'alerte interne est dédoublonnée par mail) ; `complements-bien` — déjà idempotent (`ON CONFLICT`) ;
+    « Réessayer » des envois en cours — déjà idempotent par la clé de file ; l'alerte du 20 % — automatique, pas un clic ; « Régénérer le mot de passe » —
+    affiché à l'écran, aucun mail.
+- **Contrôles** : `npm test` ENTIER vert (tsc + vitest : **2 261 fichiers, 32 646 tests, 21 ignorés**) ; `npm run verif:build` ✅
+  (Turbopack 53 s, webpack 78 s, migrations rejouées sur base vide 9 s — la 573 comprise ; `.captures/verif-build/2026-12-17-0655-*.log`) ; golden **11/11** sur la base du `.env` (`pipeline.itest.ts`) ; itest de la garde **6/6** sur svav_recette (annulé) ; `tsc --noEmit`
+  propre ; ESLint sur les 77 fichiers touchés : **aucune erreur nouvelle** par rapport à HEAD (les quatre trouvées en cours de lot — deux refs lues au
+  rendu, deux imports inutiles, un `fermee` inutile — sont corrigées ; restent deux avertissements `exhaustive-deps` de HEAD dont seul le numéro de ligne a
+  bougé dans le texte ; `.captures/audit-releve-2026-12-16/eslint-final.log`).
+- **Écran (recette :3000, Chrome sans fenêtre, coupure SIMULÉE par le navigateur : `Fetch.failRequest` sur le POST du geste, réponse « ok » simulée au
+  « Réessayer maintenant » ; l'APERÇU du refus servi simulé ; AUCUN geste n'a atteint le serveur, rien n'est écrit ; quatre lectures modifiées AU VOL pour
+  poser des données fictives « _TEST » n° 999001 : la liste des préavis, le texte du refus, l'encart du logement, la liste des comptes)** :
+  `.captures/audit-releve-2026-12-16/ecran-gestes-coupure-2.mjs` + `.txt` + **13 PNG** (`gestes2-1280-refus-attente-1/-attente-2/-refus-resultat`,
+  `gestes2-1280-lien-cr-attente/-lien-cr-confirme`, `gestes2-1280-compte-attente-1/-compte-renvoye`, et les mêmes à 390 sauf `refus-attente-2`). Constaté :
+  14 tentatives, une clé par clic, la même à chaque tentative (3 pour le refus à 1 280 : coupure, coupure 5 s plus tard, réussite) ; (A) le récapitulatif
+  du refus : « Envoi en attente — il partira automatiquement. Le serveur n'a pas répondu (essai 1, depuis 06h47) ; nouvelle tentative dans 5 s… »,
+  « Revenir » et « Envoi… » inactifs, aucune erreur affichée, puis « ✓ Mail de refus / absence envoyé » (statut, rendez-vous annulé) ; (B) la question du
+  lien du compte rendu porte l'attente (« Annuler » / « Envoi… » inactifs), puis « ✓ C'est fait — Le lien du compte rendu est parti à : … » ; (C) la carte
+  du compte : l'attente sous « Pas encore activé », le bouton « Envoi… », puis « Mail renvoyé à … » ; 390 px sans débordement (thème sombre du compte). Seules
+  erreurs de console : les `ERR_CONNECTION_REFUSED` des coupures simulées.
+- **Choix à connaître** : la clé n'est reprise que si le serveur n'a JAMAIS répondu (`limite`) ; une réponse (succès, refus) ou un « Arrêter » = le
+  prochain clic fabrique une clé neuve. Les aperçus et récapitulatifs (lecture) ne passent jamais par la garde. Pour les gestes qui créent des données ET
+  envoient (préavis, sortie, création d'un bien, compromis, tâche…), la garde porte sur l'ENSEMBLE écriture + mails : une reprise rejoue la réponse de la
+  première fois sans rien recréer. La réponse d'une création de compte est rédigée dans la table (le mot de passe temporaire n'y dort jamais) ; rejouée,
+  elle rend `motDePasseTemporaire: null` et l'écran le dit. Le signal « non abouti » porte le libellé du geste (« Demande de pièces à la mairie (dossier
+  n° 12) », « Annulation de la tâche … », « Mail « Nouvelle location » à ADHOC & MONGA … ») pour l'alerte à l'administrateur.
+- ⚠️ **Incident à connaître (agent, 17/12, nuit)** : un `pgrep -fl` lancé pour retrouver le serveur de recette a affiché, dans la sortie d'un outil de
+  l'agent, la ligne de commande d'un processus qui portait la valeur de `GOOGLE_DRIVE_REFRESH_TOKEN`. Rien n'a été copié ni conservé ; à Arno de décider
+  s'il fait tourner ce jeton. Ne plus utiliser `pgrep -fl` (lister par `pgrep -l` / le port).
+- **Reste à Arno** : les scripts `.captures/migrations-570-573/` (inchangés : aucune migration nouvelle) avant la mise en production ; puis la mise en
+  production de `6b7a92f9` à `117d015f` (570 à 573) ; un essai sur un vrai iPhone d'un geste coupé (couper le Wi-Fi juste après « Confirmer et envoyer » : la
+  ligne d'attente, puis l'envoi au retour du réseau).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -3435,6 +3525,11 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
 
 ### Prochaine action immédiate
 
+- **🔴 La clé par geste pour TOUS les autres mails (17/12, matin, `2a3ababa` → `117d015f`) : en recette seulement**, AUCUNE migration nouvelle (la 573
+  est réutilisée ; prochain numéro libre toujours 574) ; à mettre en production avec 570-573 quand Arno le décidera (les scripts
+  `.captures/migrations-570-573/` sont inchangés). L'inventaire des gestes couverts et des non couverts (avec leur raison), les contrôles et les 13
+  captures de la coupure simulée : la section « 17/12/2026 (matin) ». ⚠️ À décider par Arno : la rotation de `GOOGLE_DRIVE_REFRESH_TOKEN` (l'incident
+  est consigné dans cette section).
 - **Le contrôle des annexes en production (16/12, 11h50)** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
   `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-annexes-en-logement-lecture-seule.sh` ; la sortie se range à côté du script. Elle confirme
   la cause sur le 549 (catégories, liens d'annexe, journal) et liste les données mal classées : s'il y en a, préparer le script de correction rejouable
