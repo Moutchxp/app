@@ -43,7 +43,8 @@ puis, le même soir, les décisions d'Arno sur ce lien : liens des relances ouve
 deux itests alignés (recette) — § 3 et § 6 ; puis à 21h04, la relève avant/après « Mail coupé », d'après les journaux de production (lecture
 seule) — § 3 et § 6 ; puis, le même soir, la fiche du bien (Gestion) : le bloc « Suivis et historiques » — une ligne « Suivi … » par suivi utilisé,
 avec la boîte mail de son module, puis les tâches, la gestion du bien et les modifications de la fiche (recette, aucune migration) — § 2, § 3 et § 6 ;
-puis la décision d'Arno : les trois bandes restées sous le bloc y entrent, plus aucune bande hors de lui (recette) — § 3 et § 6.
+puis la décision d'Arno : les trois bandes restées sous le bloc y entrent, plus aucune bande hors de lui (recette) — § 3 et § 6 ; puis deux retouches
+d'Arno : 12 px au-dessus du bloc, un libellé lisible pour chaque mail de la Location (recette) — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -2873,7 +2874,8 @@ actuel ; rien sous le bloc ne doit rester hors de lui ; déplacées, rien de ret
   d'après-dépôt « X → Locataire · Annuler », un refus de déplacement, le formulaire de création d'un contact) : ce ne sont pas des blocs ni des
   catégories, mais les retours des bandes de contacts — les ranger dans un bloc replié les cacherait.
 - **Remarqué, non corrigé (antérieur au lot)** : dans « Mails de préavis, pré-visite et sortie », une ligne de sorte `digicode_gestion` affiche ce nom
-  technique (le libellé manque dans `LIBELLE_AVIS`, `HistoriqueEnvoisLocation.tsx`).
+  technique (le libellé manque dans `LIBELLE_AVIS`, `HistoriqueEnvoisLocation.tsx`). → **Corrigé à la demande d'Arno** (§ 3, « 17/12/2026 (soir, 6) »,
+  `c15f2286`).
 - **Vérification à l'écran** (`.captures/suivis-historiques/ecran-bandes.mjs`, sortie `ecran-bandes.sortie.txt`, captures `A7-*`, `C1-*`) : **20 contrôles
   OK**, 0 KO, aucune écriture, aucune erreur de console. Bien d'essai 854, 1 280 et 390 px, clair et sombre : le bloc replié juste sous « Non affectés »,
   AUCUNE bande après lui ; déplié : « Suivi Entretiens », « Suivi Assurance locataire », « Suivi Taxe foncière », puis l'« Historique de gestion du
@@ -2882,6 +2884,30 @@ actuel ; rien sous le bloc ne doit rester hors de lui ; déplacées, rien de ret
 - **Contrôles** : `npm test` ENTIER vert — **2 277 fichiers, 32 768 tests, 21 ignorés** (127 s, `tsc` compris) ; golden **11/11** ; `npm run verif:build` ✅
   (Turbopack 53 s, webpack 78 s, migrations rejouées 9 s ; `.captures/verif-build/2026-12-17-2324-*`) ; preuve de construction `/admin/login` 200 sans
   erreur. Mac éveillé (`caffeinate`), sur secteur.
+
+### 17/12/2026 (soir, 6) — Deux retouches d'Arno sur la fiche du bien (recette uniquement, FAIT — aucune migration)
+
+1. Arno : « il faut détacher de quelques pixels la ligne Suivis et historiques du bloc des lignes au-dessus » (environ 12 px entre « Non affectés » et le
+   bloc ; rien d'autre ne bouge). 2. Dans « Mails de préavis, pré-visite et sortie », remplacer le nom technique « digicode_gestion » par un intitulé
+   lisible (le libellé déjà utilisé ailleurs pour ce mail s'il existe) ; vérifier qu'aucun autre type de mail n'affiche de nom technique.
+
+- **Commits** (hash recopiés de `git log`), un par point :
+  - **`e8b24aca` style(gestion): Détache de 12 px la ligne « Suivis et historiques »** — MESURÉ d'abord : les bandes se touchaient (0 px ;
+    `.hdb-groupe{margin:0}` l'emporte sur `.hdb-groupe--bande{margin-top:8px}`). Une règle à deux classes, `.hdb-groupe.sdh{margin-top:12px}`
+    (`CSS_SUIVIS_ET_HISTORIQUES`), ne vise que le bloc : ses lignes (`sdh-suivi`), les bandes des contacts et le reste ne bougent pas ;
+  - **`c15f2286` fix(gestion): Donne un libellé lisible à chaque mail de la Location** — deux sortes sans libellé : `digicode_gestion` → « Changement de
+    digicode (mail à la Gestion) » (« Mail à la Gestion » est le nom que l'écran Digicodes donne à ce mail ; la famille de ses voisins « Changement de
+    digicode (…) ») ; `rdv_annulation_locataires` (502, aucun en recette) → « Rendez-vous annulé (locataires) ». `LIBELLE_AVIS` est typé
+    `Record<SorteMailAvis, string>` : une sorte nouvelle sans libellé ne compile plus ; une sorte inconnue de ce code dit « Mail de la Location »
+    (`libelleMailAvis`), jamais son nom technique. Épreuve : la liste des sortes de la DERNIÈRE migration qui pose `gestion_location_mail_avis_sorte_check`,
+    chacune avec un libellé lisible. La bande « Envois ADHOC & MONGA » n'a qu'une phrase, sans nom technique.
+- **Vérification à l'écran** (`.captures/suivis-historiques/ecran-retouches.mjs`, sortie `ecran-retouches.sortie.txt`, captures `R1-*`, `R2-*`) : **30 contrôles
+  OK**, 0 KO, aucune écriture, aucune erreur de console. Biens _TEST 854 et 449, 1 280 et 390 px, clair et sombre : 12 px mesurés entre « Non affectés » et
+  le bloc, 0 px entre les bandes de contacts (comme avant) ; bien 449 : 46 mails de préavis, pré-visite et sortie, AUCUN libellé technique, ses 11 mails à
+  la Gestion disent « Changement de digicode (mail à la Gestion) » ; 390 px sans débordement.
+- **Contrôles** : `npm test` ENTIER vert avant chaque commit — au dernier, **2 277 fichiers, 32 771 tests, 21 ignorés** (128 s, `tsc` compris) ; golden
+  **11/11** ; `npm run verif:build` ✅ (Turbopack 52 s, webpack 77 s, migrations rejouées 9 s ; `.captures/verif-build/2026-12-17-2346-*`) ; preuve de
+  construction `/admin/login` 200 sans erreur. Mac éveillé (`caffeinate`), sur secteur.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -3250,6 +3276,13 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 ---
 
 ## 6. État courant & prochaine action
+
+### Dépôt (17/12/2026, soir, 6)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit les deux retouches d'Arno (§ 3, « 17/12/2026 (soir, 6) ») : **`e8b24aca`**,
+  **`c15f2286`** — après la passation `7df7fd52`. `origin/main` = **`7312700d`** : **21 commits en avance, NON poussés**. Aucune migration : 574 et 575 en
+  recette seulement, production à la 573, **prochain numéro libre : 576**.
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
 
 ### Dépôt (17/12/2026, soir, 5)
 
@@ -3949,11 +3982,11 @@ Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en pr
 
 ### Prochaine action immédiate
 
-- **🔴 La fiche du bien : « Suivis et historiques » (17/12, soir, 4 et 5 — § 3) : en recette seulement, 4 commits non poussés (`a3de8f72`, `e9631e6d`,
-  `4c3e5111`, `a3cb5a47`), AUCUNE migration.** Les trois bandes qui restaient sous le bloc y sont entrées (décision d'Arno, « tous les blocs/catégories en
-  dessous de Non affectés ») : plus aucune bande hors du bloc. À Arno : ① regarder la fiche du bien d'essai 854 « 1 rue _TEST Suivis et historiques »
-  (Gestion › annuaire) et les captures `.captures/suivis-historiques/` ; ② part en production avec le reste, sans geste de plus (aucune migration, aucun
-  réglage) ; ③ à décider s'il le veut : le libellé manquant `digicode_gestion` des « Mails de préavis, pré-visite et sortie » (antérieur, non corrigé).
+- **🔴 La fiche du bien : « Suivis et historiques » (17/12, soir, 4 à 6 — § 3) : en recette seulement, 6 commits non poussés (`a3de8f72`, `e9631e6d`,
+  `4c3e5111`, `a3cb5a47`, `e8b24aca`, `c15f2286`), AUCUNE migration.** Toutes les bandes sous « Non affectés » sont dans le bloc (décision d'Arno, « tous
+  les blocs/catégories en dessous de Non affectés ») ; le bloc est détaché de 12 px ; chaque mail de la Location a un libellé lisible. À Arno : ① regarder
+  les fiches des biens d'essai 854 « 1 rue _TEST Suivis et historiques » et 449 « 7 rue _TEST Digicode » (Gestion › annuaire) et les captures
+  `.captures/suivis-historiques/` ; ② part en production avec le reste, sans geste de plus (aucune migration, aucun réglage).
 - **🔴 Le lien du « Complément propriétaire » (17/12, soir et soir 2 — § 3) : en recette seulement, migrations 574 ET 575, non poussés** (`f7f6d018` →
   `22feb12d` et sa passation `237ab64b` ; puis les décisions d'Arno : `4e5c37fe` → `b1e03ef4` et leur passation `eafddb38`). Les trois questions du lot du
   soir sont RÉPONDUES par Arno et appliquées (liens des relances ouverts, lien masqué dans la copie gardée, téléphone remis — § 3, « 17/12/2026 (soir,
