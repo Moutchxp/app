@@ -2517,7 +2517,8 @@ la recette est celui de la production (empreintes sha256/8) ; ④ préparer la m
   de l'agent par extraction des NOMS seuls : **une seule variable affichée, `GOOGLE_DRIVE_REFRESH_TOKEN`**, le 17/12 à 5 h 34 (session
   `ed1574ed…`, `--- processus next dev ?`) et déjà le **13/11/2026** (session `7168a4fc…`, passé inaperçu). Ces deux journaux
   (`~/.claude/projects/-Users-macbookprom4arnaud-sansvisavis-app/{ed1574ed-0db4-43a8-affd-5155fc1c6000,7168a4fc-f416-4e35-b0b1-c4e54e00b696}.jsonl`)
-  portent encore la valeur : à purger après la révocation (sur accord d'Arno). Aucun processus vivant ne la porte plus en argument.
+  portent encore la valeur : à purger après la révocation (sur accord d'Arno) — **caduc : décision d'Arno du 17/12 midi, aucune purge**
+  (section « 17/12/2026 (midi) »). Aucun processus vivant ne la porte plus en argument.
   **`0e5d689b` fix(ops): Refuse pgrep -fl et liste les processus sans afficher un secret** : `scripts/processus-sans-secrets.sh` (pid, ppid, durée,
   nom ; `--args` MASQUÉ ; `--port N` par lsof ; `--masquer` en filtre — jamais `pgrep -fl` ni `ps -E`), `scripts/garde-processus.mts` (hook
   PreToolUse Bash : refuse `pgrep -fl`/`-lf`, `ps aux`, `ps -ef`, `ps -E`, `ps -O`, `ps -o command`, `ps` nu ; laisse `pgrep -f`, `pgrep -l`,
@@ -2561,6 +2562,72 @@ la recette est celui de la production (empreintes sha256/8) ; ④ préparer la m
   `sudo -u postgres psql` sans mot de passe) ; `app/scripts/drive-autoriser.ts` imprime toujours le nouveau jeton en clair dans le terminal
   (proposition, non faite : l'écrire dans un fichier à 600 et n'afficher que l'empreinte) ; purger les deux journaux de session après la
   révocation ; `chmod 600 .env` sur le Mac (lisible par tous aujourd'hui).
+
+### 17/12/2026 (midi) — LOT « Jeton Drive : finitions décidées » (recette uniquement, FAIT — la rotation reste À FAIRE PAR ARNO CE SOIR)
+
+Six décisions d'Arno (17/12, midi), après `2-empreinte-production.sh` lancé par lui à 09 h 10 : **production `b156b8aa` = recette** → le
+remplacement se fait aux deux endroits ce soir. La marche à suivre complète est `.captures/drive-jeton/PROCEDURE.md` (réécrite, point ⑥).
+Règles tenues : recette uniquement, aucun ssh, aucune mise en production, pas de push, aucun secret lu ni affiché (le `.env` n'a été
+ni lu ni modifié ; seuls ses droits ont été regardés), aucune donnée modifiée.
+- **① `drive:autoriser` n'affiche plus JAMAIS le jeton — `2f423e39` feat(permis): Enregistre le jeton Drive sans jamais l'afficher (npm run
+  drive:autoriser)** : `app/lib/permis/driveEnregistrerJeton.ts` — `remplacerVariableEnv` (la seule ligne `GOOGLE_DRIVE_REFRESH_TOKEN=`
+  remplacée à sa place, `export` et CRLF tolérés, doublons réduits à un, ajoutée si absente, tout le reste rendu octet pour octet),
+  `enregistrerJetonDrive` (sauvegarde horodatée du `.env` vérifiée octet pour octet → `.env` → fichier production, les trois à droits 600 ;
+  refus sans rien écrire si valeur vide, sur deux lignes, ou `.env` absent), `texteEnregistrement` (« jeton enregistré, empreinte sha256/8 =
+  … » + chemins, jamais la valeur). Dépôt dans `.captures/drive-jeton/` (ignoré par git) : `env-recette-avant-<date>.env` (sauvegarde) et
+  `jeton-production-<date>.env` (une ligne, lu puis effacé par le script de remplacement en production). Épreuves
+  `driveEnregistrerJeton.test.ts` (.env fictifs en dossier temporaire ; l'empreinte rendue recoupée avec `scripts/empreinte-variable.sh` sur
+  les fichiers écrits ; le CLI n'imprime jamais `refresh_token`). `app/scripts/drive-autoriser.ts` annonce dès le départ où il écrira.
+  **Nouveau script ARNO `.captures/drive-jeton/5-remplacer-production.sh` ([--essai])** : UNE connexion ssh (BatchMode), la valeur passe par
+  l'ENTRÉE STANDARD de ssh (jamais en argument ni à l'écran), sur le serveur sauvegarde `shared/.env.avant-jeton-<date>` à 600, remplacement
+  de la seule ligne (même inode : `current/.env` → `shared/.env`), contrôle de l'empreinte et du nombre de lignes AVANT d'écraser,
+  `sudo -n systemctl restart svav-next` (sinon la commande `ssh -t` à lancer est affichée), confirmation « OUI » avant d'écrire, fichier local
+  effacé après `FAIT`, sinon conservé à 600. Éprouvé en local SANS ssh sur de faux fichiers (`DRIVE_JETON_ESSAI_LOCAL`, même commande mot pour
+  mot : `essais-locaux-2026-12-17.txt` — essai, application, déjà en place). **`3-revoquer-ancien-jeton.sh`** lit désormais la ligne
+  `GOOGLE_DRIVE_REFRESH_TOKEN` d'une sauvegarde de `.env` entier (la dernière, comme dotenv), à défaut la première ligne non vide : Arno n'a
+  plus à recopier l'ancienne valeur nulle part (éprouvé : sauvegarde entière, valeur nue, contenu sans forme de jeton → refus).
+- **② `chmod 600` sur le `.env` du Mac** : étape 2.4 de PROCEDURE.md, lancée par Arno (le CLI met déjà à 600 le `.env` qu'il réécrit) ;
+  l'agent ne l'a pas fait — le `.env` est toujours `-rw-r--r--` à cette heure.
+- **③ `deploy/maj/serveur.sh` (3 `psql "$DATABASE_URL"`) et les scripts `.captures/maj/*.sh`** : on n'y touche PAS avant la mise en production
+  de ce soir → chantier **« après la mise en production »** (§ 6, « Prochaine action immédiate »). L'exception nommée du garde
+  `secretsEnArgument.guard.test.ts` reste telle quelle.
+- **④ Journaux de session portant l'ancienne valeur** (`ed1574ed…`, `7168a4fc…`) : **aucune suppression** ; l'ancien jeton sera révoqué, ils
+  deviennent inoffensifs. La proposition de purge est retirée de PROCEDURE.md ; la mention « à purger » de la section précédente est marquée caduque.
+- **⑤ Garde-fou Claude Code — `75705506` feat(ops): Installe le garde processus dans settings.local.json sans rien retirer
+  (scripts/installer-garde-processus.mts)** : `.captures/drive-jeton/4-installer-garde.sh` (ARNO, Terminal de macOS ; vérifie Node ≥ 22.18)
+  appelle `scripts/installer-garde-processus.mts` : sauvegarde horodatée (copie dans `.captures/drive-jeton/` — le fichier
+  `.claude/settings.local.json` est ignoré par git via `~/.config/git/ignore`, une copie à côté salirait `git status`), ajout des 4 règles
+  `deny` (`Bash(pgrep -fl*)`, `Bash(pgrep -lf*)`, `Bash(ps aux*)`, `Bash(ps -ef*)`) et du hook `PreToolUse` (Bash) →
+  `scripts/garde-processus.mts` s'ils manquent, SANS rien retirer ni réordonner, relecture et vérification du JSON écrit (chaque règle
+  allow/ask/deny d'avant encore là, les autres clés inchangées, les ajouts présents) ; si elle échoue, la sauvegarde est REMISE et le script le
+  dit (code 1) ; sinon « GARDE INSTALLÉE » ; relancé : « déjà en place », rien réécrit. Épreuves `app/lib/ops/installerGardeProcessus.test.ts`
+  (fusion pure, vérification, copies en dossier temporaire — dont une copie du vrai fichier de ce Mac quand il existe, l'original jamais
+  touché —, échec simulé → remise, lancé par node). Éprouvé aussi par le `.sh` sur une copie du vrai fichier : 5 ajouts, JSON valide (`jq -e`),
+  diff = ajouts seulement, original intact (`essai-local-4-installer-garde-2026-12-17.txt`).
+- **⑥ `.captures/drive-jeton/PROCEDURE.md` réécrite** — ordre final pour ce soir, chaque commande en entier, Terminal de macOS (Cmd+N, `whoami`) :
+  ① `4-installer-garde.sh` (une fois) ; ② `npm run drive:autoriser` = nouveau jeton + remplacement en recette, `chmod 600 .env`, relance de
+  la recette, `npm run drive:verifier` ; ③ `5-remplacer-production.sh --essai` puis sans, puis `2-empreinte-production.sh` ; ④ `drive:verifier`
+  des DEUX côtés (production : après la mise en production de ce soir, `node node_modules/tsx/dist/cli.mjs app/scripts/drive-verifier-jeton.ts`
+  dans `current/` ; avant elle : le journal de la veille) ; ⑤ `3-revoquer-ancien-jeton.sh --essai` puis sans, sur
+  `env-recette-avant-<date>.env` (l'empreinte lue doit être `b156b8aa`), puis `drive:verifier` une dernière fois ; ⑥ rien à purger.
+- **Rouge PRÉ-EXISTANT réparé — `9d2df91e` fix(scripts): Reformule un commentaire du listeur que le garde « secret en argument » prenait pour
+  une option --token** : `scripts/processus-sans-secrets.sh:24` portait l'exemple `# --token x` en commentaire de fin de ligne (dans le
+  programme perl, pas une ligne de commentaire shell) ; le garde `secretsEnArgument.guard.test.ts`, qui relit les fichiers SUIVIS par git,
+  le prenait pour un secret en option. Rouge depuis le commit `0e5d689b`, **invisible au `npm test` de 08 h 41** : le fichier n'était pas
+  encore dans l'index (`git ls-files` ne le voyait pas) — les quatre commits du matin datent de 08 h 44. Leçon : un garde qui relit
+  `git ls-files` ne voit un fichier neuf qu'une fois `git add` fait ; ajouter avant le contrôle de fin. Le masque lui-même est inchangé.
+- **Suite docs — `8f141a79` docs(audit): Marque la part Drive de F14 corrigée** (`docs/AUDIT_SECURITE_2026-12.md` : la part « le script
+  d'autorisation Drive affiche le jeton » est corrigée par `2f423e39` ; la règle des 12 caractères de `admin` reste une proposition).
+- **Contrôles** : `npm test` ENTIER vert (**2 268 fichiers, 32 702 tests, 21 ignorés**, 127,7 s ; `.captures/drive-jeton/npm-test-2026-12-17-0936.log`) ;
+  golden **11/11** (`pipeline.itest.ts` sur la base du `.env`, sans `DATABASE_URL` posée) ; `npm run verif:build` ✅ (Turbopack 53 s, webpack 79 s,
+  migrations rejouées sur base vide 10 s ; `.captures/verif-build/2026-12-17-0937-*.log`, `tsconfig.json` remis à l'identique) ; ESLint 0 erreur sur
+  les 5 fichiers TS touchés ; `bash -n` des trois scripts `.captures/drive-jeton/{3,4,5}-*.sh` ; les gardes `secretsEnArgument` et `collecteTests`
+  relancés APRÈS `git add` des fichiers neufs. Rien n'a été poussé. Fichiers de travail de l'agent effacés (scratchpad de la session ; la
+  sauvegarde produite par l'essai de l'installateur sur la copie retirée de `.captures/drive-jeton/`).
+- **Reste à Arno (ce soir, dans l'ordre de PROCEDURE.md)** : ① `4-installer-garde.sh` puis `/hooks` ; ② `npm run drive:autoriser`, `chmod 600 .env`,
+  relance de la recette, `npm run drive:verifier` ; ③ `5-remplacer-production.sh --essai` puis sans, `2-empreinte-production.sh` ; ④ `drive:verifier` des
+  deux côtés (production après la mise en production de ce soir) ; ⑤ `3-revoquer-ancien-jeton.sh --essai` puis sans, sur `env-recette-avant-<date>.env`,
+  puis `drive:verifier` ; ⑥ rien à purger. Puis, et seulement après la mise en production : le chantier `deploy/maj/serveur.sh` / `.captures/maj`.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -3590,13 +3657,20 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   est réutilisée ; prochain numéro libre toujours 574) ; à mettre en production avec 570-573 quand Arno le décidera (les scripts
   `.captures/migrations-570-573/` sont inchangés). L'inventaire des gestes couverts et des non couverts (avec leur raison), les contrôles et les 13
   captures de la coupure simulée : la section « 17/12/2026 (matin) ».
-- **🔴 Le jeton Drive affiché par `pgrep -fl` (17/12, matin, 2 — `0e5d689b` → `bdddff51`) : en recette seulement, aucune migration.** Cause
-  établie et prouvée (section « 17/12/2026 (matin, 2) ») ; listeur sûr, garde hook, aide psql, empreinte, `npm run drive:verifier`, PROCEDURE.
-  **À faire par Arno, dans l'ordre** : ① coller le hook et les 4 règles `deny` dans `.claude/settings.local.json` (annexe de
-  `.captures/drive-jeton/PROCEDURE.md` — l'agent n'a pas le droit d'écrire ce fichier) ; ② `bash .captures/drive-jeton/2-empreinte-production.sh`
-  (Terminal de macOS, lecture seule) et comparer à l'empreinte de la recette `b156b8aa` ; ③ dérouler PROCEDURE.md : nouveau jeton, recette,
-  production, vérification, puis seulement révocation de l'ancien (`3-revoquer-ancien-jeton.sh`). Interdits désormais : `pgrep -fl`, `ps aux`,
-  `ps -ef` sans masquage → `scripts/processus-sans-secrets.sh`.
+- **🔴 Le jeton Drive affiché par `pgrep -fl` (17/12, matin, 2 — `0e5d689b` → `bdddff51` ; finitions de midi — `2f423e39`, `9d2df91e`,
+  `75705506`, `8f141a79`) : en recette seulement, aucune migration ; la ROTATION se fait CE SOIR, par Arno.** Production = recette (`b156b8aa`, établi
+  à 09 h 10) → remplacement aux deux endroits. **Tout est dans `.captures/drive-jeton/PROCEDURE.md`, à dérouler dans l'ordre, Terminal de
+  macOS (Cmd+N, `whoami`)** : ① `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/drive-jeton/4-installer-garde.sh` (le garde de
+  l'agent, une fois) ; ② `cd /Users/macbookprom4arnaud/sansvisavis/app && npm run drive:autoriser` (nouveau jeton ÉCRIT dans le `.env`, jamais
+  affiché ; sauvegarde et fichier production à 600 dans `.captures/drive-jeton/`), `chmod 600 .env`, relance de la recette, `npm run
+  drive:verifier` ; ③ `5-remplacer-production.sh --essai` puis sans (une connexion ssh, valeur par l'entrée standard), `2-empreinte-production.sh` ;
+  ④ `drive:verifier` des deux côtés (production : après la mise en production de ce soir) ; ⑤ seulement ensuite `3-revoquer-ancien-jeton.sh
+  --essai` puis sans, sur `env-recette-avant-<date>.env` (empreinte lue = `b156b8aa`), puis `drive:verifier` ; ⑥ rien à purger (journaux de
+  session conservés : décision du 17/12 midi). Interdits désormais : `pgrep -fl`, `ps aux`, `ps -ef` sans masquage → `scripts/processus-sans-secrets.sh`.
+- **Chantier « APRÈS la mise en production de ce soir » (décision d'Arno du 17/12 midi — pas avant)** : `deploy/maj/serveur.sh` (3
+  `psql "$DATABASE_URL"`, exception nommée et comptée dans `app/lib/garde/secretsEnArgument.guard.test.ts`) et les scripts `.captures/maj/*.sh`
+  qui font `psql "$DATABASE_URL"` DANS la commande ssh : passer par `psql_sans_secret` (`scripts/psql-sans-secret.sh`) ou par
+  `sudo -u postgres psql` sans mot de passe — à éprouver sur le serveur avant d'être adopté ; retirer alors l'exception du garde.
 - **Le contrôle des annexes en production (16/12, 11h50)** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
   `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-annexes-en-logement-lecture-seule.sh` ; la sortie se range à côté du script. Elle confirme
   la cause sur le 549 (catégories, liens d'annexe, journal) et liste les données mal classées : s'il y en a, préparer le script de correction rejouable
