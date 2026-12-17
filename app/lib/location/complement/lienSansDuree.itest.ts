@@ -46,7 +46,7 @@ const { Client } = await import('pg');
 const { genererJeton, signerCsrf } = await import('./jeton');
 const { afficher, envoyer } = await import('./pagePublique');
 const { fonctionsPubliques } = await import('./publicRepo');
-const { jourParis, MESSAGE_DEJA_TRANSMIS, MESSAGE_DEMANDE_INACTIVE, MESSAGE_LIEN_REMPLACE, MESSAGE_MERCI, MESSAGE_NEUTRE, PHRASE_MODIFICATION, PHRASE_TRANSMETTRE } = await import('./rendu');
+const { jourParis, MESSAGE_DEJA_TRANSMIS, MESSAGE_DEMANDE_INACTIVE, MESSAGE_MERCI, MESSAGE_NEUTRE, PHRASE_MODIFICATION, PHRASE_TRANSMETTRE } = await import('./rendu');
 const { classerDemande } = await import('./suiviRepo');
 const { envoyerRelance } = await import('./traitementRepo');
 type DepsPage = import('./pagePublique').DepsPage;
@@ -184,7 +184,7 @@ describe('🔴🔴 (Arno, 17/12/2026) le lien sans durée de vie, fermé après 
     expect(e.journal).toContain('envoi:echec_close');
   });
 
-  it('une RELANCE (le vrai code) pose un nouveau lien SANS échéance (« infinity ») ; l’ancien est remplacé — sa page le dit — et le mail ne parle d’aucune durée', async () => {
+  it('une RELANCE (le vrai code) pose un nouveau lien SANS échéance (« infinity ») ; 🔴🔴 (575) l’ancien RESTE OUVERT (son formulaire) ; le mail ne parle d’aucune durée', async () => {
     const { jeton: ancien, demande } = await nouvelleDemande("now() + interval '30 days'");
     await c.query('RESET ROLE');
     const mails: MailComplement[] = [];
@@ -192,11 +192,11 @@ describe('🔴🔴 (Arno, 17/12/2026) le lien sans durée de vie, fermé après 
       envoyer: async (m) => { mails.push(m); return { ok: true as const, a: m.a, redirige: false, simule: true as const, gmailId: null }; } });
     expect(r).toEqual({ etat: 'ok' });
     const e = await etat(demande);
-    expect(e.jetons).toEqual([{ ferme_motif: 'remplace', infini: false }, { ferme_motif: null, infini: true }]);
+    expect(e.jetons).toEqual([{ ferme_motif: null, infini: false }, { ferme_motif: null, infini: true }]);
     expect(mails).toHaveLength(1);
     expect(`${mails[0]!.texte} ${visible(mails[0]!.html)}`).not.toMatch(/\b\d+\s*jours?\b|valable|expir|échéance|durée/i);
     await c.query('SET LOCAL ROLE svav_complement');
     const g = await afficher(get(ancien), ancien, depsReelles());
-    expect([g.status, (await g.text()).includes(MESSAGE_LIEN_REMPLACE)]).toEqual([410, true]);
+    expect([g.status, (await g.text()).includes('<form method="post"')]).toEqual([200, true]);
   });
 });

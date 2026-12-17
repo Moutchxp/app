@@ -55,13 +55,14 @@ export interface PieceDeposee { cle: string; nom: string; type: string; taille: 
  */
 /**
  * L'état d'un lien qui n'ouvre plus le formulaire (561 ; 🔴🔴 563, Arno 15/12/2026 : un lien fermé AUTREMENT que par la réponse se dit tel) — 'deja_recu' (une
- * réponse l'a fermé), 'remplace' (un lien plus récent : une relance), 'close' (la demande close par le service gestion), 'limite', 'invalide'
- * (inconnu). `recuLe` : la date de l'état — réception ou fermeture (le nom vient de la 561).
- * 🔴🔴 (Arno, 17/12/2026) plus d'état « expiré » : un lien n'a plus d'échéance (574) — une base d'avant la 574 qui le rendrait encore : 'invalide' (page neutre).
+ * réponse l'a fermé), 'close' (la demande close par le service gestion), 'limite', 'invalide' (inconnu). `recuLe` : la date de l'état — réception ou
+ * fermeture (le nom vient de la 561).
+ * 🔴🔴 (Arno, 17/12/2026) plus d'état « expiré » : un lien n'a plus d'échéance (574) ; plus d'état « remplacé » : les liens des mails précédents restent
+ * ouverts jusqu'à la première réponse (575) — une base d'avant qui rendrait encore l'un ou l'autre : 'invalide' (page neutre).
  */
-export type EtatLien = 'deja_recu' | 'limite' | 'invalide' | 'close' | 'remplace';
+export type EtatLien = 'deja_recu' | 'limite' | 'invalide' | 'close';
 export interface StatutLien { etat: EtatLien; recuLe: Date | null }
-const ETATS_LIEN: ReadonlySet<string> = new Set<EtatLien>(['deja_recu', 'limite', 'close', 'remplace']);
+const ETATS_LIEN: ReadonlySet<string> = new Set<EtatLien>(['deja_recu', 'limite', 'close']);
 /** 🔴🔴 (Arno, 15/12/2026) les coordonnées de la gestion montrées au propriétaire en cas d'incident (migration 561 ; Location › Paramètres). */
 export interface ContactGestion { telephone: string | null; email: string | null }
 

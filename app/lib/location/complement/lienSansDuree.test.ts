@@ -6,7 +6,7 @@ import { afficher, envoyer, type DepsPage } from './pagePublique';
 import { fonctionsPubliques, type LecturePublique, type StatutLien } from './publicRepo';
 import { htmlDemande, texteDemande, type DonneesMailDemande } from './mails';
 import { ADRESSE_GESTION_DEFAUT, MESSAGE_DEJA_TRANSMIS, MESSAGE_DEMANDE_INACTIVE, MESSAGE_MERCI, pageArret, pageArretFait, pageDejaRecu, pageDemandeInactive,
-  pageEchec, pageFormulaire, pageLienRemplace, pageLimite, pageMerci, pageNeutre, pageNonTransmise } from './rendu';
+  pageEchec, pageFormulaire, pageLimite, pageMerci, pageNeutre, pageNonTransmise } from './rendu';
 
 /**
  * ══ 🔴🔴 LE LIEN DU COMPLÉMENT PROPRIÉTAIRE : SANS DURÉE DE VIE, FERMÉ APRÈS L'ENVOI (Arno, 17/12/2026) ═════════════════════════════════════════════════════
@@ -181,11 +181,11 @@ describe('🔴🔴 la demande fermée par l’agence, sans envoi du propriétair
 });
 
 describe('🔴🔴 plus jamais le mot « close » sur une page du propriétaire', () => {
-  it('aucune page — neutre, formulaire, merci, lien servi, demande inactive, lien remplacé, envoi non transmis, limite, échec, arrêt des rappels', () => {
+  it('aucune page — neutre, formulaire, merci, lien servi, demande inactive, envoi non transmis, limite, échec, arrêt des rappels', () => {
     const le = new Date('2026-12-17T11:10:00Z');
     const pages: Record<string, string> = {
-      neutre: pageNeutre(), merci: pageMerci(), servi: pageDejaRecu(le, CONTACT), inactive: pageDemandeInactive(CONTACT), remplace: pageLienRemplace(le, CONTACT),
-      nonTransmiseInactive: pageNonTransmise('close', le, CONTACT), nonTransmiseRemplace: pageNonTransmise('remplace', le, CONTACT), limite: pageLimite(CONTACT),
+      neutre: pageNeutre(), merci: pageMerci(), servi: pageDejaRecu(le, CONTACT), inactive: pageDemandeInactive(CONTACT),
+      nonTransmiseInactive: pageNonTransmise(CONTACT), limite: pageLimite(CONTACT),
       echec: pageEchec(CONTACT), arret: pageArret({ action: '/complement/J/arret', csrf: 'x', lienSaisie: '/complement/J', manquants: ['Téléphone'] }),
       arretFait: pageArretFait({ lienSaisie: '/complement/J' }),
       formulaire: pageFormulaire({ ...LECTURE, action: '/complement/J', actionArret: '/complement/J/arret', csrf: 'x' }),

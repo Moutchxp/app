@@ -19,17 +19,16 @@ export const LIBELLE_ECHEC: Record<EchecEnvoi, string> = {
   echec_inattendu: 'une erreur inattendue du serveur',
   // 🔴🔴 (563) un envoi sur un lien fermé autrement que par sa réponse : rien n'est enregistré, et CE lien ne resservira pas
   echec_close: 'la demande avait été close (arrêtée, classée ou complétée) avant son envoi',
-  echec_remplace: 'son lien avait été remplacé par un lien plus récent (une relance) avant son envoi',
-  // 🔴🔴 (Arno, 17/12/2026) plus de lien expiré (aucune durée de vie, migration 574) : « echec_expire » ne s'écrit plus
+  // 🔴🔴 (Arno, 17/12/2026) plus de lien expiré (aucune durée de vie, 574) ni de lien remplacé (les liens des relances restent ouverts, 575) : « echec_expire »
+  //    et « echec_remplace » ne s'écrivent plus (un ancien échec ainsi nommé : « une cause non répertoriée »)
 };
 export const estEchecEnvoi = (r: string): r is EchecEnvoi => Object.hasOwn(LIBELLE_ECHEC, r);
 /** 🔴🔴 (563) les échecs sur un lien FERMÉ : le propriétaire ne peut pas réessayer avec ce lien. */
-const LIEN_FERME: ReadonlySet<string> = new Set<EchecEnvoi>(['echec_close', 'echec_remplace']);
+const LIEN_FERME: ReadonlySet<string> = new Set<EchecEnvoi>(['echec_close']);
 /** Ce que le propriétaire a lu, sur un lien fermé (les mots de `pageNonTransmise`), et ce qui reste à faire. */
 const VU_SUR_LIEN_FERME: Record<string, string> = {
   // 🔴🔴 (Arno, 17/12/2026) la page qu'il a lue : « … n’est plus active », et l'adresse où écrire (plus jamais « close »)
   echec_close: 'Il a lu « Vos informations n’ont pas pu être transmises au service gestion : cette demande n’est plus active », avec l’adresse de la gestion où écrire. Rien n’a été enregistré, et ce lien ne resservira pas.',
-  echec_remplace: 'Il a lu « Vos informations n’ont pas pu être transmises au service gestion : ce lien a été remplacé par un lien plus récent », et l’invitation à les renvoyer avec le lien de notre dernier message. Rien n’a été enregistré.',
 };
 
 export interface EchecASignaler { journalId: number; le: Date; raison: string }
@@ -61,7 +60,7 @@ export function mailEchecEnvoi(d: DemandeEnEchec): { objet: string; texte: strin
       : []),
     // 🔴🔴 (563) sur un lien fermé : ce qu'il a lu (le dernier), et jamais « son lien reste valable »
     ...(fermes.length > 0 ? [VU_SUR_LIEN_FERME[fermes[fermes.length - 1]!.raison]!] : []),
-    `${fermes.some((e) => e.raison !== 'echec_remplace')
+    `${fermes.length > 0
       ? 'Contactez-le, ou envoyez-lui un nouveau lien (une nouvelle demande de complément).'
       : 'Si sa réponse n’arrive pas dans l’heure, contactez-le.'} Le détail est dans le journal de la demande${d.demandeId !== null ? ` n° ${d.demandeId}` : ''}.`,
   ];

@@ -498,8 +498,8 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
   const { jeton, empreinte } = genererJeton();
   const rang = d.relances_faites + 1;
   const jetonId = await withTransaction(async (q) => {
-    // un NOUVEAU lien : l'ancien se ferme (un seul lien valable à la fois)
-    await q(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'remplace' WHERE demande_id = $1 AND ferme_le IS NULL`, [d.id]);
+    // 🔴🔴 (Arno, 17/12/2026) un NOUVEAU lien, et les liens des mails précédents RESTENT OUVERTS (plus de « lien remplacé ») : la première réponse du
+    //    propriétaire, par n'importe lequel d'entre eux, les ferme tous (la base, 553 / 560 / 575). CE QU'IL Y AVAIT : l'ancien se fermait (« remplace »).
     // 🔴🔴 (Arno, 17/12/2026) aucune durée de vie : le nouveau lien sert jusqu'à l'envoi du propriétaire (ou la clôture de la demande)
     const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, ${SQL_SANS_ECHEANCE}) RETURNING id::text`,
       [d.id, empreinte]);

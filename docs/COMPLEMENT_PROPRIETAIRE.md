@@ -276,8 +276,9 @@ Code interne (connexion normale, jamais le rôle public) :
    mail au collaborateur (copie gestion@criterimmo.fr) avec ce qui manque encore et le lien vers le suivi.
 
 Relances : la minuterie du serveur (celle des suivis de la Location, toutes les 5 min), envoi seulement de 9 h à 19 h (heure
-de Paris), jamais le dimanche, au rythme choisi, dans la limite du nombre maximum. Chaque relance porte un NOUVEAU jeton (l'ancien se
-ferme : « remplacé »). Un lien n'a AUCUNE durée de vie (Arno, 17/12/2026, migration 574 : jusque-là, 30 jours après son mail) : il sert
+de Paris), jamais le dimanche, au rythme choisi, dans la limite du nombre maximum. Chaque relance porte un NOUVEAU jeton ; les liens des
+mails précédents RESTENT OUVERTS, et la première réponse, par l'un d'eux, les ferme tous (Arno, 17/12/2026, migration 575 : jusque-là,
+l'ancien se fermait, « remplacé »). Un lien n'a AUCUNE durée de vie (Arno, 17/12/2026, migration 574 : jusque-là, 30 jours après son mail) : il sert
 jusqu'à l'envoi du propriétaire ou la clôture de la demande. Une adresse rejetée arrête les relances et prévient le collaborateur.
 ```
 
@@ -308,7 +309,7 @@ chaque geste est au journal (`location_complement_journal`).
 | « Classer définitivement » (un collaborateur, un motif) | `classerDemande` | `classee` + motif, `clos_le` | `classee` | `classer` (son compte, son motif) | « close » |
 | « Compléter », « Modifier », « Valider » / « Tout valider », « Confirmer la nouvelle date » / « Ignorer » (écart d'AGO) — quand plus rien ne reste à demander | `completerChamp`, `modifierChamp`, `validerValeurs`, `confirmerEcartAgo`, `ignorerEcartAgo` → `reclasserDemandesOuvertes` puis `classerDemandesTerminees` | `completee` (`clos_le`), puis `classee` (« Toutes les informations reçues ont été validées ») | `completee` | `completee_agence` (le compte du collaborateur), puis `classer` automatique | « close » |
 | « Refuser » une valeur | `refuserValeur` → `classerDemandesTerminees` | une demande `completee` qui retrouve un manque repasse `retour_partiel` (`clos_le` vidé) ; sinon `classee` | (déjà fermés) | `refuser` | — |
-| « Relancer maintenant », « Redemander », relance automatique | `envoyerRelance` (« Redemander » : `continuerDemande`) | plus rien à redemander : `completee` (comme ci-dessus) ; mail rejeté : `arretee` / `mail_en_erreur`, `clos_le` | l'ancien : `remplace` (un nouveau lien part) ; mail rejeté : `arretee` | `relance`, `continuer`, `completee_agence` | « lien remplacé » (ou « close ») |
+| « Relancer maintenant », « Redemander », relance automatique | `envoyerRelance` (« Redemander » : `continuerDemande`) | plus rien à redemander : `completee` (comme ci-dessus) ; mail rejeté : `arretee` / `mail_en_erreur`, `clos_le` | l'ancien : `remplace` (un nouveau lien part) — **plus depuis la 575 : les liens d'avant restent ouverts** ; mail rejeté : `arretee` | `relance`, `continuer`, `completee_agence` | « lien remplacé » — **plus depuis la 575** (ou « close ») |
 | Ouvrir l'écran Compléments | `lireSuivi` → `classerDemandesTerminees()` (toutes les demandes) | `completee` sans plus rien à valider → `classee` | ceux encore ouverts : `classee` | `classer` automatique | « close » |
 | La minuterie de la Location (toutes les 5 minutes) | `passeRelancesComplement` → `reclasserDemandesOuvertes()` puis `classerDemandesTerminees()` | plus rien à demander (la fiche a tout) : `completee`, puis `classee` | `completee` | `completee_agence` au nom de « Relances automatiques », puis `classer` automatique | « close » |
 | La création, quand le mail au propriétaire est rejeté | `creerDemande` | `arretee` / `mail_en_erreur`, `clos_le` | `arretee` | `mail_proprietaire`/`echec` | « close » |
@@ -333,7 +334,15 @@ plus `expire_le` (les liens déjà envoyés en profitent, sans qu'aucune ligne s
   demande n'est plus active. Pour nous transmettre des informations, écrivez à gestion@criterimmo.fr. » ; un ENVOI sur un tel lien :
   « Vos informations n'ont pas pu être transmises au service gestion : cette demande n'est plus active. » suivi de la même phrase.
 L'adresse est celle des coordonnées de la gestion (Location › Paramètres « Complément propriétaire », migration 561), à défaut celle de la
-gestion (`gestion@criterimmo.fr`). Le lien remplacé par une relance garde sa page.
+gestion (`gestion@criterimmo.fr`).
+
+**Décision d'Arno du 17/12/2026 (soir) : les liens des relances restent ouverts** (« il faudrait le rendre inopérant à partir du moment
+où il a été utilisé »). À une relance ou à « Redemander », les liens des mails précédents RESTENT OUVERTS — plus de page « lien remplacé » ;
+la première réponse du propriétaire, par n'importe lequel d'entre eux, les ferme tous. Migration 575 : la règle d'un lien ouvert en un
+seul endroit (`complement_public_lien_ouvert`) — un lien non fermé, ou « remplacé » (ancien code) sans réponse arrivée depuis son
+remplacement : les liens déjà « remplacés » redeviennent valables sans qu'aucune ligne soit réécrite ; une réponse arrivée depuis, par un
+autre lien, les ferme (leur page : « … nous ont bien été transmises le … », à la date de cette réponse). Une seule réponse par demande,
+quel que soit le lien : le dépôt verrouille la demande, puis relit le lien.
 
 ---
 
@@ -418,7 +427,7 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 | M8 | Rejeu après réponse | Le jeton est fermé à la première réponse, dans la même transaction que le dépôt. Un rejeu reçoit la page neutre. |
 | M9 | CSRF | Champ caché signé (HMAC-SHA-256 du jeton et de l'heure, valable 2 h), contrôle de l'en-tête `Origin` et de `Sec-Fetch-Site`. Aucun cookie de session sur la page publique. |
 | M10 | Robots | Champ piège invisible : rempli, la réponse est ignorée et journalisée. Limite de débit. |
-| M11 | Distinguer « inconnu » et « fermé » | Un lien inconnu ou modifié : une page unique et neutre (« Ce lien n'est plus valide. Contactez votre gestionnaire. »), avec le même code HTTP (404) et une durée minimale identique. Un lien qui a servi, une demande close, un lien remplacé ont leur page (561, 563), sans aucune donnée de la demande. Aucun lien n'expire (574). |
+| M11 | Distinguer « inconnu » et « fermé » | Un lien inconnu ou modifié : une page unique et neutre (« Ce lien n'est plus valide. Contactez votre gestionnaire. »), avec le même code HTTP (404) et une durée minimale identique. Un lien qui a servi et une demande close ont leur page (561, 563), sans aucune donnée de la demande. Aucun lien n'expire (574) ; les liens des relances restent ouverts jusqu'à la première réponse (575). |
 | M12 | Accès à l'admin depuis la page | Aucun lien vers /admin. Route hors de /admin, sans session. |
 | M13 | Le mail contient des données | Le mail ne liste que les RUBRIQUES à compléter, sans aucune valeur connue. Aucun commentaire interne. La copie au collaborateur porte un lien désactivé. |
 | M14 | Mails réels en recette | En recette, tous les mails partent vers a.jorel@sansvisavis.com (garde de recette existante). L'épreuve vérifie qu'aucune autre adresse n'est servie. |
@@ -432,17 +441,16 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 ### 6.1 Le jeton
 
 - Il est valide si toutes ces conditions sont vraies :
-  - il n'est pas fermé ;
+  - il n'est pas fermé (un lien « remplacé » d'avant la 575 compte comme ouvert tant qu'aucune réponse n'est arrivée depuis) ;
   - la demande est `en_attente` ou `retour_partiel` (ou arrêtée par le propriétaire lui-même : « Ne plus recevoir ces rappels »).
 - **Il n'a aucune durée de vie** (Arno, 17/12/2026 : « il ne faudrait pas de durée limite de vie du lien » ; migration 574). Jusque-là, il
   expirait 30 jours après son mail (`expire_le`, plus lue).
 - Il se ferme (détail, geste par geste : § 3.2) :
-  - à la première réponse ;
-  - quand une relance en envoie un plus récent (« remplacé ») ;
+  - à la première réponse, par lui ou par un autre lien de la même demande ;
   - si la demande est arrêtée (mail rejeté), classée ou complétée (y compris quand l'agence a tout rempli elle-même).
-- Le jeton en clair n'étant jamais gardé, **chaque relance porte un NOUVEAU lien** ; celui du mail précédent se ferme (« remplacé » : sa
-  page renvoie au dernier message). La première réponse ferme **tous** les liens encore ouverts dans la même transaction : un ancien mail
-  ne permet jamais un second envoi.
+- Le jeton en clair n'étant jamais gardé, **chaque relance porte un NOUVEAU lien** ; les liens des mails précédents **restent ouverts**
+  (Arno, 17/12/2026, migration 575 ; jusque-là, l'ancien se fermait, « remplacé »). La première réponse ferme **tous** les liens encore
+  ouverts dans la même transaction, la demande verrouillée : un ancien mail ne permet jamais un second envoi.
 - Une relance ne demande que ce qui manque encore : la liste des clés de la demande est réduite à ce qui est vide en base.
 
 ### 6.2 Le recopiage d'une réponse

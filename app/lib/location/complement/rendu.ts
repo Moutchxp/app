@@ -61,7 +61,8 @@ export const MESSAGE_DEMANDE_INACTIVE = 'Cette demande n’est plus active.';
 export const PHRASE_TRANSMETTRE = 'Pour nous transmettre des informations, écrivez à';
 /** L'adresse dite au propriétaire quand la base n'en donne aucune : la boîte de la gestion. */
 export const ADRESSE_GESTION_DEFAUT = 'gestion@criterimmo.fr';
-export const MESSAGE_LIEN_REMPLACE = 'Ce lien a été remplacé par un lien plus récent : utilisez celui de notre dernier message.';
+// 🔴🔴 (Arno, 17/12/2026) PLUS DE PAGE « LIEN REMPLACÉ » : à une relance, les liens des mails précédents restent ouverts ; la première réponse, par l'un d'eux,
+// les ferme tous (575). CE QU'IL Y AVAIT : « Ce lien a été remplacé par un lien plus récent : utilisez celui de notre dernier message. »
 /** 🔴🔴 (Arno, 15/12/2026) « indiquer que les informations n'ont pas pu être transmises au service gestion » — un envoi sur un lien fermé. */
 export const MESSAGE_NON_TRANSMISES = 'Vos informations n’ont pas pu être transmises au service gestion';
 
@@ -558,8 +559,6 @@ export function pageLimite(contact: { telephone: string | null; email: string | 
     + `<p>Si cela continue, contactez ${contactHtml(contact)}.</p></section>`);
 }
 
-const depuis = (le: Date | null): string => (le === null ? '' : ` ${dateReception(le)}`);
-
 /**
  * 🔴🔴 (Arno, 15/12/2026) la demande fermée (arrêtée, classée ou complétée par le service gestion) : le lien ne reçoit plus rien. 🔴🔴 (Arno, 17/12/2026) ses
  * mots : « Cette demande n'est plus active. Pour nous transmettre des informations, écrivez à gestion@criterimmo.fr. » — sans date, sans le mot « close ». PUR.
@@ -569,25 +568,14 @@ export function pageDemandeInactive(contact: { telephone: string | null; email: 
     + `<p>${echapper(PHRASE_TRANSMETTRE)} ${lienEmailGestion(contact)}.</p></section>`);
 }
 
-/** 🔴🔴 (Arno, 15/12/2026) un lien plus récent a été envoyé (une relance) : c'est lui qui sert. PUR. */
-export function pageLienRemplace(le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
-  return page('Lien remplacé', `<section class="cpl-accueil" data-lien-ferme="remplace"><p class="cpl-neutre">${echapper(MESSAGE_LIEN_REMPLACE)}</p>`
-    + `<p>Un nouveau lien vous a été envoyé${echapper(depuis(le))}. Si vous ne le retrouvez pas, contactez ${contactHtml(contact)}.</p></section>`);
-}
-
 /**
- * 🔴🔴 (Arno, 15/12/2026) UN ENVOI SUR UN LIEN FERMÉ — la demande close, le lien remplacé : la réponse N'EST PAS enregistrée. Le dire clairement, avec la
- * raison et quoi faire (« nous contacter ou demander un nouveau lien »). L'échec est journalisé et signalé à gestion@ (`pagePublique`). (🔴🔴 17/12/2026 : plus
- * de lien expiré, la 574.) PUR.
+ * 🔴🔴 (Arno, 15/12/2026) UN ENVOI SUR UN LIEN FERMÉ — la demande fermée par l'agence : la réponse N'EST PAS enregistrée. Le dire clairement, avec la raison et
+ * quoi faire. L'échec est journalisé et signalé à gestion@ (`pagePublique`). 🔴🔴 (Arno, 17/12/2026) « cette demande n’est plus active », et l'adresse où écrire —
+ * plus jamais « close », sans date ; plus de lien expiré (574), plus de lien remplacé (575). PUR.
  */
-export function pageNonTransmise(cause: 'close' | 'remplace', le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
-  // 🔴🔴 (Arno, 17/12/2026) la demande fermée par l'agence : « cette demande n’est plus active », et l'adresse où écrire — plus jamais « close », sans date
-  if (cause === 'close') {
-    return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="demande-inactive"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : cette demande n’est plus active.`)}</p>`
-      + `<p>${echapper(PHRASE_TRANSMETTRE)} ${lienEmailGestion(contact)}.</p></div>`);
-  }
-  return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="remplace"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : ce lien a été remplacé${depuis(le)} par un lien plus récent.`)}</p>`
-    + `<p>Renvoyez-les avec le lien de notre dernier message, ou contactez ${contactHtml(contact)}.</p></div>`);
+export function pageNonTransmise(contact: { telephone: string | null; email: string | null } | null): string {
+  return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="demande-inactive"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : cette demande n’est plus active.`)}</p>`
+    + `<p>${echapper(PHRASE_TRANSMETTRE)} ${lienEmailGestion(contact)}.</p></div>`);
 }
 
 /** Le bloc d'un VRAI échec d'envoi, en tête du formulaire rendu avec les saisies (ou seul, quand le formulaire ne peut pas être rendu). PUR. */

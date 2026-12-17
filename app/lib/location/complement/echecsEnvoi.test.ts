@@ -52,11 +52,9 @@ describe('le mail à gestion@ (pur)', () => {
     expect(m.texte).toContain('Rien n’a été enregistré, et ce lien ne resservira pas.');
     expect(m.texte).toContain('Contactez-le, ou envoyez-lui un nouveau lien (une nouvelle demande de complément). Le détail est dans le journal de la demande n° 1.');
     expect(m.texte).not.toContain('son lien reste valable');
-    // un lien REMPLACÉ : il a le lien de la relance — l'invitation à s'en servir, le suivi habituel
-    const r = mailEchecEnvoi({ demandeId: 2, adresse: null, proprietaire: null, lienSuivi: null, echecs: [{ journalId: 12, le: LE, raison: 'echec_remplace' }] });
-    expect(r.texte).toContain('l’invitation à les renvoyer avec le lien de notre dernier message');
-    expect(r.texte).toContain('Si sa réponse n’arrive pas dans l’heure, contactez-le.');
-    expect(r.texte).not.toContain('son lien reste valable');
+    // 🔴🔴 (Arno, 17/12/2026) plus de lien « remplacé » (les liens des relances restent ouverts, 575) ni « expiré » (574) : ces échecs ne s'écrivent plus
+    expect(Object.keys(LIBELLE_ECHEC)).not.toContain('echec_remplace');
+    expect(Object.keys(LIBELLE_ECHEC)).not.toContain('echec_expire');
   });
   it('les mots du propriétaire et l’adresse sont ÉCHAPPÉS dans le HTML', () => {
     const m = mailEchecEnvoi({ demandeId: 3, adresse: '<b>x</b>', proprietaire: '<script>', lienSuivi: null, echecs: [{ journalId: 1, le: LE, raison: 'echec_forme' }] });

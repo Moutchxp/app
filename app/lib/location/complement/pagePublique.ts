@@ -19,7 +19,7 @@ import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf }
 import { bienPublic, contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, statutPublic, valeursPublic, type ContactGestion,
   type LecturePublique, type PieceDeposee } from './publicRepo';
 import { decompteLaisseTelQuel } from './ecartAgo';
-import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageDemandeInactive, pageEchec, pageFormulaire, pageLienRemplace, pageLimite, pageMerci, pageNeutre,
+import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageDemandeInactive, pageEchec, pageFormulaire, pageLimite, pageMerci, pageNeutre,
   pageNonTransmise } from './rendu';
 import { CLE_PIECE_DECOMPTE, controlerPieces, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
 
@@ -88,8 +88,9 @@ export const DEPS_PAR_DEFAUT: DepsPage = {
 /**
  * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI N'OUVRE PLUS LE FORMULAIRE : « Ce lien n'est plus valide » SEULEMENT pour un lien inconnu (🔴🔴 17/12/2026 : un lien n'a
  * plus d'échéance) ; un lien qui a servi (la réponse est en base) : la CONFIRMATION, avec sa date — même au rechargement, même rouvert depuis le mail ; trop de
- * tentatives en peu de temps : « réessayez dans quelques minutes » ; (563) la demande close par le service gestion, ou un lien remplacé par une relance : leur page.
- * `envoi` : l'appel vient d'un ENVOI (le propriétaire a validé ses informations) — sur un lien fermé autrement que par sa réponse (close, remplacé), rien
+ * tentatives en peu de temps : « réessayez dans quelques minutes » ; (563) la demande close par le service gestion : sa page. 🔴🔴 (Arno, 17/12/2026) plus de
+ * lien « remplacé » : à une relance, les liens des mails précédents restent ouverts, et la première réponse, par l'un d'eux, les ferme tous (575).
+ * `envoi` : l'appel vient d'un ENVOI (le propriétaire a validé ses informations) — sur un lien fermé autrement que par une réponse (la demande close), rien
  * n'est enregistré : il le lit clairement (« Vos informations n'ont pas pu être transmises au service gestion »), l'échec est journalisé et signalé à
  * gestion@. Sans la 561 / la 563 : la page neutre, comme avant.
  */
@@ -97,26 +98,26 @@ async function pageLienFerme(deps: DepsPage, empreinte: Buffer, ip: string, envo
   const s = deps.statut === undefined ? { etat: 'invalide' as const, recuLe: null } : await deps.statut(empreinte, ip).catch(() => ({ etat: 'invalide' as const, recuLe: null }));
   if (s.etat === 'deja_recu') return html(pageDejaRecu(s.recuLe, await contactDe(deps)), 200);
   if (s.etat === 'limite') return html(pageLimite(await contactDe(deps)), 429);
-  if (envoi !== undefined && (s.etat === 'close' || s.etat === 'remplace')) {
-    const raison: EchecEnvoi = s.etat === 'close' ? 'echec_close' : 'echec_remplace';
+  if (envoi !== undefined && s.etat === 'close') {
+    const raison: EchecEnvoi = 'echec_close';
     console.error(`[complement] envoi sur un lien fermé (${raison}) : la réponse n’est pas enregistrée`);
     await deps.journaliser(empreinte, 'envoi', raison, ip, envoi.agent).catch(() => undefined);
     void deps.apresEchec?.().catch(() => undefined);
-    return html(pageNonTransmise(s.etat, s.recuLe, await contactDe(deps)), 410);
+    return html(pageNonTransmise(await contactDe(deps)), 410);
   }
   // 🔴🔴 (Arno, 17/12/2026) fermée par l'agence sans envoi du propriétaire : « Cette demande n'est plus active » (plus jamais « close », sans date)
   if (s.etat === 'close') return html(pageDemandeInactive(await contactDe(deps)), 410);
-  if (s.etat === 'remplace') return html(pageLienRemplace(s.recuLe, await contactDe(deps)), 410);
   return neutre();
 }
 const contactDe = async (deps: DepsPage): Promise<ContactGestion | null> => (deps.contact === undefined ? null : await deps.contact().catch(() => null));
 
 /**
- * 🔴🔴 (Arno, 15/12/2026) les ÉCHECS d'un envoi (résultats admis par le journal public, 561) — chacun signalé à gestion@ ; (563) les envois sur un lien fermé
- * autrement que par la réponse : la demande close, le lien remplacé. (🔴🔴 17/12/2026 : plus de lien expiré — la 574 ; le journal public admet encore le mot.)
+ * 🔴🔴 (Arno, 15/12/2026) les ÉCHECS d'un envoi (résultats admis par le journal public, 561) — chacun signalé à gestion@ ; (563) l'envoi sur un lien fermé
+ * autrement que par la réponse : la demande close. (🔴🔴 17/12/2026 : plus de lien expiré — 574 —, plus de lien remplacé — 575 ; le journal public admet encore
+ * ces deux mots, qui ne s'écrivent plus.)
  */
 export type EchecEnvoi = 'echec_forme' | 'echec_origine' | 'echec_champ' | 'echec_piece' | 'echec_stockage' | 'echec_depot' | 'echec_inattendu'
-  | 'echec_close' | 'echec_remplace';
+  | 'echec_close';
 
 function html(corps: string, status: number): Response {
   return new Response(corps, { status, headers: entetesPublics() });

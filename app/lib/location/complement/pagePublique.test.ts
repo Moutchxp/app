@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { genererJeton, signerCsrf } from './jeton';
 import { afficher, afficherArret, arreter, DUREE_MINIMALE_MS, envoyer, type DepsPage } from './pagePublique';
 import type { LecturePublique } from './publicRepo';
-import { MESSAGE_DEJA_TRANSMIS, MESSAGE_DEMANDE_INACTIVE, MESSAGE_ECHEC_ENVOI, MESSAGE_LIEN_REMPLACE, MESSAGE_LIMITE, MESSAGE_MERCI, MESSAGE_NEUTRE,
+import { MESSAGE_DEJA_TRANSMIS, MESSAGE_DEMANDE_INACTIVE, MESSAGE_ECHEC_ENVOI, MESSAGE_LIMITE, MESSAGE_MERCI, MESSAGE_NEUTRE,
   PHRASE_DOSSIER_COMPLET } from './rendu';
 
 /**
@@ -258,10 +258,10 @@ describe('« Ne plus recevoir ces rappels »', () => {
 
 describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai échec se DIT ; « Ce lien n’est plus valide » : seulement un lien expiré ou déjà utilisé', () => {
   const RECU = new Date('2026-12-14T21:15:00Z');
-  function pret(o: { statut?: 'deja_recu' | 'limite' | 'invalide' | 'close' | 'remplace' } = {}) {
+  function pret(o: { statut?: 'deja_recu' | 'limite' | 'invalide' | 'close' } = {}) {
     const { jeton, empreinte } = genererJeton();
     const f = fausses({ valide: new Set([empreinte.toString('hex')]) });
-    const statut = vi.fn(async () => ({ etat: o.statut ?? 'invalide' as const, recuLe: o.statut === 'deja_recu' || o.statut === 'close' || o.statut === 'remplace' ? RECU : null }));
+    const statut = vi.fn(async () => ({ etat: o.statut ?? 'invalide' as const, recuLe: o.statut === 'deja_recu' || o.statut === 'close' ? RECU : null }));
     const contact = vi.fn(async () => ({ telephone: '01 23 45 67 89', email: 'gestion@exemple.test' }));
     const apresEchec = vi.fn(async () => {});
     return { jeton, empreinte, f, csrf: signerCsrf(empreinte, f.maintenant()), deps: { ...f.deps, statut, contact, apresEchec }, statut, apresEchec };
@@ -294,7 +294,7 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     const r = await afficher(get(`/complement/${jeton}`), jeton, { ...deps, lire: vi.fn(async () => null) });
     expect([r.status, (await r.text()).includes(MESSAGE_NEUTRE)]).toEqual([404, true]);
   });
-  it('🔴🔴 (563) la demande FERMÉE par le service gestion, ou un lien REMPLACÉ par une relance : leur page — jamais « Ce lien n’est plus valide »', async () => {
+  it('🔴🔴 (563) la demande FERMÉE par le service gestion : sa page — jamais « Ce lien n’est plus valide » (🔴🔴 17/12/2026 : plus de lien « remplacé », 575)', async () => {
     const close = pret({ statut: 'close' });
     const rc = await afficher(get(`/complement/${close.jeton}`), close.jeton, { ...close.deps, lire: vi.fn(async () => null) });
     const hc = await rc.text();
@@ -302,29 +302,22 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     // 🔴🔴 (Arno, 17/12/2026) « … Pour nous transmettre des informations, écrivez à … » — sans date, sans téléphone, sans le mot « close »
     expect(hc).toContain('Pour nous transmettre des informations, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.');
     expect(hc.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/14\/12\/2026|tel:|\bclose\b/i); // (le CSS commun porte des dates dans ses commentaires)
-    const remplace = pret({ statut: 'remplace' });
-    const rr = await afficher(get(`/complement/${remplace.jeton}`), remplace.jeton, { ...remplace.deps, lire: vi.fn(async () => null) });
-    const hr = await rr.text();
-    expect([rr.status, hr.includes(MESSAGE_LIEN_REMPLACE), hr.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
-    expect(hr).toContain('Un nouveau lien vous a été envoyé le 14/12/2026 à 22h15.');
     // ouvrir un lien n'est pas un envoi : rien de journalisé comme un échec, personne n'est alerté
-    expect([close.f.journal, remplace.f.journal].flat().filter((e) => e.startsWith('envoi:'))).toEqual([]);
+    expect(close.f.journal.filter((e) => e.startsWith('envoi:'))).toEqual([]);
     expect(close.apresEchec).not.toHaveBeenCalled();
   });
-  it('🔴🔴 (563) LE CAS DU 14/12 : un ENVOI sur un lien fermé (demande close, lien remplacé) — « Vos informations n’ont pas pu être transmises », la raison, quoi faire ; journalisé, signalé ; rien de déposé', async () => {
+  it('🔴🔴 (563) LE CAS DU 14/12 : un ENVOI sur un lien fermé (la demande close) — « Vos informations n’ont pas pu être transmises », la raison, quoi faire ; journalisé, signalé ; rien de déposé', async () => {
     const attendus = {
       close: ['Vos informations n’ont pas pu être transmises au service gestion : cette demande n’est plus active.',
         'Pour nous transmettre des informations, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.'],
-      remplace: ['Vos informations n’ont pas pu être transmises au service gestion : ce lien a été remplacé le 14/12/2026 à 22h15 par un lien plus récent.',
-        'Renvoyez-les avec le lien de notre dernier message, ou contactez'],
     } as const;
-    for (const [s, textes] of Object.entries(attendus) as ['close' | 'remplace', readonly string[]][]) {
+    for (const [s, textes] of Object.entries(attendus) as ['close', readonly string[]][]) {
       const { jeton, csrf, deps, f, apresEchec } = pret({ statut: s });
       const r = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille' }), jeton, { ...deps, lire: vi.fn(async () => null) });
       const h = await r.text();
       expect(r.status).toBe(410);
       for (const t of textes) expect(h).toContain(t);
-      expect(h).toContain(`data-non-transmise="${s === 'close' ? 'demande-inactive' : s}"`);
+      expect(h).toContain('data-non-transmise="demande-inactive"');
       expect(h.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/\bclose\b/i);
       expect(h).not.toContain(MESSAGE_MERCI);
       expect(f.journal).toContain(`envoi:echec_${s}`);

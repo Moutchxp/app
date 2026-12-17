@@ -49,7 +49,7 @@ const { Client } = await import('pg');
 const { genererJeton, signerCsrf } = await import('./jeton');
 const { afficher, envoyer } = await import('./pagePublique');
 const { fonctionsPubliques } = await import('./publicRepo');
-const { MESSAGE_DEMANDE_INACTIVE, MESSAGE_LIEN_REMPLACE, MESSAGE_MERCI, MESSAGE_NEUTRE, MESSAGE_NON_TRANSMISES } = await import('./rendu');
+const { MESSAGE_DEMANDE_INACTIVE, MESSAGE_MERCI, MESSAGE_NEUTRE, MESSAGE_NON_TRANSMISES } = await import('./rendu');
 const { reclasserDemandesOuvertes, aDemanderEncore } = await import('./traitementRepo');
 const { classerDemandesTerminees } = await import('./validationRepo');
 const { classerDemande } = await import('./suiviRepo');
@@ -196,14 +196,14 @@ describe('🔴🔴 la minuterie ne clôt plus une demande dont le propriétaire 
     expect(journal).toEqual(['classer:ok', 'ouverture:invalide', 'lecture_envoi:invalide', 'envoi:echec_close']);
   });
 
-  it('🔴🔴 (563) un lien REMPLACÉ par une relance : sa page (« utilisez celui de notre dernier message »), jamais « Ce lien n’est plus valide »', async () => {
+  it('🔴🔴 (Arno, 17/12/2026, 575) un lien d’avant fermé « remplacé » par une relance, sans réponse depuis : il s’ouvre de nouveau (le formulaire) — plus de page « lien remplacé »', async () => {
     const { jeton, jetonId } = await nouvelleDemande(['decompteExercice', 'decompteAgo']);
     await c.query('RESET ROLE');
     await c.query(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'remplace' WHERE id = $1`, [jetonId]);
     await c.query('SET LOCAL ROLE svav_complement');
     const g = await afficher(new Request(`https://${HOTE}/complement/${jeton}`, { headers: { host: HOTE } }), jeton, depsReelles());
     const hg = await g.text();
-    expect([g.status, hg.includes(MESSAGE_LIEN_REMPLACE), hg.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
+    expect([g.status, hg.includes('<form method="post"'), hg.includes(MESSAGE_NEUTRE)]).toEqual([200, true, false]);
   });
 
   it('CE QUI NE CHANGE PAS : l’agence enregistre l’AGO APRÈS la demande — la rubrique « complétée par l’agence », la demande complète', async () => {

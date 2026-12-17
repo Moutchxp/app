@@ -143,7 +143,8 @@ describe('🔴🔴 le bien identifié, en base de recette — rien n’est gard�
     expect(lisible(arret)).toContain('data-bien-detail>(studio, rez-de-chaussée, porte B)</span> ?</p>');
     expect(await publiques.bien(Buffer.alloc(32))).toBeNull();
     await c.query('RESET ROLE');
-    await c.query(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'remplace' WHERE demande_id = $1`, [demande]);
+    // (Arno, 17/12/2026, 575) un lien « remplacé » reste ouvert désormais : le lien est fermé ici par le CLASSEMENT de la demande (il ne montre plus rien)
+    await c.query(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'classee' WHERE demande_id = $1`, [demande]);
     await c.query('SET LOCAL ROLE svav_complement');
     expect(await publiques.bien(empreinte)).toBeNull();
   }));
