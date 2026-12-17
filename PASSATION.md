@@ -40,7 +40,8 @@
 > jeton Drive) ; puis le 17/12 à 10h42, la MISE EN PRODUCTION de `11f4a57e` (migrations 570 à 573, lancée par Arno) — § 5.6 et § 6 ; puis le soir
 du 17/12, le lien du « Complément propriétaire » sans durée de vie et fermé après l'envoi, ses deux pages (migration 574, recette) — § 2, § 3 et § 6 ;
 puis, le même soir, les décisions d'Arno sur ce lien : liens des relances ouverts (migration 575), lien masqué dans la copie gardée, téléphone remis,
-deux itests alignés (recette) — § 3 et § 6.
+deux itests alignés (recette) — § 3 et § 6 ; puis à 21h04, la relève avant/après « Mail coupé », d'après les journaux de production (lecture
+seule) — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -2748,6 +2749,52 @@ uniquement, aucun ssh, aucune mise en production, pas de push, aucun secret lu n
 - **À dire à Arno** : la 575 rouvre en production les liens « remplacés » sans réponse depuis (le chiffre exact : `epreuve.sh`, § 2 « liens
   « remplacés » ») — c'est la décision appliquée aux liens déjà envoyés ; les relancer ou les classer reste possible comme avant.
 
+### 17/12/2026 (soir, 3) — La relève avant/après « Mail coupé » (journaux de production de 21h04, lecture seule — FAIT)
+
+Arno (17/12, soir), mot pour mot : « Lis .captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sortie.txt (sortie de 21:04). Pour le 17/12
+uniquement : liste chaque trou de plus de 5 min entre deux passes réussies (heure de début, heure de reprise, durée), et classe-le : rythme de nuit voulu
+(entre 21h30 et 7h00), mise en production de 10h38-10h42, ou trou anormal en journée. Compare avec le 16/12 (erreurs Gmail « Account exceeded command or
+bandwidth limits » : nombre et heures). Conclus en une phrase : la cause « Mail du Mac et de l'iPhone » est-elle confirmée ? » C'est la « ligne
+avant/après » attendue depuis le lot « Envois » (§ 3, « 17/12/2026 (nuit) ») : Mail du Mac ET de l'iPhone d'Arno coupés sur a.jorel@ le 16/12 à 23h45.
+
+- **Source** : la sortie de `1-journaux-prod-lecture-seule.sh`, lancé par Arno (heure du serveur : 17/12/2026 21:04:50 CET ; base en lecture seule ;
+  1 305 lignes, aucun secret — motifs comptés avant lecture). L'agent n'a rien lancé côté production (aucun ssh). Un trou compte pour le jour de sa
+  REPRISE (règle de la section B1) ; heures de Paris, à la fin des passes.
+- **Le 17/12 (00:00 → 21:04) : 15 trous de plus de 5 min, TOUS du rythme de nuit voulu** (en base : 21:30 → 07:00, une relève toutes les 30 min, aucun
+  changement — B7), aucune erreur dans aucun (B2) : 16/12 23:30:12 → 00:00:19 (30,1 min) · 00:00:19 → 00:30:12 (29,9) · 00:30:12 → 01:00:12 (30,0) ·
+  01:00:12 → 01:30:13 (30,0) · 01:30:13 → 02:00:12 (30,0) · 02:00:12 → 02:30:13 (30,0) · 02:30:13 → 03:00:15 (30,0) · 03:00:15 → 03:30:12 (29,9) ·
+  03:30:12 → 04:00:15 (30,0) · 04:00:15 → 04:30:11 (29,9) · 04:30:11 → 05:00:12 (30,0) · 05:00:12 → 05:30:13 (30,0) · 05:30:13 → 06:00:14 (30,0) ·
+  06:00:14 → 06:30:13 (30,0) · 06:30:13 → 07:00:16 (30,0). Aucun créneau de nuit refusé (un refus double le trou à 60 min : 6 fois le 16/12).
+- **Mise en production (10h38-10h42) : aucun trou de plus de 5 min.** La relève a fini son tour et s'est arrêtée proprement (« SIGTERM reçu — arrêt
+  après le tour en cours » à 10:42:24, « arrêt après 920 tour(s) » à 10:42:26), puis a été relancée à 10:42:26 (`systemctl restart` — C1, D4) ;
+  `svav-next` à 10:42:24. B2 ne liste aucun trou entre 07:00:16 et 21:04:50 : la coupure est restée sous 5 min (la sortie ne donne pas les passes qui
+  l'entourent).
+- **Trou anormal en journée : aucun.** 696 passes réussies, 0 en erreur, 0 jamais finie, la plus longue 60 s (B1) ; aucun mail de la surveillance
+  (D3) ; la veille, même boîte : 69 sessions ouvertes, 0 refusée (D1). La soirée du 17/12 après 21h30 n'est pas dans cette sortie.
+- **Le 16/12, pour comparer (Mail allumé jusqu'à 23h45)** :
+  - relève : **25 refus « Account exceeded command or bandwidth limits »**, plus 2 « Connection not available » (les 27 erreurs de B1). La nuit, un
+    créneau refusé à 00:30:01, 01:30:01, 03:30:01, 05:30:01 et 06:30:02 ; le matin, par séries (1er échec → reprise, C3) : 07:20:15 → 07:51:06 (6),
+    08:33:09 → 08:40:56 (3, + 1 « Connection not available »), 09:24:03 → 09:39:50 (5), 10:20:34 → 10:51:25 (6). **Le dernier refus de toute la
+    période est celui du 16/12 à 10:36:08** (C2 : 410 depuis le 05/12) ; la dernière « Connection not available », 09:58:53 ;
+  - 18 trous de plus de 5 min : 14 de nuit (dont 6 à 60 min, un créneau refusé) et **4 en journée, tous des refus de Gmail** : 07:19 → 07:51
+    (31,9 min), 08:32 → 08:40 (8,8), 09:23 → 09:39 (16,8), 10:19 → 10:51 (31,9) ;
+  - veille : 13 sessions refusées, même texte (D1 ; heures lisibles en E pour 5 d'entre elles : 07:06, 07:22, 07:37, 08:23, 10:24) ; surveillance :
+    2 alertes (07:44, « Résolu » à 08:26 ; 10:41, « Résolu » à 11:24) ;
+  - nuits : du 15 au 16/12, 7 créneaux refusés sur 19 ; du 16 au 17/12, 0 sur 19 — y compris les 4 de 22:00 à 23:30, Mail encore allumé.
+- **Ce que la ligne ne dit pas** : le dernier refus du 16/12 (10:36) précède la coupure de plus de 13 h — Mail allumé, l'après-midi et la soirée du 16/12
+  sont passés sans refus. C'est le profil connu (refus concentrés 00h-09h, fin chaque matin entre 08h45 et 10h51 = minuit en Californie : RAPPORT). Le
+  test repose donc sur la nuit et la matinée du 17/12, la fenêtre où les refus tombaient chaque matin du 14 au 16/12, avec le même code serveur que la
+  veille jusqu'à 10h42 (`1811a7c0`, en service depuis le 15/12 à 20h39 ; aucun redémarrage le 16/12 — C1). Et un jour calme ne prouve pas seul : le
+  12/12 avait fait 0 erreur (Mail éteint ce jour-là ? question du RAPPORT restée ouverte).
+- **Conclusion** : **oui, en première lecture** — depuis que Mail est coupé (16/12, 23h45), Gmail n'a plus rien refusé (0 refus contre 25 pour la
+  relève, 0 contre 13 pour la veille), y compris la nuit et le matin où les refus tombaient chaque jour, avec le même code serveur jusqu'à 10h42 ; une
+  seconde lecture le 18/12 après 11 h (premier « jour Google » entier sans Mail : 17/12 9 h → 18/12 9 h, heure de Paris) écartera le hasard d'un jour
+  calme comme le 12/12.
+- **Pour la seconde lecture** (Arno, Terminal de macOS ; une commande ssh, lecture seule). Le script RÉÉCRIT sa sortie : garder d'abord celle de 21h04,
+  `cp /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sortie.txt /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sortie-2026-12-17-2104.txt`,
+  puis `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh` ; lire B1 (18/12 : 0 erreur ?),
+  B2 (aucun trou de jour ?), C2 (dernier refus toujours le 16/12 à 10:36:08 ?), D1 (veille : 0 refusée ?).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -3116,6 +3163,13 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 
 ## 6. État courant & prochaine action
 
+### Dépôt (17/12/2026, soir, 3)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de la relève avant/après « Mail coupé » (§ 3, « 17/12/2026 (soir, 3) ») — ce fichier seul, ni
+  code ni migration —, après la passation `eafddb38` du lot « décisions d'Arno sur le lien du complément ». `origin/main` = **`7312700d`** : **12 commits
+  en avance, NON poussés**. Migrations inchangées : 574 et 575 en recette seulement, production à la 573, **prochain numéro libre : 576**.
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
+
 ### Dépôt (17/12/2026, soir, 2)
 
 - Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit les 5 commits du lot « décisions d'Arno sur le lien du complément »
@@ -3188,6 +3242,8 @@ Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en pr
     de la mise à jour sur le serveur, relève avec ses trois marques, 30 marques neuves servies, aucune donnée « _TEST ».
 - **La relève** tourne depuis `releases/11f4a57e…` (démarrée à 10h42:26) avec le nouveau programme : connexion IMAP gardée, file d'envoi à son propre
   minuteur, chien de garde (les trois lignes de l'en-tête au journal) ; à 10h49, 2 ouvertures de session IMAP depuis son démarrage, aucun redémarrage.
+  **À 21h04** (sortie du script d'Arno) : 696 passes réussies dans la journée, 0 erreur, aucun trou de jour de plus de 5 min — la mise en production
+  comprise (relance en 2 s) ; plus aucun refus de Gmail depuis le 16/12 à 10:36 (§ 3, « 17/12/2026 (soir, 3) »).
 - **🔴 À examiner (Arno, 17/12)** : la file d'envoi compte **1 944 lignes dont 13 en échec**, toutes ANTÉRIEURES à cette mise en production (l'épreuve de
   10h25 sur la copie les comptait déjà : 1944|0|13) — ce sont les anciens « Non envoyé » de la boîte ; aucune ligne en attente. Le nouveau programme ne
   crée plus d'échec de ce genre (une tentative échouée est reportée, jamais remise en brouillon) ; ces 13 lignes gardent leurs gestes d'avant (« Rouvrir
@@ -3804,8 +3860,9 @@ Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en pr
   couverts : § 3, « 17/12/2026 (matin) »), la clé par geste des mails de service (573), les envois hors serveur (572), la file d'envoi à son minuteur et
   la relève (570, 571), les compléments, le cadre du 20 %, les annexes, les champs à 16 px, la fiche du bien, les outils du jeton Drive. **Restent à
   Arno** : ① la rotation du jeton Drive (PROCEDURE.md, dans l'ordre ; ses étapes 3 et 4 côté production sont possibles dès maintenant) ; ② les 13
-  anciens « Non envoyé » de la file (§ 6, « Production », à examiner) ; ③ `2-envois-historique-lecture-seule.sh` et `1-journaux-prod-lecture-seule.sh`
-  (section D4) ; ④ la ligne avant/après Mail coupé (16/12 23h45) ; ⑤ l'essai sur un vrai iPhone d'un geste coupé ; ⑥ le suivi de la relève
+  anciens « Non envoyé » de la file (§ 6, « Production », à examiner) ; ③ `2-envois-historique-lecture-seule.sh` (pas encore lancé : aucune sortie ;
+  `1-journaux-prod-lecture-seule.sh`, section D4 comprise, a tourné le 17/12 à 21h04) ; ④ la ligne avant/après Mail coupé : faite (§ 3, « 17/12/2026
+  (soir, 3) » — oui, en première lecture), seconde lecture le 18/12 après 11 h ; ⑤ l'essai sur un vrai iPhone d'un geste coupé ; ⑥ le suivi de la relève
   (`.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh`, quelques heures après puis demain matin) : les passes de la file toutes les
   15 s au journal, aucun « chien de garde » le jour.
 - **🔴 Le jeton Drive affiché par `pgrep -fl` (17/12, matin, 2 — `0e5d689b` → `bdddff51` ; finitions de midi — `2f423e39`, `9d2df91e`,
@@ -3835,7 +3892,8 @@ Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en pr
   à son minuteur, tentatives sans retour en brouillon, écran, attente du jour bornée, reprise à 7h00, alerte sur les envois, cause des trous, mails de
   service en file — pièces comprises —, nuit 65 min, chien de garde, IMAP persistant) sont **en production depuis le 17/12 (10h42)**, migrations 570 et
   571 comprises ; le `RAPPORT.md` est rempli (17/12, d'après la sortie du script lancé par Arno le 16/12 à 23h34). Restent :
-  `2-envois-historique-lecture-seule.sh`, la section D4 de `1-journaux-prod-lecture-seule.sh` (à relancer), la ligne avant/après Mail coupé.
+  `2-envois-historique-lecture-seule.sh` (pas encore lancé) et la seconde lecture du 18/12 après 11 h ; la section D4 a tourné le 17/12 à 21h04, et la
+  ligne avant/après Mail coupé est faite (§ 3, « 17/12/2026 (soir, 3) » : oui, en première lecture).
 - **Les champs de saisie de l'admin sans zoom sur iPhone (16/12, soir, `67f363fd`) : en production depuis le 17/12 (10h42)**. À dire à Arno : les points
   (a) à (d) du § 3 (« 16/12/2026, soir ») — d'abord (a), le téléphone en paysage, et (b) : un essai sur un vrai iPhone reste à faire (toucher un champ du
   cadre du 20 %, des Compléments, de la fiche du bien : la page ne doit plus zoomer).
