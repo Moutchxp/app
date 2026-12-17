@@ -41,7 +41,8 @@
 du 17/12, le lien du « Complément propriétaire » sans durée de vie et fermé après l'envoi, ses deux pages (migration 574, recette) — § 2, § 3 et § 6 ;
 puis, le même soir, les décisions d'Arno sur ce lien : liens des relances ouverts (migration 575), lien masqué dans la copie gardée, téléphone remis,
 deux itests alignés (recette) — § 3 et § 6 ; puis à 21h04, la relève avant/après « Mail coupé », d'après les journaux de production (lecture
-seule) — § 3 et § 6.
+seule) — § 3 et § 6 ; puis, le même soir, la fiche du bien (Gestion) : le bloc « Suivis et historiques » — une ligne « Suivi … » par suivi utilisé,
+avec la boîte mail de son module, puis les tâches, la gestion du bien et les modifications de la fiche (recette, aucune migration) — § 2, § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -137,11 +138,11 @@ Repères techniques :
 
 ### Migrations
 
-- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (17/12/2026, le soir) : **574**, `574_location_complement_lien_sans_duree.sql`
-  (recette seulement) ; le prochain numéro libre est donc **575**. La garde `migrationsEnAttente.test.ts` énumère les migrations à venir : l'étendre à
-  chaque nouvelle.
-- **En production : jusqu'à la 573**, depuis le 17/12/2026 à 10h42 (`11f4a57e`, § 6) ; la **574** part à la prochaine mise en production (répétition
-  prête : `.captures/migrations-574/`) ; la 525 (fichier `361_…` de `db/migrations-en-attente`) reste en attente.
+- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (17/12/2026, le soir) : **575**, `575_location_complement_liens_relances_ouverts.sql`
+  (recette seulement, après la 574) ; le prochain numéro libre est donc **576** (le lot « Suivis et historiques » n'en a pris aucune). La garde
+  `migrationsEnAttente.test.ts` énumère les migrations à venir : l'étendre à chaque nouvelle.
+- **En production : jusqu'à la 573**, depuis le 17/12/2026 à 10h42 (`11f4a57e`, § 6) ; la **574 puis la 575** partent ensemble à la prochaine mise en
+  production, avant le code (répétition prête : `.captures/migrations-574-575/`) ; la 525 (fichier `361_…` de `db/migrations-en-attente`) reste en attente.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -2795,6 +2796,65 @@ avant/après » attendue depuis le lot « Envois » (§ 3, « 17/12/2026 (nuit) 
   puis `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh` ; lire B1 (18/12 : 0 erreur ?),
   B2 (aucun trou de jour ?), C2 (dernier refus toujours le 16/12 à 10:36:08 ?), D1 (veille : 0 refusée ?).
 
+### 17/12/2026 (soir, 4) — LOT « Fiche du bien : bloc « Suivis et historiques » avec une ligne par suivi utilisé » (recette uniquement, FAIT — aucune migration)
+
+Arno : « les catégories s'accumulent… ça devient un bloc énorme qui commence à devenir illisible ». Demande (Gestion › annuaire › fiche d'un bien, sous les
+groupes de contacts) : ① l'inventaire des modules de suivi qui créent ou reçoivent des conversations liées à un bien ; ② une ligne repliable « Suivis et
+historiques » juste sous « Non affectés », REPLIÉE à l'ouverture : a. une ligne « Suivi <module> » par module réellement utilisé (nombre de mails, du plus
+récemment actif au plus ancien, aucune pour un suivi jamais utilisé, plusieurs dossiers d'un module = une ligne, distingués par leur intitulé), b. puis
+Historique des tâches, Historique de gestion du bien (et sa phrase), Modifications de la fiche du bien ; « Complément propriétaire — mails et réponses »
+devient « Suivi Complément propriétaire » (déplacée, rien de retiré) ; ③ ligne dépliée = LA boîte mail du module (même composant, mêmes données, aucune
+copie en base ; répondre / écrire comme depuis le module) ; ④ rien d'autre ne change ; ⑤ tests, écran 1 280 / 390, clair / sombre, bien _TEST.
+
+- **① L'INVENTAIRE** (fait en lecture, `file:ligne` vérifiés) :
+  - **Les cinq suivis à boîte mail annexe** (registre `BOITES_ANNEXES`, `app/lib/gestion/boitesAnnexes.ts`) : **20 % à restituer** (`gestion_location_mail_vingt`
+    → `gestion_location_sortie_validee.lot_id` ; un dossier = une sortie validée, intitulé : ses locataires et la date de sortie), **Entretiens**
+    (`gestion_location_mail_entretien` : bien + locataire, ou propriétaire d'un bien vacant), **Assurance locataire**, **Assurance PNO**, **Taxe foncière**
+    (`gestion_suivi_mail`, colonne `suivi` ; + `gestion_suivi_mail_bien` pour un mail de taxe foncière qui liste plusieurs biens). Le lien : la ligne du
+    module ↔ l'envoi par sa `cle_idempotence` (posé par la route d'envoi, `noterMailVingt` / `noterMailEntretien` / `noterMailSuivi`, d'après la marque
+    que le module d'écriture met dans le brouillon) ↔ le mail capturé et son fil ; la conversation = tout le fil (réponses comprises) ; le bien : le
+    rattachement « toute la conversation » posé à l'envoi. Lecture commune : `mailsDeLaBoite` (mails RÉELLEMENT partis, hors simulation « recette-… »),
+    `comptesDesFils`, `echangesDeLaLigne`. Vue : `EchangesLigne` ; écriture : `ModuleMailSuivi` → `Redaction` (clé par clic, reprise automatique).
+  - **Le Complément propriétaire** : `location_complement_demande` (`lot_id`) → `location_complement_mail` (le mail tel qu'il est parti) et
+    `location_complement_reponse` (le formulaire sécurisé) ; le mail est capturé dans la boîte Gestion et rattaché au bien (`classerSurLeBien`) ; sa
+    bande : `historiqueComplementsDuLot`. Son écran (Location › Compléments) montre le journal par demande, sans boîte de conversation.
+  - **Sans conversation (journal d'envoi seulement)** : Nouvelle location ADHOC & MONGA (`gestion_location_mail_envoi`), préavis / pré-visite / état des
+    lieux / sortie / digicode (`gestion_location_mail_avis`), relance d'invitation et contacts des tâches (`gestion_tache_relance`,
+    `gestion_tache_contact_envoi`) : pas de « Suivi … » (aucune boîte de module), leurs bandes restent où elles étaient.
+- **Commits** (hash recopiés de `git log`), un par point (le ① est dans ce compte rendu) :
+  - **`a3de8f72` feat(gestion): Regroupe les suivis et historiques de la fiche du bien** (② ; ④) — `SuivisEtHistoriques.tsx` (le bloc), route
+    `GET /api/admin/gestion/historique/suivis?lot=` (droit Gestion, lecture seule), `suivisDuBien.ts` (règles pures : titres, total — chaque fil une
+    fois —, ordre, intitulés) et `suivisDuBienRepo.ts` (les fonctions des écrans de suivi, rien d'écrit) ; `HistoriqueComplements` prend `titre` et
+    `onModifie` ; `HistoriqueDuBien.tsx` : le bloc juste après les bandes (« Non affectés » en dernier) ;
+  - **`e9631e6d` feat(gestion): Ouvre la boîte mail du module dans chaque ligne de suivi** (③) — `BoiteDuSuivi.tsx` : les lignes du module relues par la
+    route de ses écrans Gestion (`/api/admin/gestion/preavis?<lecture du module>=1`), celles du bien, puis pour chaque dossier LE code de la ligne du
+    module (`useMailDeLaLigne` 20 %, `useMailEntretien` les quatre autres) ; un dossier que le module ne montre plus : ses échanges en lecture ;
+    « Envoyer le décompte » du Complément : clé par clic + reprise (`gesteAvecReprise` de l'écran Compléments). Exports seuls : `useMailDeLaLigne`,
+    `GestesLigne`, `gesteAvecReprise`, `libelleGesteMail` ;
+  - **`4c3e5111` test(gestion): Éprouve les suivis du bien sur la base de recette** (⑤) — `suivisDuBien.itest.ts` (svav_recette, transaction annulée).
+- **À dire à Arno** :
+  - **Trois bandes restent SOUS le bloc, à leur place** (non nommées dans la demande, et sans conversation de module) : « Envois ADHOC & MONGA » et « Mails
+    de préavis, pré-visite et sortie » (`HistoriqueEnvoisLocation`), l'historique des annexes, les tiers indépendants ajoutés par une tâche. Les faire
+    entrer dans le bloc (comme historiques) est une décision d'Arno — rien n'est déplacé sans son accord pour CET élément ;
+  - l'alerte « date d'AGO modifiée » du Complément (visible même repliée, 15/12) reste visible : sur la ligne « Suivis et historiques » repliée ;
+  - la fiche lit les mêmes données que le module : en RECETTE, un envoi simulé (« recette-… ») ne compte ni dans le module ni dans la fiche ; une ligne
+    « Suivi … » n'apparaît qu'après un mail réellement parti (ou reçu dans sa conversation) ;
+  - « Envoyé depuis cette page » (le mot du composant du module, inchangé) se lit aussi dans la fiche, au-dessus d'un mail parti d'un suivi ;
+  - taxe foncière : l'année de l'avis n'est pas gardée (le module mêle les années sur la ligne du bien) — ses mails se distinguent par leur objet ;
+  - « Envoyer le décompte aux destinataires » de l'ancienne bande partait SANS clé ni reprise (oubli du lot « clé par geste ») : corrigé ici.
+- **Vérification à l'écran** (`.captures/suivis-historiques/ecran.mjs`, sortie `ecran.sortie.txt`, captures `A1`→`A6`, `B1`) : **42 contrôles OK**, 0 KO, aucune
+  erreur de console. Bien d'essai **854 « 1 rue _TEST Suivis et historiques »** (`donnees-essai.ts` : un propriétaire, deux locataires _TEST, 7 messages
+  fictifs insérés — Entretiens, Assurance locataire à DEUX dossiers, Taxe foncière —, rattachés au bien par `rattacher` ; AUCUN envoi). 1 280 et 390 px,
+  clair et sombre : bloc replié juste sous « Non affectés » ; déplié : « Suivi Entretiens (3) », « Suivi Assurance locataire (3) », « Suivi Taxe foncière
+  (1) » ; les deux dossiers et leurs « Échanges » ; « Envoyer un mail » et « Répondre » ouvrent le module d'écriture du suivi (bibliothèque, « Rattaché —
+  1 rue _TEST Suivis et historiques », À = l'expéditeur pour la réponse), REFERMÉS SANS RIEN SAISIR ; 390 px sans débordement. Bien _TEST 781 (lecture) :
+  « Suivi Complément propriétaire (13) », puis « Historique de gestion du bien » et « Modifications de la fiche du bien ». Écritures pendant la
+  vérification : seulement 3 `POST /api/admin/gestion/classement` — des LECTURES (les propositions de classement du mail en cours d'écriture, rien de posé) ;
+  « lu », « vu » et envois bloqués dans le navigateur ; comptes de la recette identiques avant / après.
+- **Contrôles** : `npm test` ENTIER vert avant chaque commit — au dernier, **2 277 fichiers, 32 768 tests, 21 ignorés** (126 s, `tsc` compris) ; golden
+  **11/11** (`pipeline.itest.ts`) ; itest nommé `suivisDuBien.itest.ts` **6/6** ; `npm run verif:build` ✅ (Turbopack 54 s, webpack 78 s, migrations rejouées
+  10 s ; `.captures/verif-build/2026-12-17-2304-*`) ; preuve de construction `/admin/login` 200 sans erreur. Mac éveillé (`caffeinate`), sur secteur.
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -3162,6 +3222,13 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 ---
 
 ## 6. État courant & prochaine action
+
+### Dépôt (17/12/2026, soir, 4)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit les 3 commits du lot « Suivis et historiques » (§ 3, « 17/12/2026 (soir,
+  4) ») : `a3de8f72`, `e9631e6d`, `4c3e5111` — eux-mêmes après la passation de la relève avant/après « Mail coupé ». `origin/main` = **`7312700d`** :
+  **16 commits en avance, NON poussés**. Aucune migration dans ce lot : 574 et 575 en recette seulement, production à la 573, **prochain numéro libre : 576**.
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
 
 ### Dépôt (17/12/2026, soir, 3)
 
@@ -3847,14 +3914,21 @@ Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en pr
 
 ### Prochaine action immédiate
 
-- **🔴 Le lien du « Complément propriétaire » (17/12, soir — § 3) : en recette seulement, 5 commits non poussés, migration 574.** À Arno :
-  ① le relevé en lecture seule de la demande close le 17/12 à 12h10, Terminal de macOS (une commande ssh) :
+- **🔴 La fiche du bien : « Suivis et historiques » (17/12, soir, 4 — § 3) : en recette seulement, 3 commits non poussés (`a3de8f72`, `e9631e6d`,
+  `4c3e5111`), AUCUNE migration.** À Arno : ① regarder la fiche du bien d'essai 854 « 1 rue _TEST Suivis et historiques » (Gestion › annuaire) et les
+  captures `.captures/suivis-historiques/` ; ② décider si les trois bandes restées SOUS le bloc (envois ADHOC & MONGA / mails de préavis, pré-visite et
+  sortie ; historique des annexes ; tiers ajoutés par une tâche) doivent y entrer ; ③ part en production avec le reste, sans geste de plus (aucune
+  migration, aucun réglage).
+- **🔴 Le lien du « Complément propriétaire » (17/12, soir et soir 2 — § 3) : en recette seulement, migrations 574 ET 575, non poussés** (`f7f6d018` →
+  `22feb12d` et sa passation `237ab64b` ; puis les décisions d'Arno : `4e5c37fe` → `b1e03ef4` et leur passation `eafddb38`). Les trois questions du lot du
+  soir sont RÉPONDUES par Arno et appliquées (liens des relances ouverts, lien masqué dans la copie gardée, téléphone remis — § 3, « 17/12/2026 (soir,
+  2) ») ; la dette des deux itests (`decompteExercice`) est SOLDÉE (`2aca770e`). Reste à Arno : ① s'il ne l'a pas encore fait, le relevé en lecture seule
+  de la demande close le 17/12 à 12h10, Terminal de macOS (une commande ssh) :
   `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/complements-fenetres/0-demande-close-lecture-seule.sh` — sa sortie dit le geste (minuterie,
-  « Classer définitivement », « Compléter »… ou mail rejeté) ; ② les trois questions du § 3 (liens des mails précédents, jeton en clair dans l'historique
-  du bien, téléphone sur les deux pages) ; ③ à la prochaine mise en production : la **574 AVANT le code** (l'outil le fait), répétée sur une copie par
-  `.captures/migrations-574/` (`copier-prod.sh`, `epreuve.sh`, `effacer-copie-prod.sh`) et les scripts `.captures/maj/1-` à `6-` réalignés sur le nouveau
-  HEAD. Dette relevée, non corrigée : `reclassementSansReponse.itest.ts` et `envoiProprietaire.itest.ts` attendent encore `decompteExercice` (2 cas rouges,
-  antérieurs au lot).
+  « Classer définitivement », « Compléter »… ou mail rejeté) ; ② à la prochaine mise en production : la **574 puis la 575 AVANT le code** (l'outil le
+  fait), répétées sur une copie par `.captures/migrations-574-575/` (`copier-prod.sh`, `epreuve.sh`, `effacer-copie-prod.sh` ; l'épreuve vérifie les droits
+  sur l'état VISÉ — la copie est restaurée sans ses droits) et les scripts `.captures/maj/1-` à `6-` réalignés sur le nouveau HEAD. À dire : la 575 rouvre
+  les liens déjà « remplacés » sans réponse depuis (le chiffre de production : `epreuve.sh`, § 2).
 - **🔴 EN PRODUCTION depuis le 17/12 à 10h42 : `11f4a57e`, migrations 570 à 573 (§ 6, « Production »)** — tout ce qui était « en recette seulement »
   depuis le 15/12 au soir est en service : la clé par geste pour TOUS les mails (`2a3ababa` → `117d015f` ; l'inventaire des gestes couverts et non
   couverts : § 3, « 17/12/2026 (matin) »), la clé par geste des mails de service (573), les envois hors serveur (572), la file d'envoi à son minuteur et
