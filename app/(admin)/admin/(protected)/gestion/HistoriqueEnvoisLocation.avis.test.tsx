@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { HistoriqueEnvoisLocation } from './HistoriqueEnvoisLocation';
+import { readdirSync, readFileSync } from 'node:fs';
+import { HistoriqueEnvoisLocation, LIBELLE_MAIL_LOCATION_INCONNU, libelleMailAvis } from './HistoriqueEnvoisLocation';
 
 /**
  * 🔴 Arno (05/11/2026) — LES MAILS DE PRÉAVIS ET DE SORTIE ENTRENT DANS L'HISTORIQUE DU BIEN : une bande « Mails de préavis et de
@@ -73,5 +74,42 @@ describe('🔴 Arno (10/11/2026, pré-visite, règle 7) — l’historique d’u
     expect([...pieces.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['edl.pdf', '/api/admin/location/pieces-sortie?piece=4'], ['salon.jpg', '/api/admin/location/pieces-sortie?piece=5']]);
     expect(pieces.textContent).toContain('(1 Mo)');
+  });
+});
+
+/* 🔴🔴 (Arno, 17/12/2026) « remplace le nom technique « digicode_gestion » par un intitulé lisible […] Vérifie qu'aucun autre type de mail n'affiche de nom
+   technique ; s'il y en a, donne-leur aussi un libellé lisible. » */
+describe('🔴🔴 aucun type de mail de la Location en nom technique', () => {
+  /** Les sortes que la base ADMET : la liste de la DERNIÈRE migration qui pose la contrainte `gestion_location_mail_avis_sorte_check`. */
+  const sortesDeLaBase = (): string[] => {
+    const fichiers = readdirSync('db/migrations').filter((f) => /^\d+_.*\.sql$/.test(f))
+      .filter((f) => readFileSync(`db/migrations/${f}`, 'utf8').includes('ADD CONSTRAINT gestion_location_mail_avis_sorte_check')).sort();
+    const sql = readFileSync(`db/migrations/${fichiers[fichiers.length - 1]}`, 'utf8');
+    const liste = /gestion_location_mail_avis_sorte_check\s+CHECK \(sorte IN \(([^)]*)\)\)/.exec(sql)?.[1] ?? '';
+    return [...liste.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  };
+  it('chaque sorte que la base admet a un libellé lisible (ni nom technique, ni le libellé de repli) ; une sorte inconnue : « Mail de la Location »', () => {
+    const sortes = sortesDeLaBase();
+    expect(sortes.length).toBeGreaterThanOrEqual(24);
+    expect(sortes).toContain('digicode_gestion');
+    expect(sortes).toContain('rdv_annulation_locataires');
+    for (const s of sortes) {
+      const l = libelleMailAvis(s);
+      expect(l, s).not.toBe(s);
+      expect(l, s).not.toBe(LIBELLE_MAIL_LOCATION_INCONNU);
+      expect(l, s).not.toMatch(/_/);
+      expect(l, s).toMatch(/^\p{Lu}/u);
+    }
+    expect(libelleMailAvis('digicode_gestion')).toBe('Changement de digicode (mail à la Gestion)');
+    expect(libelleMailAvis('rdv_annulation_locataires')).toBe('Rendez-vous annulé (locataires)');
+    expect(libelleMailAvis('sorte_venue_d_ailleurs')).toBe(LIBELLE_MAIL_LOCATION_INCONNU);
+    expect(libelleMailAvis('constructor')).toBe(LIBELLE_MAIL_LOCATION_INCONNU);
+  });
+  it('dans la bande : le mail à la Gestion d’un changement de digicode s’affiche par son libellé, plus jamais « digicode_gestion »', async () => {
+    await rendre({ etat: 'ok', envois: [], avis: [{ ...AVIS[0], id: 9, sorte: 'digicode_gestion', objet: '[ALERTE] Digicode modifié : 2 locataires non prévenus — 7 rue _TEST Digicode' }] });
+    act(() => (container.querySelector('[data-historique-mails-avis] button') as HTMLButtonElement).click());
+    const titre = container.querySelector('[data-mail-avis="9"] .hde-titre')!.textContent!;
+    expect(titre).toBe('Changement de digicode (mail à la Gestion) — « [ALERTE] Digicode modifié : 2 locataires non prévenus — 7 rue _TEST Digicode »');
+    expect(titre).not.toContain('digicode_gestion');
   });
 });

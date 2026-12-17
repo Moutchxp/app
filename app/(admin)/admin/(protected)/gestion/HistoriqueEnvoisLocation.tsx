@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { dateHeureEnvoi, libelleEnvoiHistorique } from '../../../../lib/location/mailNouvelleLocation';
+import type { SorteMailAvis } from '../../../../lib/location/mailsPreavisSortie';
 import { EVENEMENT_ENVOI_LOCATION } from '../location/EnvoiAdhocMonga';
 
 /**
@@ -85,7 +86,12 @@ function BandeEnvois({ envois, ouvert, setOuvert }: { envois: EnvoiLu[]; ouvert:
   );
 }
 
-const LIBELLE_AVIS: Record<string, string> = {
+/**
+ * 🔴🔴 (Arno, 17/12/2026) « remplace le nom technique « digicode_gestion » par un intitulé lisible […] Vérifie qu'aucun autre type de mail n'affiche de
+ * nom technique » : UN libellé par sorte de mail (`SorteMailAvis`, les sortes que la base admet) — le type l'EXIGE : une sorte nouvelle sans libellé ne
+ * compile pas ; et une sorte inconnue de ce code (lue d'une base plus récente) dit « Mail de la Location », jamais son nom technique (`libelleMailAvis`).
+ */
+const LIBELLE_AVIS: Readonly<Record<SorteMailAvis, string>> = {
   preavis_locataires: 'Accusé de réception du congé (locataires)',
   preavis_adhoc: 'Information préavis (ADHOC)',
   sortie_adhoc: 'Information sortie (ADHOC)',
@@ -112,7 +118,17 @@ const LIBELLE_AVIS: Record<string, string> = {
   // 🔴 (16/11/2026, 479) le changement de digicode
   digicode_locataire: 'Changement de digicode (locataire)',
   digicode_proprietaire: 'Changement de digicode (propriétaire)',
+  // 🔴🔴 (Arno, 17/12/2026) le mail à la Gestion d'un changement de digicode (484) : le nom que lui donne l'écran Digicodes (« Mail à la Gestion »),
+  //    dans la famille de ses deux voisins
+  digicode_gestion: 'Changement de digicode (mail à la Gestion)',
+  // 🔴🔴 (Arno, 17/12/2026) l'annulation d'un rendez-vous aux locataires qui l'avaient confirmé (502) : la seule autre sorte sans libellé
+  rdv_annulation_locataires: 'Rendez-vous annulé (locataires)',
 };
+/** Ce qu'une sorte inconnue de ce code affiche (jamais son nom technique). */
+export const LIBELLE_MAIL_LOCATION_INCONNU = 'Mail de la Location';
+/** Le libellé lisible d'une sorte de mail de la Location. PUR. */
+export const libelleMailAvis = (sorte: string): string =>
+  (Object.hasOwn(LIBELLE_AVIS, sorte) ? LIBELLE_AVIS[sorte as SorteMailAvis] : LIBELLE_MAIL_LOCATION_INCONNU);
 
 /**
  * ══ 🔴 Arno (05/11/2026) — « MAILS DE PRÉAVIS, PRÉ-VISITE ET SORTIE (N) » (titre d’Arno du 10/11/2026) : chaque mail envoyé depuis la Location pour CE bien (accusé aux
@@ -136,7 +152,7 @@ function BandeMailsAvis({ avis }: { avis: AvisLu[] }) {
           {avis.map((m) => (
             <li key={m.id} className="hde-ligne" data-mail-avis={m.id} data-sorte={m.sorte}>
               <span className="hde-date">{dateHeureEnvoi(m.quand)}</span>
-              <span className="hde-titre">{LIBELLE_AVIS[m.sorte] ?? m.sorte} — « {m.objet} »{m.statut === 'echec' ? ' — NON ENVOYÉ' : ''}</span>
+              <span className="hde-titre">{libelleMailAvis(m.sorte)} — « {m.objet} »{m.statut === 'echec' ? ' — NON ENVOYÉ' : ''}</span>
               <span className="hde-message">À : {m.a.join(', ')}{m.cc.length > 0 ? ` · Cc : ${m.cc.join(', ')}` : ''} · validé par {m.par}</span>
               <details className="hde-details"><summary>Lire le mail</summary><div className="hde-message" data-texte-avis>{m.texte}</div></details>
               {(m.pieces ?? []).length > 0 && (
