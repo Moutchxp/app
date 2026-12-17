@@ -62,6 +62,11 @@ describe('🔴🔴 les trois pages, mot pour mot', () => {
       expect(rendu({ ...AVEC, telephone: '  ' }), nom).not.toMatch(/tel:|appelez/);
     });
   }
+  it('le numéro ne se coupe jamais en fin de ligne (vu à l’écran le 17/12 : « 01 23 45 67 » / « 89 » à 1 280 px) — l’adresse, elle, peut se couper', () => {
+    const style = (/<style>([\s\S]*?)<\/style>/.exec(pageNonTransmise(AVEC))?.[1] ?? '').replace(/\s+/g, ' ');
+    expect(style).toContain('.cpl-alerte a[data-contact-telephone],.cpl-accueil a[data-contact-telephone]{white-space:nowrap}');
+    expect(style).toContain('.cpl-alerte a,.cpl-accueil a{color:inherit;text-decoration:underline;overflow-wrap:anywhere}');
+  });
 });
 
 describe('🔴🔴 par la vraie page publique : le téléphone lu des Paramètres (`contact`), selon l’état du lien', () => {

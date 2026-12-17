@@ -217,6 +217,7 @@ body{margin:0;background:var(--color-svv-bg);color:var(--color-svv-ink);font-fam
 .cpl-piege{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
 .cpl-alerte{border:2px solid var(--color-svv-red);background:var(--color-svv-red-soft);border-radius:14px;padding:12px 16px;font-weight:700;margin:0 0 18px}
 .cpl-alerte p{margin:0}.cpl-alerte p+p{margin-top:8px;font-weight:600}.cpl-alerte a,.cpl-accueil a{color:inherit;text-decoration:underline;overflow-wrap:anywhere}
+.cpl-alerte a[data-contact-telephone],.cpl-accueil a[data-contact-telephone]{white-space:nowrap}
 .cpl-pied{margin-top:28px;font-size:.9rem;color:var(--color-svv-muted)}
 .cpl-pied form{display:inline}
 .cpl-lien-bouton{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
