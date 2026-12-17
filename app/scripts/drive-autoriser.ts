@@ -1,6 +1,9 @@
 /**
- * N6-B — CLI D'AUTORISATION Google Drive (lecture seule). Obtient un refresh_token à coller dans `.env`. Le script N'ÉCRIT
- * JAMAIS `.env` lui-même : il IMPRIME la ligne prête à coller. Lancer : npm run drive:autoriser
+ * N6-B — CLI D'AUTORISATION Google Drive (lecture seule). Obtient un refresh_token et l'ENREGISTRE SANS JAMAIS L'AFFICHER
+ * (décision d'Arno du 17/12/2026, après le jeton affiché par `pgrep -fl`) : la seule ligne GOOGLE_DRIVE_REFRESH_TOKEN du `.env` de la
+ * recette est remplacée (sauvegarde horodatée du `.env` avant, droits 600), et un fichier d'une ligne à droits 600 est déposé dans
+ * `.captures/drive-jeton/` (ignoré par git) pour le script de remplacement en production, qui le lit puis l'efface. À l'écran :
+ * « jeton enregistré, empreinte xxxxxxxx » et les chemins écrits. Lancer, dans le Terminal de macOS : npm run drive:autoriser
  *
  * ⚠️ La redirection `urn:ietf:wg:oauth:2.0:oob` est SUPPRIMÉE par Google depuis 2022 → on utilise une redirection LOOPBACK :
  * un mini-serveur HTTP local sur http://127.0.0.1:<port libre> capte le paramètre `code`. Pour un client « application de
@@ -11,7 +14,15 @@
 import '../lib/chargerEnv';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 import { ENDPOINT_TOKEN, SCOPE_DRIVE_READONLY } from '../lib/permis/drive';
+import { enregistrerJetonDrive, texteEnregistrement } from '../lib/permis/driveEnregistrerJeton';
+
+/** La racine du dépôt (ce fichier est dans <racine>/app/scripts) : le `.env` que charge `chargerEnv`, et `.captures/drive-jeton/`. */
+const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const CHEMIN_ENV = path.join(RACINE, '.env');
+const DOSSIER_DEPOT = path.join(RACINE, '.captures', 'drive-jeton');
 
 function main(): void {
   const clientId = (process.env.GOOGLE_DRIVE_CLIENT_ID ?? '').trim();
@@ -22,6 +33,7 @@ function main(): void {
     return;
   }
   const state = randomUUID();
+  console.log(`[drive:autoriser] Le jeton obtenu sera écrit dans ${CHEMIN_ENV} (sauvegarde d'avant et fichier pour la production dans ${DOSSIER_DEPOT}) — il ne sera pas affiché.`);
 
   const serveur = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -43,9 +55,10 @@ function main(): void {
         const j = (await rep.json()) as { refresh_token?: string; access_token?: string; error?: string; error_description?: string };
         if (!rep.ok || j.error) throw new Error(`échange du code refusé : ${j.error ?? rep.status} ${j.error_description ?? ''}`.trim());
         if (!j.refresh_token) throw new Error('réponse sans refresh_token (ré-autorise avec un compte neuf, ou révoque l’accès de l’app puis recommence — access_type=offline + prompt=consent sont pourtant demandés).');
-        console.log('\n[drive:autoriser] ✅ SUCCÈS. Colle cette ligne dans ton fichier .env (à la racine du dépôt) :\n');
-        console.log(`GOOGLE_DRIVE_REFRESH_TOKEN=${j.refresh_token}\n`);
-        console.log('Puis relance une relève : le versement des liens Drive sera actif.');
+        // La valeur n'est JAMAIS imprimée : elle va dans le .env de la recette et dans le fichier pour la production (droits 600).
+        const enregistrement = enregistrerJetonDrive({ cheminEnv: CHEMIN_ENV, dossierDepot: DOSSIER_DEPOT, valeur: j.refresh_token });
+        console.log('\n[drive:autoriser] ✅ ' + texteEnregistrement(enregistrement) + '\n');
+        console.log('[drive:autoriser] Suite : relance la recette (npm run recette), puis npm run drive:verifier doit afficher cette même empreinte.');
       } catch (e) {
         console.error('\n[drive:autoriser] ÉCHEC :', e instanceof Error ? e.message : String(e));
         process.exitCode = 1;
