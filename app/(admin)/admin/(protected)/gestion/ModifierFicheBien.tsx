@@ -1,8 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CreationBien } from '../location/CreationBien';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Enregistrer les modifications » (la fiche entière peut envoyer : statut, annexe sortie) et sa reprise
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, motifLimiteReprise, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 import { ModaleIssue } from '../location/ModaleIssue';
 import type { LectureFiche } from '../../../../lib/location/ficheBienEntiereRepo';
 import type { FicheLot } from '../../../../lib/gestion/annuaireRepo';
@@ -78,6 +82,33 @@ export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres, com
   // 🔴🔴 (Arno, 14/12/2026) « Faire une demande de complément propriétaire » sous le titre : la fenêtre de CE bien est tenue ICI (elle survit au
   //    rechargement du formulaire, « Abandonner ») ; la PAGE seulement — la modale de « Nouveau locataire » reste comme avant
   const [complementOuvert, setComplementOuvert] = useState(false);
+  /* ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC : « Enregistrer les modifications » peut envoyer (un statut qui change, une annexe sortie : le mail de
+     portefeuille) — la clé est fabriquée au clic, mise dans la requête et renvoyée telle quelle tant que le serveur n'est pas atteint (5 s, 15 s, 30 s, puis
+     30 s, 10 min) ; le serveur ne refait JAMAIS un geste dont il a la clé (573). Dix minutes : « non abouti », l'administrateur prévenu, « Réessayer maintenant »
+     reprend la MÊME clé et la même saisie (`derniereSaisie`) ; enregistré : retour à la fiche. Un nouveau clic = une clé neuve. */
+  const g = useGesteAvecReprise();
+  const derniereSaisie = useRef<object | null>(null);
+  const enregistrer = async (saisie: object, cleExistante: string | null = null): Promise<{ statut: number | null; corps: { etat?: string; motif?: string; message?: string } }> => {
+    const cle = cleExistante ?? nouvelleCleGeste('fiche-bien-modifier');
+    derniereSaisie.current = saisie;
+    const body = JSON.stringify({ action: 'modifier-fiche-bien', cleIdempotence: cle, id: lotId, saisie, ...(trace !== undefined ? { ecran: trace.ecran } : {}) });
+    const i = await g.executer<AvecReprise & { statut?: number; d?: unknown }>({ cle, libelle: `Modification de la fiche du bien n° ${lotId}` }, async (reprise) => {
+      const x = await requeteAvecReprise(() => fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-svav-confirmation': 'propre' }, body }), reprise);
+      return x.issue === 'reponse' ? { essais: x.essais, statut: x.res.status, d: x.d } : { reprise: x.issue, essais: x.essais };
+    });
+    // dix minutes sans serveur : la ligne « non abouti » le dit (« Réessayer maintenant », même clé) ; un arrêt : le motif, et une clé neuve au prochain clic
+    if (i.reprise !== undefined) return { statut: null, corps: { etat: 'erreur', message: i.reprise === 'arret' ? MOTIF_ARRET_REPRISE : motifLimiteReprise(i.essais ?? 0) } };
+    const corps = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { etat?: string; motif?: string; message?: string };
+    if (trace !== undefined && corps.etat === 'conflit') relireTrace();
+    return { statut: i.statut ?? null, corps };
+  };
+  /** « Réessayer maintenant » après dix minutes : la même saisie, la MÊME clé ; enregistré : comme un enregistrement (fiche prévenue, retour) */
+  const reessayer = async (cle: string): Promise<void> => {
+    const saisie = derniereSaisie.current;
+    if (saisie === null) return;
+    const r = await enregistrer(saisie, cle);
+    if (r.statut !== null && r.statut < 400 && r.corps.etat === 'ok') { annoncerBienModifie(lotId); if (modale !== undefined) modale.onEnregistre(); else revenir(); }
+  };
   if (lecture === null) {
     return refus === null ? <p className="loc-muet" role="status">Lecture de la fiche du bien…</p> : (
       <ModaleIssue sorte="erreur" titre="Modification impossible" onFermer={revenir}
@@ -89,6 +120,8 @@ export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres, com
     <>
       <style>{CSS_MODIFIER_FICHE_BIEN + (trace !== undefined ? CSS_TRACE_FICHE : '')}</style>
       {trace !== undefined && <BlocTraceFiche trace={historique} />}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé, même saisie) */}
+      <LignesGesteReprise g={g} onReessayer={(cle) => { void reessayer(cle); }} />
       <CreationBien key={`${lecture.version}-${n}`} proprietairesInitiaux={[]}
         modification={{
           lotId, lecture, versionDistante, importe, retour, ...(modale !== undefined ? { dansModale: true } : {}), ...(blocApres !== undefined ? { blocApres } : {}),
@@ -98,15 +131,8 @@ export function ModifierFicheBien({ lotId, retour, modale, trace, blocApres, com
           onEnregistre: () => { annoncerBienModifie(lotId); if (modale !== undefined) modale.onEnregistre(); else revenir(); },
           onRecharger: () => { void lire(); if (trace !== undefined) relireTrace(); },
           ...(trace !== undefined ? { detailConflit: motifConflitFiche(historique.derniere), desactiverSansChangement: true } : {}),
-          enregistrer: async (saisie) => {
-            const r = await fetch(API, {
-              method: 'POST', headers: { 'Content-Type': 'application/json', 'x-svav-confirmation': 'propre' },
-              body: JSON.stringify({ action: 'modifier-fiche-bien', id: lotId, saisie, ...(trace !== undefined ? { ecran: trace.ecran } : {}) }),
-            });
-            const corps = await r.json().catch(() => ({})) as { etat?: string };
-            if (trace !== undefined && corps.etat === 'conflit') relireTrace();
-            return { statut: r.status, corps };
-          },
+          // 🔴🔴 (17/12/2026) la clé par clic et la reprise (ci-dessus) ; CreationBien reçoit le statut et le corps comme avant (un statut nul = le serveur n'a pas répondu)
+          enregistrer: (saisie) => enregistrer(saisie),
           occupationsDe: async (annexeId) => {
             const r = await fetch(`${API}?apercuArchivage=${annexeId}&sujet=bien`, { cache: 'no-store' });
             const d = await r.json() as { data?: { occupees?: unknown[] } };

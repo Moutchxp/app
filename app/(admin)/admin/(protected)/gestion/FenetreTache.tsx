@@ -17,7 +17,7 @@ import { blocContacts, type ContactSource, type ContactTache } from '../../../..
 import { DUREES_RAPIDES_RDV, heureFinRdv, objetType, type ContactManuel, type SorteTache } from '../../../../lib/gestion/taches';
 import {
   agirSurTache, creerTache, lireCollaborateurs, signalerTaches, lireContactsDuBien, lireDetailTache, lireEvenementsDuBien,
-  lireEvenementsProposes, type CollaborateurEcran, type DetailTache, type EvenementPropose, type GesteTache, type SaisieEcran,
+  lireEvenementsProposes, type CollaborateurEcran, type DetailTache, type EvenementPropose, type GesteTache, type IssueGeste, type SaisieEcran,
 } from './tachesClient';
 import { BadgeStatutTache, CSS_TACHES } from './LigneTache';
 import { BADGE_ACCEPTATION, mentionMail, type AcceptationTache } from '../../../../lib/gestion/acceptationTache';
@@ -27,6 +27,10 @@ import { CSS_RECHERCHE_EVENEMENTS, RechercheEvenementsTache } from './RechercheE
 import { CSS_INVITES_TACHE, InvitesTache } from './InvitesTache';
 import { aUnEmail, CaseInvitation, ChoixContacts, ContactsAffiches, CSS_CONTACTS_TACHE, type ContactPropose } from './ContactsTache';
 import { useRecapEnvois } from './RecapEnvoisTache';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour les gestes qui envoient (créer, modifier, annuler, renvoyer, changer le destinataire) et leur reprise
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import type { RepriseGeste } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise } from '../location/GesteAvecReprise';
 /* 🔴 LOT TACHES-PIECES-DRIVE — le sélecteur Drive en LECTURE SEULE des tâches. */
 import { SelecteurDriveTache, type FichierChoisi } from './SelecteurDriveTache';
 /* 🔴 LOT TACHES-AGENDA — la durée d'un rendez-vous (1 h par défaut) et l'état « Agenda » du détail. */
@@ -83,7 +87,24 @@ export function FenetreTache({ mode, onFermer, onEcrire, onCree }: {
   /** 🔴 Arno (10/11/2026) — les contacts cochés « Envoyer une invitation » (décochés par défaut) ; `null` : sans la migration 465. */
   const [invitesContacts, setInvitesContacts] = useState<string[]>([]);
   /** 🔴 Arno (10/11/2026) — le récapitulatif avant envoi, puis le résultat : la même fenêtre pour tous les gestes. */
-  const recap = useRecapEnvois();
+  /* ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC pour les gestes qui ENVOIENT un mail (créer, modifier, annuler, renvoyer la demande, renvoyer une
+     invitation, changer le destinataire) : fabriquée au clic, mise dans la requête, renvoyée telle quelle tant que le serveur n'est pas atteint (5 s, 15 s,
+     30 s, puis 30 s, 10 min — le récapitulatif dit « Envoi en attente — il partira automatiquement ») ; le serveur ne refait JAMAIS un geste dont il a la clé
+     (573). Dix minutes : « non abouti », l'administrateur prévenu, « Réessayer maintenant » reprend la MÊME clé (`cleEnAttente`). Un nouveau clic = une clé neuve. */
+  const gr = useGesteAvecReprise();
+  const cleEnAttente = useRef<string | null>(null);
+  const dernierGesteMail = useRef<{ libelle: string; prefixe: string; faire: (o: { cle: string; reprise: RepriseGeste }) => Promise<IssueGeste> } | null>(null);
+  const gesteMail = (libelle: string, prefixe: string, faire: (o: { cle: string; reprise: RepriseGeste }) => Promise<IssueGeste>): Promise<IssueGeste> => {
+    const cle = cleEnAttente.current ?? nouvelleCleGeste(prefixe);
+    dernierGesteMail.current = { libelle, prefixe, faire };
+    return gr.executer<IssueGeste>({ cle, libelle }, async (reprise) => {
+      const r = await faire({ cle, reprise });
+      // dix minutes sans serveur : la clé est GARDÉE pour « Réessayer maintenant » ; une réponse du serveur (ou un arrêt) : le prochain clic aura une clé neuve
+      cleEnAttente.current = !r.ok && r.reprise === 'limite' ? cle : null;
+      return r;
+    });
+  };
+  const recap = useRecapEnvois({ reprise: gr });
   /** 🔴 LOT TACHES-PIECES-DRIVE — à la création : les fichiers choisis (envoyés avec la tâche) ; le sélecteur. */
   const [piecesChoisies, setPiecesChoisies] = useState<FichierChoisi[]>([]);
   const [selecteurDrive, setSelecteurDrive] = useState(false);
@@ -293,7 +314,8 @@ export function FenetreTache({ mode, onFermer, onEcrire, onCree }: {
       apercu: { geste: mode.sorte === 'creer' ? 'creer' : 'modifier', tacheId: mode.sorte === 'detail' ? mode.id : null,
         lotId: mode.sorte === 'creer' ? mode.lotId : (tache?.lotId ?? null), ...envoi },
       // 🔴 Arno (10/11/2026) — `rt` : le texte modifié des mails aux contacts extérieurs (« Modifier le texte » du récapitulatif).
-      action: (rt) => (mode.sorte === 'creer' ? creerTache(mode.lotId, envoi, rt) : agirSurTache(mode.id, { geste: 'modifier', ...envoi }, rt)),
+      action: (rt) => gesteMail(`${mode.sorte === 'creer' ? 'Création' : 'Modification'} : « ${saisie.objet.trim()} »`, mode.sorte === 'creer' ? 'tache-creer' : 'tache-modifier',
+        (o) => (mode.sorte === 'creer' ? creerTache(mode.lotId, envoi, rt, o) : agirSurTache(mode.id, { geste: 'modifier', ...envoi }, rt, o))),
     });
     setOccupe(false);
     if (r === null) return; // « Revenir » : rien n'est fait, la saisie reste
@@ -341,7 +363,8 @@ export function FenetreTache({ mode, onFermer, onEcrire, onCree }: {
     setOccupe(true);
     setMessage(null);
     const id = mode.id;
-    const r = await recap.demander({ titre: 'Demande renvoyée', apercu: { geste: 'renvoyerDemande', tacheId: id }, action: () => agirSurTache(id, { geste: 'renvoyerDemande' }) });
+    const r = await recap.demander({ titre: 'Demande renvoyée', apercu: { geste: 'renvoyerDemande', tacheId: id },
+      action: () => gesteMail('Renvoi de la demande d’acceptation', 'tache-renvoyer-demande', (o) => agirSurTache(id, { geste: 'renvoyerDemande' }, undefined, o)) });
     setOccupe(false);
     if (r === null) return;
     setMessage(r.ok ? { ok: true, texte: r.message } : { ok: false, texte: r.message, champ: r.champ ?? null });
@@ -358,7 +381,7 @@ export function FenetreTache({ mode, onFermer, onEcrire, onCree }: {
     const r = g.geste === 'renvoyerInvitation' || g.geste === 'changerDestinataire'
       ? await recap.demander({ titre: g.geste === 'renvoyerInvitation' ? 'Invitation renvoyée' : 'Destinataire changé',
         apercu: { geste: g.geste, tacheId: id, inviteId: g.inviteId, ...(g.geste === 'changerDestinataire' ? { collaborateurId: g.collaborateurId } : {}) },
-        action: () => agirSurTache(id, g) })
+        action: () => gesteMail(g.geste === 'renvoyerInvitation' ? 'Renvoi d’une invitation' : 'Changement de destinataire d’une invitation', `tache-${g.geste}`, (o) => agirSurTache(id, g, undefined, o)) })
       : await agirSurTache(id, g);
     setOccupe(false);
     if (r === null) return;
@@ -382,7 +405,8 @@ export function FenetreTache({ mode, onFermer, onEcrire, onCree }: {
     const id = (mode as { id: number }).id;
     // 🔴 Arno (10/11/2026) — l'annulation prévient les contacts extérieurs invités : le récapitulatif d'abord (aucun envoi : sans fenêtre).
     const r = g === 'annuler'
-      ? await recap.demander({ titre: 'Tâche annulée', apercu: { geste: 'annuler', tacheId: id }, action: (rt) => agirSurTache(id, { geste: g }, rt), annulation: true })
+      ? await recap.demander({ titre: 'Tâche annulée', apercu: { geste: 'annuler', tacheId: id }, annulation: true,
+        action: (rt) => gesteMail('Annulation de la tâche (avis aux collègues, locataires et contacts)', 'tache-annuler', (o) => agirSurTache(id, { geste: g }, rt, o)) })
       : await agirSurTache(id, { geste: g });
     setOccupe(false);
     if (r === null) return; // « Revenir » : rien n'est fait
@@ -736,6 +760,8 @@ export function FenetreTache({ mode, onFermer, onEcrire, onCree }: {
         </div>
 
         {message && <p className={`tch-message${message.ok ? '' : ' tch-message--erreur'}`} role="status">{message.texte}</p>}
+        {/* 🔴🔴 (17/12/2026) un geste de mail SANS récapitulatif (aucun envoi annoncé) qui n'atteint pas le serveur : l'attente, puis « non abouti » (même clé) */}
+        <LignesGesteReprise g={gr} onReessayer={(cle) => { const d = dernierGesteMail.current; if (d !== null) { cleEnAttente.current = cle; void gesteMail(d.libelle, d.prefixe, d.faire).then((r) => { setMessage({ ok: r.ok, texte: r.message }); if (r.ok) setVersion((v) => v + 1); }); } }} />
 
         <footer className="tchf-pied">
           {!lectureSeule && (

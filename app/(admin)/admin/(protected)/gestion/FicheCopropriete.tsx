@@ -6,6 +6,10 @@ import { FenetreConfirmerModification } from '../_composants/FenetreConfirmerMod
 import { ContactEnLignes, ContactsSyndicCopropriete, CSS_CONTACT_EN_LIGNES } from './ContactsSyndicCopropriete';
 import { numeroter, PastilleBloc } from '../_composants/PastilleBloc';
 import { useEffect, useId, useRef, useState } from 'react';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Valider la mise à jour et envoyer » (le changement de digicode prévient locataires, propriétaires, Gestion) et sa reprise
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 import type { ModeleOfficiel } from '../../../../lib/adresse/officielleCopro';
 import { createPortal } from 'react-dom';
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
@@ -503,6 +507,26 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
    * unique ; seuls les digicodes de la fiche sont relus (le reste de la saisie en cours n'est pas touché). Des digicodes saisis et pas encore
    * validés : on le dit d'abord (ils seraient perdus).
    */
+  /* ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC : « Valider la mise à jour et envoyer » planifie le changement ET prévient (locataires, propriétaires,
+     Gestion) — la clé est fabriquée au clic, mise dans la requête et renvoyée telle quelle tant que le serveur n'est pas atteint (5 s, 15 s, 30 s, puis 30 s,
+     10 min : l'écran des destinataires dit « Envoi en attente — il partira automatiquement ») ; le serveur ne refait JAMAIS un geste dont il a la clé (573).
+     Dix minutes : « non abouti », l'administrateur prévenu, « Réessayer maintenant » reprend la MÊME clé (`cle`). `null` : la ligne le dit, rien d'autre. */
+  const gDigi = useGesteAvecReprise();
+  const envoyerDigicodes = async (corpsGeste: Record<string, unknown>, cle?: string): Promise<IssueEnvoi | string | null> => {
+    if (f === null) return 'Fiche non chargée.';
+    if (digicodesModifies(digi).length > 0) return 'Validez (ou retirez) d’abord les digicodes en cours de saisie : rien n’est enregistré.';
+    const k = cle ?? nouvelleCleGeste('digicode-envoyer');
+    const body = JSON.stringify({ ...corpsGeste, immeuble: f.cle, cleIdempotence: k });
+    const i = await gDigi.executer<AvecReprise & { r?: IssueEnvoi | string }>({ cle: k, libelle: `Changement de digicode (${f.cle}) : mails aux locataires, propriétaires ou à la Gestion` }, async (reprise) => {
+      const x = await requeteAvecReprise(() => fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+      if (x.issue !== 'reponse') return { reprise: x.issue, essais: x.essais };
+      const d = (typeof x.d === 'object' && x.d !== null ? x.d : {}) as { etat?: string; data?: IssueEnvoi; motif?: string; message?: string };
+      return { essais: x.essais, r: d.etat === 'ok' && d.data !== undefined ? d.data : (d.motif ?? d.message ?? 'Refusé.') };
+    });
+    if (i.reprise === 'limite') return null;
+    if (i.reprise === 'arret') return MOTIF_ARRET_REPRISE;
+    return i.r ?? 'Refusé.';
+  };
   /** 🔴 (« Digicodes unifiés », lot 6) l'écran des destinataires et l'envoi : la réponse telle quelle (ou le refus) ; ensuite les digicodes se relisent. */
   const echangeEnvoi = async <T,>(corpsGeste: Record<string, unknown>): Promise<T | string> => {
     if (f === null) return 'Fiche non chargée.';
@@ -743,7 +767,7 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
       {/* 🔴 (lot 3) la nouvelle saisie : digicode commun, « + » pour un bâtiment ou une cage, menu des bâtiments de toute la copropriété ;
           sans la 477, l'ancienne saisie par adresse reste (rien n'est perdu) */}
       {f.saisieDigicodes
-        ? <><DigicodesCopropriete parAdresse={f.batimentsParAdresse === true} s={digiAffiches}
+        ? <><DigicodesCopropriete parAdresse={f.batimentsParAdresse === true} s={digiAffiches} reprise={gDigi}
           {...(f.declaree ? { onRetirerAdresse: (c: string) => setRetraitAdresse(c), principaleCle: f.cle } : {})} onChange={(nv) => setDigi((d) => remettreDigicodes(d, nv))} connus={f.batimentsConnus} nomenclature={f.nomenclatureEffective} desactive={envoi} tente={tenteDigi}
           {...(f.digicodesUnifies ? { onCorriger: (a: string, b: string | null, v: { digicode: boolean; code: string | null }) => gesteDigicode('digicode-corriger', a, b, v),
             onArbitrer: (a: string, b: string | null, v: { digicode: boolean; code: string | null }) => gesteDigicode('digicode-arbitrer', a, b, v),
@@ -754,9 +778,10 @@ export function FicheCopropriete({ lotId, immeuble, onFerme }: { lotId?: number 
             // 🔴 (Arno, 17/11/2026, 488) le « − » d'un bâtiment sans code : retiré de la copropriété
             onRetirerBatiment: (a: string, batiment: string) => appelDigicode({ action: 'digicode-retirer-batiment', adresseCle: a, batiment }),
             onApercu: (a: string, appliqueLe: string, changements: unknown[]) => echangeEnvoi<ApercuEnvoi>({ action: 'digicode-apercu-envoi', adresseCle: a, appliqueLe, changements }),
-            onEnvoyer: async (a: string, appliqueLe: string, changements: unknown[], proprietaires: boolean, options?: { mode: string; decoches: number[] }) => {
-              const r = await echangeEnvoi<IssueEnvoi>({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) });
-              if (typeof r !== 'string') void relireDigicodes();
+            onEnvoyer: async (a: string, appliqueLe: string, changements: unknown[], proprietaires: boolean, options?: { mode: string; decoches: number[] }, cle?: string) => {
+              // 🔴🔴 (17/12/2026) une clé par clic et la reprise (`envoyerDigicodes`) ; `cle` : « Réessayer maintenant » après dix minutes, même clé
+              const r = await envoyerDigicodes({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) }, cle);
+              if (typeof r !== 'string' && r !== null) void relireDigicodes();
               return r;
             } } : {})} />
           {digicodesATrancher.length > 0 && (

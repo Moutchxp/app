@@ -117,10 +117,13 @@ describe('🔴 chaque refus produit un message visible, en haut ET à côté du 
     expect(container.querySelector('.tchf-erreur')).toBeNull();
   });
 
-  it('serveur injoignable ⇒ message visible', async () => {
+  it('serveur injoignable ⇒ la reprise automatique (même clé) et sa ligne « Envoi en attente », visible ; plus de message d’échec immédiat', async () => {
     reponsePost = () => { throw new TypeError('réseau'); };
     await creer();
-    expect(bandeau()).toContain('ne répond pas');
+    // 🔴🔴 (Arno, 17/12/2026) la création envoie (invitations, mails aux contacts) : quand le serveur n'est pas atteint, elle REPREND d'elle-même ; la fenêtre le dit
+    expect(bandeau()).toBeNull();
+    expect(document.querySelector('[data-geste-attente="1"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('Envoi en attente — il partira automatiquement');
   });
 
   it('un 200 qui n’est pas la réponse attendue (page de connexion) n’est pas pris pour un succès', async () => {

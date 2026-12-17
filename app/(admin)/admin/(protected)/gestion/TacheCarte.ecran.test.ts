@@ -209,7 +209,7 @@ describe('🔴 les boutons', () => {
     expect(gestes).toEqual([]);
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-confirmer-recap]')!.click(); });
     await calmer();
-    expect(gestes).toEqual([{ id: 8, corps: { geste: 'annuler' } }]);
+    expect(gestes).toEqual([{ id: 8, corps: { geste: 'annuler', cleIdempotence: expect.stringMatching(/^tache-annuler-/) } }]);
     // puis la fenêtre de confirmation habituelle ; « OK » : la tâche annulée a DISPARU de la liste
     expect(document.querySelector('[data-modale-confirmation] [data-phrase-confirmation]')?.textContent).toBe('Tâche annulée.');
     expect(container.querySelector('[data-tache="8"]')).not.toBeNull();

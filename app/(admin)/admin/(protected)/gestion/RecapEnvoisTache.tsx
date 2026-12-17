@@ -13,6 +13,8 @@ import { CSS_PARCOURS, TexteDuMail } from '../location/ParcoursPreavisSortie';
 import { BlocsEnvois, CSS_CONFIRMATION_ENVOIS } from '../location/ConfirmationEnvois';
 import type { MailParti } from '../../../../lib/location/confirmationEnvois';
 import { phraseRecapLocataires } from '../../../../lib/location/reponsesRdv';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) la reprise d'un geste de mail, DANS la fenêtre du récapitulatif : les deux lignes partagées
+import { GesteNonAboutiLigne, LigneAttenteGeste, type GesteAvecReprise } from '../location/GesteAvecReprise';
 
 /**
  * ══ 🔴🔴 LE RÉCAPITULATIF AVANT TOUT ENVOI, PUIS LE RÉSULTAT — TOUS LES GESTES D'UNE TÂCHE (Arno, 10/11/2026) ═════════════════════════
@@ -67,7 +69,13 @@ export function mailsDuResultat(r: IssueGeste): MailParti[] {
   ];
 }
 
-export function useRecapEnvois(): { demander: (d: Demande) => Promise<IssueGeste | null>; fenetre: ReactNode } {
+/**
+ * 🔴🔴 (Arno, 17/12/2026, 2e lot) `reprise` : le geste de l'écran porte une clé par clic et REPREND quand le serveur n'est pas atteint (5 s, 15 s, 30 s…,
+ * 10 min). La fenêtre du récapitulatif montre alors, pendant « Envoi… », la ligne « Envoi en attente — il partira automatiquement » (« Réessayer
+ * maintenant », « Arrêter ») ; au bout de dix minutes, la ligne « non abouti » dont « Réessayer maintenant » CONFIRME de nouveau — l'écran garde la même
+ * clé pour ce cas (jamais deux envois). Sans `reprise` : la fenêtre d'avant, inchangée.
+ */
+export function useRecapEnvois(o: { reprise?: GesteAvecReprise } = {}): { demander: (d: Demande) => Promise<IssueGeste | null>; fenetre: ReactNode } {
   const [etat, setEtat] = useState<Etat | null>(null);
   const [confirmation, setConfirmation] = useState<{ phrase: string; issue: IssueGeste } | null>(null);
   const fermerConfirmation = useCallback(() => {
@@ -122,11 +130,13 @@ export function useRecapEnvois(): { demander: (d: Demande) => Promise<IssueGeste
   if (confirmation !== null) return { demander, fenetre: <ModaleConfirmation phrase={confirmation.phrase} onOk={fermerConfirmation} /> };
   return { demander, fenetre: etat === null ? null : <FenetreRecapEnvois etat={etat} annulation={courant.current?.d.annulation === true}
     maintien={courant.current?.d.maintien?.lignes} onRevenir={revenir} onConfirmer={() => { void confirmer(); }} onFermer={fermer}
-    onAppliquerTexte={(cle, r) => { void appliquerTexte(cle, r); }} /> };
+    onAppliquerTexte={(cle, r) => { void appliquerTexte(cle, r); }} reprise={o.reprise} /> };
 }
 
-function FenetreRecapEnvois({ etat, onRevenir, onConfirmer, onFermer, onAppliquerTexte, annulation = false, maintien }: { etat: Etat; onRevenir: () => void; onConfirmer: () => void; onFermer: () => void;
-  onAppliquerTexte?: (cle: string, r: Retouche | undefined) => void; annulation?: boolean; maintien?: readonly string[] }) {
+function FenetreRecapEnvois({ etat, onRevenir, onConfirmer, onFermer, onAppliquerTexte, annulation = false, maintien, reprise }: { etat: Etat; onRevenir: () => void; onConfirmer: () => void; onFermer: () => void;
+  onAppliquerTexte?: (cle: string, r: Retouche | undefined) => void; annulation?: boolean; maintien?: readonly string[];
+  /** 🔴🔴 (17/12/2026) la reprise du geste de l'écran (clé par clic) : l'attente pendant « Envoi… », « non abouti » après dix minutes */
+  reprise?: GesteAvecReprise }) {
   // 🔴 Arno (11/11/2026) — la fenêtre bloque le défilement de la page, COMPTÉ (commun à toutes les fenêtres ; toujours rendu à la dernière fermée).
   useVerrouDefilement();
   const titreId = useId();
@@ -186,11 +196,15 @@ function FenetreRecapEnvois({ etat, onRevenir, onConfirmer, onFermer, onApplique
         </div>}
         {etat.refusTexte && <p className="cev-alerte" role="alert" data-refus-texte-serveur>Le texte modifié est refusé : {etat.refusTexte}</p>}
       </>}
-      {etat.erreur !== null && <p className="cev-alerte" role="alert" data-recap-erreur>{etat.erreur}</p>}
+      {etat.erreur !== null && !(reprise?.nonAbouti) && <p className="cev-alerte" role="alert" data-recap-erreur>{etat.erreur}</p>}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) — « Réessayer maintenant », « Arrêter » ; dix minutes : non abouti,
+          et « Réessayer maintenant » confirme de nouveau avec la MÊME clé (l'écran la garde) */}
+      {reprise?.attente && etat.occupe && <LigneAttenteGeste attente={reprise.attente} onReessayer={reprise.reessayer} onArreter={reprise.arreter} />}
+      {reprise?.nonAbouti && !etat.occupe && <GesteNonAboutiLigne x={reprise.nonAbouti} onReessayer={onConfirmer} />}
       <div className="mis-actions">
         <button type="button" className="svv-btn svv-btn-outline gst-btn mis-action" onClick={onRevenir} disabled={etat.occupe} data-revenir-recap>{annulation ? 'Ne pas annuler' : 'Revenir'}</button>
         <button type="button" className="svv-btn svv-btn-primary gst-btn mis-action" onClick={onConfirmer} disabled={etat.occupe || a === null} data-confirmer-recap>
-          {etat.occupe ? 'Envoi…' : annulation ? 'Confirmer l’annulation' : (etat.etape === 'recap' ? etat.libelleConfirmer : undefined) ?? 'Confirmer et envoyer'}</button>
+          {etat.occupe ? 'Envoi…' : reprise?.nonAbouti ? 'Réessayer maintenant' : annulation ? 'Confirmer l’annulation' : (etat.etape === 'recap' ? etat.libelleConfirmer : undefined) ?? 'Confirmer et envoyer'}</button>
       </div>
     </>;
   } else {

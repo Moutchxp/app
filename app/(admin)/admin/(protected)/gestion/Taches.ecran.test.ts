@@ -126,7 +126,7 @@ describe('🔴 la fiche du bien et le récapitulatif général se mettent à jou
     await act(async () => { bouton('fiche', 3, 'Décaler').click(); });
     await act(async () => { bouton('fiche', 3, '+1 semaine').click(); });
     await calmer();
-    expect(gestes).toEqual([{ id: 3, corps: { geste: 'decaler', raccourci: '+1s' } }]);
+    expect(gestes).toEqual([{ id: 3, corps: { geste: 'decaler', raccourci: '+1s', cleIdempotence: expect.stringMatching(/^tache-decaler-/) } }]);
     const attendu = ['1:retard', '2:jour', '4:plus_tard', '3:plus_tard'];
     expect(ouvertes('fiche')).toEqual(attendu);
     expect(ouvertes('general')).toEqual(attendu);

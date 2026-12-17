@@ -11,7 +11,12 @@ import type { IssueEnvoi } from '../../../../lib/gestion/digicodesEnvoi';
 import { ChampCodeDigicode, CSS_CHAMP_CODE_DIGICODE, ChoixBatimentCopro, DigicodesBien, ModifierDigicodesLus, digicodesBienEnvoi, digicodesBienLisibles, saisieDigicodesBien, type DigicodesAdresseSaisis, type DigicodesPourBienLu, useRetraitsBatiment } from './DigicodesCopropriete';
 import { annoncerBienModifie, useRelectureBien } from './EditionEncart';
 import { mentionEnGestionProprietaire, type ComptesStatuts } from '../../../../lib/gestion/statutBien';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour la sortie / le retour du portefeuille (mail de portefeuille) et sa reprise si le serveur n'est pas atteint
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise, type RepriseGeste } from '../../../../lib/gestion/gesteReprise';
+import { ENTETES_CONFIRMATION_REPRISE } from '../../../../lib/location/confirmationEnregistrement';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 import { CSS_LOCATION, LocationCarte } from './LocationCarte';
 import { CSS_ANNEXE_CARTE, CSS_LOCATION_ECRANS, CSS_PILULES } from '../location/commun';
 import { MOTIF_SANS_MIGRATION } from '../../../../lib/gestion/annuaireEdition';
@@ -98,6 +103,30 @@ function useFiche<T>(parametres: string): { lu: Lu<T>; relire: () => void } {
 let dernierMail: { envoye: boolean; ignore: boolean; motif: string | null } | undefined;
 /** 🔴 Arno (30/11/2026) — le dernier refus « la ligne du Suivi porte d'autres honoraires » : ce qu'il remplacerait (ancienne → nouvelle). */
 let derniersEcartsSuivi: EcartHonoraire[] = [];
+
+type ReponseFiche = { etat?: string; motif?: string; message?: string; mail?: { envoye: boolean; ignore: boolean; motif: string | null }; ecartsSuivi?: EcartHonoraire[] };
+/**
+ * 🔴🔴 (Arno, 17/12/2026, 2e lot) UN GESTE QUI ENVOIE UN MAIL (la sortie / le retour du portefeuille) : la clé du clic dans le corps, et le même corps qui
+ * repart tant que le serveur n'est pas atteint (5 s, 15 s, 30 s, puis 30 s, 10 min) ; l'hôte des confirmations se tait sur une coupure (`reprise`). Rend
+ * ce qu'`envoyer` rend (le motif, ou `null`), plus `reprise` quand le serveur n'a jamais répondu.
+ */
+async function envoyerAvecReprise(corps: Record<string, unknown>, cle: string, reprise: RepriseGeste): Promise<AvecReprise & { motif: string | null }> {
+  dernierMail = undefined;
+  derniersEcartsSuivi = [];
+  const body = JSON.stringify({ ...corps, cleIdempotence: cle });
+  const i = await requeteAvecReprise(() => fetch(API, { method: 'POST', headers: { ...ENTETES_CONFIRMATION_REPRISE }, body }), reprise);
+  if (i.issue !== 'reponse') return { motif: i.issue === 'arret' ? MOTIF_ARRET_REPRISE : null, reprise: i.issue, essais: i.essais };
+  const d = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as ReponseFiche;
+  return { motif: lireReponseFiche(d) };
+}
+/** Ce que l'écran dit d'une réponse de la fiche : `null` (fait, le mail noté dans `dernierMail`), ou le motif. */
+function lireReponseFiche(d: ReponseFiche): string | null {
+  if (d.etat === 'ok') { dernierMail = d.mail; return null; }
+  if (Array.isArray(d.ecartsSuivi)) derniersEcartsSuivi = d.ecartsSuivi;
+  if (d.etat === 'sans_schema') return MOTIF_SANS_MIGRATION;
+  if (d.etat === 'inconnu') return 'Cette fiche n’existe plus dans l’annuaire.';
+  return d.motif ?? d.message ?? 'Enregistrement refusé.';
+}
 
 async function envoyer(corps: Record<string, unknown>): Promise<string | null> {
   dernierMail = undefined;
@@ -205,10 +234,19 @@ export function BlocSortie({ sujet, id, sortie, apres, explication }: {
   // Un PROPRIÉTAIRE : la dernière question (origine de l'archivage) avant le seul clic qui écrit (Arno, 18/10/2026).
   const [etapeOrigine, setEtapeOrigine] = useState(false);
   const [mailEchec, setMailEchec] = useState<string | null>(null);
-  const agir = async (action: 'sortir' | 'reactiver', confirmeOccupation = false, origine?: OrigineArchivage): Promise<void> => {
+  /* 🔴🔴 (17/12/2026) « Confirmer la sortie » / « Réactiver » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (la section le dit) ;
+     dix minutes : « non abouti », « Réessayer maintenant » reprend la MÊME clé et le même geste — jamais deux mails de portefeuille (573) */
+  const g = useGesteAvecReprise();
+  const dernier = useRef<{ action: 'sortir' | 'reactiver'; confirmeOccupation: boolean; origine?: OrigineArchivage } | null>(null);
+  const agir = async (action: 'sortir' | 'reactiver', confirmeOccupation = false, origine?: OrigineArchivage, cleExistante: string | null = null): Promise<void> => {
     setEnvoi(true);
-    const m = await envoyer({ action, sujet, id, ...(confirmeOccupation ? { confirmeOccupation: true } : {}), ...(origine === undefined ? {} : { origine }) });
+    dernier.current = { action, confirmeOccupation, ...(origine === undefined ? {} : { origine }) };
+    const cle = cleExistante ?? nouvelleCleGeste(`${sujet}-${action}`);
+    const r = await g.executer({ cle, libelle: `${action === 'sortir' ? 'Sortie' : 'Retour'} du portefeuille (${sujet} n° ${id})` }, (reprise) =>
+      envoyerAvecReprise({ action, sujet, id, ...(confirmeOccupation ? { confirmeOccupation: true } : {}), ...(origine === undefined ? {} : { origine }) }, cle, reprise));
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+    const m = r.motif;
     setMotif(m);
     // Arno (18/10/2026) : le mail de confirmation ne bloque jamais — mais un échec se DIT.
     const dm = dernierMail as { envoye: boolean; ignore: boolean; motif: string | null } | undefined;
@@ -260,6 +298,8 @@ export function BlocSortie({ sujet, id, sortie, apres, explication }: {
           onConfirmer={(o) => void agir('sortir', true, o)} onAnnuler={() => { setApercu(null); setMotif(null); }} />
       )}
       {motif !== null && !occupe && !etapeOrigine && <p className="cp-refus" role="alert">{motif}</p>}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé, même geste) */}
+      <LignesGesteReprise g={g} onReessayer={(k) => { const d = dernier.current; if (d !== null) void agir(d.action, d.confirmeOccupation, d.origine, k); }} />
       {mailEchec !== null && <p className="loc-alerte loc-alerte--orange" role="alert" data-mail-echec>{mailEchec}</p>}
     </section>
   );
@@ -850,6 +890,8 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
   }, [edition, id, digiRelire]);
   const digiEnvoi = digiBien !== null && digiSaisie !== null ? digicodesBienEnvoi(digiSaisie, v.batiment, batimentConfirme, batimentsCrees, digiBien.connus) : null;
   /** 🔴 (« Digicodes unifiés », lot 6) l'écran des destinataires et l'envoi, par la route de la fiche du bien. */
+  /** 🔴🔴 (17/12/2026) la reprise du changement de digicode (« Valider la mise à jour et envoyer ») */
+  const gDigi = useGesteAvecReprise();
   const echangeDigi = async <T,>(corpsGeste: Record<string, unknown>): Promise<T | string> => {
     if (digiBien === null) return 'Les digicodes ne sont pas chargés.';
     if (digiEnvoi !== null && (digiEnvoi.commun !== null || digiEnvoi.codeBatiment !== null)) return 'Enregistrez (ou effacez) d’abord les digicodes en cours de saisie : rien n’est enregistré.';
@@ -858,6 +900,25 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
       const d = (await r.json()) as { etat?: string; data?: T; motif?: string };
       return d.etat === 'ok' && d.data !== undefined ? d.data : (d.motif ?? 'Refusé.');
     } catch { return 'Le serveur n’a pas répondu. Rien n’a été modifié.'; }
+  };
+  /* ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC : « Valider la mise à jour et envoyer » planifie le changement de digicode ET prévient (locataires,
+     propriétaires, Gestion) — la clé est fabriquée au clic et renvoyée telle quelle tant que le serveur n'est pas atteint (l'écran des destinataires dit
+     « Envoi en attente — il partira automatiquement ») ; le serveur ne refait JAMAIS un geste dont il a la clé (573). Dix minutes : « non abouti »,
+     « Réessayer maintenant » reprend la MÊME clé (`cle`). `null` : la ligne le dit, rien d'autre. */
+  const envoyerDigicodes = async (corpsGeste: Record<string, unknown>, cle?: string): Promise<IssueEnvoi | string | null> => {
+    if (digiBien === null) return 'Les digicodes ne sont pas chargés.';
+    if (digiEnvoi !== null && (digiEnvoi.commun !== null || digiEnvoi.codeBatiment !== null)) return 'Enregistrez (ou effacez) d’abord les digicodes en cours de saisie : rien n’est enregistré.';
+    const k = cle ?? nouvelleCleGeste('digicode-envoyer');
+    const body = JSON.stringify({ ...corpsGeste, immeuble: digiBien.copropriete.cle, cleIdempotence: k });
+    const i = await gDigi.executer<AvecReprise & { r?: IssueEnvoi | string }>({ cle: k, libelle: `Changement de digicode (bien n° ${id}) : mails aux locataires, propriétaires ou à la Gestion` }, async (reprise) => {
+      const x = await requeteAvecReprise(() => fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+      if (x.issue !== 'reponse') return { reprise: x.issue, essais: x.essais };
+      const d = (typeof x.d === 'object' && x.d !== null ? x.d : {}) as { etat?: string; data?: IssueEnvoi; motif?: string };
+      return { essais: x.essais, r: d.etat === 'ok' && d.data !== undefined ? d.data : (d.motif ?? 'Refusé.') };
+    });
+    if (i.reprise === 'limite') return null;
+    if (i.reprise === 'arret') return MOTIF_ARRET_REPRISE;
+    return i.r ?? 'Refusé.';
   };
   const gesteDigi = (action: 'digicode-corriger' | 'digicode-arbitrer', adresseCle: string, batiment: string | null, x: { digicode: boolean; code: string | null }): Promise<string | null> =>
     appelDigi({ action, adresseCle, batiment, digicode: x.digicode, code: x.code });
@@ -955,11 +1016,11 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
                   {val ?? (mention !== null ? <span className="loc-a-renseigner" data-a-renseigner={mot}>{mention}</span> : <span className="loc-muet">non renseigné</span>)}
                   {/* 🔴 (Arno, 17/11/2026) à côté du digicode affiché : un « Modifier » par code connu (commun, bâtiment), la même fenêtre datée */}
                   {mot === 'Digicode' && digiBien !== null && digiSaisie !== null && (
-                    <ModifierDigicodesLus donnees={digiBien} s={digiSaisie} batiment={c.batiment ?? ''}
+                    <ModifierDigicodesLus donnees={digiBien} s={digiSaisie} batiment={c.batiment ?? ''} reprise={gDigi}
                       onPlanifier={(a, appliqueLe, changements) => appelDigi({ action: 'digicode-planifier', adresseCle: a, appliqueLe, changements })}
                       onApercu={(a, appliqueLe, changements) => echangeDigi({ action: 'digicode-apercu-envoi', adresseCle: a, appliqueLe, changements })}
-                      onEnvoyer={async (a, appliqueLe, changements, proprietaires, options) => { const r = await echangeDigi<IssueEnvoi>({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) });
-                        if (typeof r !== 'string') { setDigiRelire((n) => n + 1); apres(); } return r; }} />)}
+                      onEnvoyer={async (a, appliqueLe, changements, proprietaires, options, cle) => { const r = await envoyerDigicodes({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) }, cle);
+                        if (typeof r !== 'string' && r !== null) { setDigiRelire((n) => n + 1); apres(); } return r; }} />)}
                   {/* 🔴🔴 (Arno, 05/12/2026) la valeur du propriétaire (rouge jusqu'au « Pris en compte ») ; hors fiche de la Location : rien */}<MarqueProprietaire libelle={mot} /></dd></div>
               );
             })}
@@ -980,7 +1041,7 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
               /* 🔴 (« Digicodes unifiés », lot 4, accord d'Arno) CE QU'IL Y AVAIT : « Digicode » Oui / Non, « Code du digicode » et la mention ; avec la
                  478 : le composant unique (code commun et code du bâtiment, lus ou à saisir, « Corriger une erreur ») */
               <div style={{ gridColumn: '1 / -1' }} data-digicodes-unifies><span className="loc-champ">Digicode</span>
-                <DigicodesBien donnees={digiBien} s={digiSaisie} enAttente={batimentsCrees.map((x) => x.libelle)} onChange={setDigiSaisie} batiment={v.batiment} desactive={false} tente={tenteDigi}
+                <DigicodesBien donnees={digiBien} s={digiSaisie} enAttente={batimentsCrees.map((x) => x.libelle)} onChange={setDigiSaisie} batiment={v.batiment} desactive={false} tente={tenteDigi} reprise={gDigi}
                   onCorriger={(a, bt, x) => gesteDigi('digicode-corriger', a, bt, x)} onArbitrer={(a, bt, x) => gesteDigi('digicode-arbitrer', a, bt, x)}
                   onPlanifier={(a, appliqueLe, changements) => appelDigi({ action: 'digicode-planifier', adresseCle: a, appliqueLe, changements })}
                   onAnnulerChangement={(a, ligneId) => appelDigi({ action: 'digicode-annuler-changement', adresseCle: a, ligneId })}
@@ -988,8 +1049,8 @@ export function Complements({ id, c, apres, annexe = false, categorie, familleMe
                   onRetirerBatiment={(a, batiment) => appelDigi({ action: 'digicode-retirer-batiment', adresseCle: a, batiment })}
                   onRetirerEnAttente={(l) => { setBatimentsCrees((x) => x.filter((y) => y.libelle !== l)); retraitsBatiment.retirer(l); }} retires={retraitsBatiment.retires}
                   onApercu={(a, appliqueLe, changements) => echangeDigi({ action: 'digicode-apercu-envoi', adresseCle: a, appliqueLe, changements })}
-                  onEnvoyer={async (a, appliqueLe, changements, proprietaires, options) => { const r = await echangeDigi<IssueEnvoi>({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) });
-                    if (typeof r !== 'string') setDigiRelire((n) => n + 1); return r; }} /></div>
+                  onEnvoyer={async (a, appliqueLe, changements, proprietaires, options, cle) => { const r = await envoyerDigicodes({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) }, cle);
+                    if (typeof r !== 'string' && r !== null) setDigiRelire((n) => n + 1); return r; }} /></div>
             ) : digiCharge ? <p className="loc-muet" style={{ margin: 0, gridColumn: '1 / -1' }} data-digicodes-charge>Digicode : chargement…</p> : <>
             {choix('digicode', 'Digicode', [['oui', 'Oui'], ['non', 'Non']])}
             {/* 🔴 (Arno, 26/11/2026, 14h35) le code en MAJUSCULES pendant la frappe */}

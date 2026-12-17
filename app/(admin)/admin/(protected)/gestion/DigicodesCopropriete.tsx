@@ -2,6 +2,8 @@
 
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) la reprise de « Valider la mise à jour et envoyer » (clé par clic, tenue par l'écran hôte) : les deux lignes partagées
+import { LignesGesteReprise, type GesteAvecReprise } from '../location/GesteAvecReprise';
 import { SaisieClavier } from '../_composants/SaisieClavier';
 import { ChampHeure } from '../_composants/ChampHeure';
 import { avertissementApresSaisie, avertissementApresSaisieDeLAdresse, avertissementsDeLAdresse, avertissementsDesBatiments, batimentDe, connusAutresAdresses, connusPourAdresse, LIBELLE_BATIMENT_CAGE, menuBatiments, nomenclatureEnPlace, type AvertissementBatiment, type BatimentConnu, type Nomenclature } from '../../../../lib/gestion/batimentsCopropriete';
@@ -55,9 +57,13 @@ export type PlanifierDigicodes = (adresseCle: string, appliqueLe: string, change
 export type AnnulerChangementDigicode = (adresseCle: string, ligneId: number) => Promise<string | null>;
 /** 🔴 (lot 6) l'écran des destinataires d'un changement proposé, puis « Enregistrer et envoyer » ; un `string` : le refus. */
 export type ApercuDigicodes = (adresseCle: string, appliqueLe: string, changements: ChangementEcran[]) => Promise<ApercuEnvoi | string>;
+/**
+ * 🔴🔴 (Arno, 17/12/2026, 2e lot) le dernier paramètre `cle` : la clé d'un « Réessayer maintenant » après dix minutes sans serveur (la MÊME qu'au clic) ; absent :
+ * l'écran hôte fabrique une clé neuve (un clic volontaire).
+ */
 export type EnvoyerDigicodes = (adresseCle: string, appliqueLe: string, changements: ChangementEcran[], proprietaires: boolean,
   /** 🔴🔴 (Arno, 17/11/2026 : « DEUX CHOIX, obligatoires, après la saisie : A. « Prévenir la Gestion seulement » […] B. « Écrire maintenant aux locataires » : affiche la liste des destinataires, regroupée par logement (un bloc par logement, avec son adresse, son bâtiment et son étage/porte) ; dans chaque bloc, une ligne par locataire avec une case cochée par défaut, décochable une à une ; total « N logements · M locataires sélectionnés » mis à jour en direct […] En bas : « Valider la mise à jour et envoyer ». ») le choix et les locataires décochés (leurs occupations) */
-  options?: OptionsPrevenir) => Promise<IssueEnvoi | string>;
+  options?: OptionsPrevenir, cle?: string) => Promise<IssueEnvoi | string | null>;
 export interface OptionsPrevenir { mode: ModePrevenir; decoches: number[] }
 
 let n = 0;
@@ -196,7 +202,7 @@ export function texteAvertissement(a: AvertissementBatiment): string[] {
 export const TITRE_AVERTISSEMENT = 'Intitulé différent des autres bâtiments';
 const MOT_REGLE: Record<Nomenclature, string> = { lettres: 'bâtiments en lettres (A, B, C…)', chiffres: 'bâtiments en chiffres (1, 2, 3…)' };
 
-export function DigicodesCopropriete({ parAdresse = false, plusieursAdresses = false, s, onChange, connus, nomenclature, desactive, onCorriger, onArbitrer, onPlanifier, onAnnulerChangement, onApercu, onEnvoyer, modeBien = false, variante = 'gestion', onPlusBatiment, tente = false, concerne, onRetirer, onLigneRetiree, onRetirerBatiment, onRetirerAdresse, principaleCle }: {
+export function DigicodesCopropriete({ parAdresse = false, plusieursAdresses = false, s, onChange, connus, nomenclature, desactive, onCorriger, onArbitrer, onPlanifier, onAnnulerChangement, onApercu, onEnvoyer, reprise, modeBien = false, variante ='gestion', onPlusBatiment, tente = false, concerne, onRetirer, onLigneRetiree, onRetirerBatiment, onRetirerAdresse, principaleCle }: {
   s: DigicodesAdresseSaisis[]; onChange: (s: DigicodesAdresseSaisis[]) => void; connus: readonly BatimentConnu[]; nomenclature: Nomenclature | null; desactive: boolean;
   /** 🔴 (Arno, 17/11/2026, « Adresses multiples d'une copropriété ») les bâtiments sont à leur adresse (490) : le menu d'un bloc ne propose que ceux de SON adresse */
   parAdresse?: boolean;
@@ -208,6 +214,8 @@ export function DigicodesCopropriete({ parAdresse = false, plusieursAdresses = f
   onPlanifier?: PlanifierDigicodes; onAnnulerChangement?: AnnulerChangementDigicode;
   /** 🔴 (lot 6) l'écran des destinataires et l'envoi ; présents : « Modifier » passe par eux (sinon : enregistrement sans envoi, lot 5) */
   onApercu?: ApercuDigicodes; onEnvoyer?: EnvoyerDigicodes;
+  /** 🔴🔴 (17/12/2026) la reprise de l'envoi (clé par clic, tenue par l'écran hôte) : l'écran des destinataires montre l'attente et « non abouti » */
+  reprise?: GesteAvecReprise;
   /** 🔴 (« Digicodes unifiés », lot 4) la fiche du BIEN : son adresse, son code commun et celui de SON bâtiment (choisi au menu, à part) — sans
    *  « + » ni rappel de la règle (le menu du bâtiment les porte) */
   modeBien?: boolean;
@@ -384,7 +392,7 @@ export function DigicodesCopropriete({ parAdresse = false, plusieursAdresses = f
         <FenetreModifier d={s.find((d) => d.cle === modifier.cle) as DigicodesAdresseSaisis} depart={modifier.place} onFermer={() => setModifier(null)}
           onValider={(appliqueLe, changements) => onPlanifier(modifier.cle, appliqueLe, changements)}
           {...(onApercu && onEnvoyer ? { onApercu: (appliqueLe: string, ch: Parameters<ApercuDigicodes>[2]) => onApercu(modifier.cle, appliqueLe, ch),
-            onEnvoyer: (appliqueLe: string, ch: Parameters<ApercuDigicodes>[2], p: boolean, o?: OptionsPrevenir) => onEnvoyer(modifier.cle, appliqueLe, ch, p, o) } : {})} />)}
+            onEnvoyer: (appliqueLe: string, ch: Parameters<ApercuDigicodes>[2], p: boolean, o?: OptionsPrevenir, cle?: string) => onEnvoyer(modifier.cle, appliqueLe, ch, p, o, cle), reprise } : {})} />)}
       <style>{CSS_DIGICODES_COPRO}</style>
     </div>
   );
@@ -509,10 +517,13 @@ type SaisieCode = CodeLigne & { date: string; heure: string };
 /** L'instant d'activation d'une saisie : la date et l'heure de Paris ; sans heure, le début de la journée. PUR. */
 const instantDeLaSaisie = (c: SaisieCode): string | null => instantDepuisParis(c.date, c.heure.trim() === '' ? '00:00' : c.heure);
 
-function FenetreModifier({ d, depart, onFermer, onValider, onApercu, onEnvoyer }: { d: DigicodesAdresseSaisis; depart: string; onFermer: () => void;
+function FenetreModifier({ d, depart, onFermer, onValider, onApercu, onEnvoyer, reprise }: { d: DigicodesAdresseSaisis; depart: string; onFermer: () => void;
   onValider: (appliqueLe: string, changements: ChangementEcran[]) => Promise<string | null>;
   onApercu?: (appliqueLe: string, changements: Parameters<ApercuDigicodes>[2]) => Promise<ApercuEnvoi | string>;
-  onEnvoyer?: (appliqueLe: string, changements: Parameters<ApercuDigicodes>[2], proprietaires: boolean, options?: OptionsPrevenir) => Promise<IssueEnvoi | string> }) {
+  /** `null` : la reprise court ou n'a pas abouti — la ligne de l'écran des destinataires le dit, rien d'autre à montrer */
+  onEnvoyer?: (appliqueLe: string, changements: Parameters<ApercuDigicodes>[2], proprietaires: boolean, options?: OptionsPrevenir, cle?: string) => Promise<IssueEnvoi | string | null>;
+  /** 🔴🔴 (17/12/2026) la reprise de l'envoi (clé par clic, tenue par l'écran hôte) */
+  reprise?: GesteAvecReprise }) {
   // 🔴 (lot 6) les étapes : la saisie, l'écran des destinataires, le compte rendu de l'envoi
   const [apercu, setApercu] = useState<ApercuEnvoi | null>(null);
   // 🔴🔴 (Arno, 17/11/2026 : « DEUX CHOIX, obligatoires, après la saisie : A. « Prévenir la Gestion seulement » […] B. « Écrire maintenant aux locataires » : affiche la liste des destinataires, regroupée par logement (un bloc par logement, avec son adresse, son bâtiment et son étage/porte) ; dans chaque bloc, une ligne par locataire avec une case cochée par défaut, décochable une à une ; total « N logements · M locataires sélectionnés » mis à jour en direct […] En bas : « Valider la mise à jour et envoyer ». »)
@@ -540,10 +551,11 @@ function FenetreModifier({ d, depart, onFermer, onValider, onApercu, onEnvoyer }
   });
   if (fait !== null) return <CompteRenduEnvoi fait={fait} onFermer={onFermer} />;
   if (apercu !== null && appliqueLe !== null && onEnvoyer !== undefined) {
+    // 🔴🔴 (17/12/2026) `cle` : « Réessayer maintenant » après dix minutes sans serveur rejoue le MÊME envoi avec la MÊME clé ; sans elle, l'hôte en fabrique une neuve
+    const envoyer = (cle?: string): void => { setEnvoi(true); setErreur(null); void onEnvoyer(appliqueLe, changementsSaisis(), choix === 'locataires' && proprietaires, { mode: choix, decoches: [...decoches] }, cle)
+      .then((r) => { setEnvoi(false); if (typeof r === 'string') setErreur(r); else if (r !== null) setFait(r); }); };
     return <EcranDestinataires a={apercu} mode={choix} decoches={decoches} onDecoches={setDecoches} proprietaires={proprietaires} onProprietaires={setProprietaires} envoi={envoi} erreur={erreur}
-      onRetour={() => { setApercu(null); setErreur(null); }}
-      onEnvoyer={() => { setEnvoi(true); setErreur(null); void onEnvoyer(appliqueLe, changementsSaisis(), choix === 'locataires' && proprietaires, { mode: choix, decoches: [...decoches] })
-        .then((r) => { setEnvoi(false); if (typeof r === 'string') setErreur(r); else setFait(r); }); }} />;
+      onRetour={() => { setApercu(null); setErreur(null); }} onEnvoyer={() => envoyer()} reprise={reprise} onReessayer={envoyer} />;
   }
   const manque = choisis.length === 0 ? 'Cochez au moins un digicode qui change.'
     : choisis.some((p) => valeurDeLaSaisie(coches[p.cle] as CodeLigne) === null) ? 'Saisissez le nouveau code de chaque digicode coché (ou « pas de digicode »).'
@@ -620,9 +632,11 @@ const noms = (xs: readonly { nom: string; prenom: string | null }[]): string => 
  * colocataires ensemble), ses codes ; les locataires partis (règle des 7 jours) dits avec la raison ; « pas d'e-mail — à prévenir autrement » ;
  * « Prévenir aussi les propriétaires » décochée par défaut (un mail par propriétaire, ses logements regroupés) ; le total.
  */
-function EcranDestinataires({ a, mode, decoches, onDecoches, proprietaires, onProprietaires, envoi, erreur, onRetour, onEnvoyer }: { a: ApercuEnvoi; mode: ModePrevenir;
+function EcranDestinataires({ a, mode, decoches, onDecoches, proprietaires, onProprietaires, envoi, erreur, onRetour, onEnvoyer, reprise, onReessayer }: { a: ApercuEnvoi; mode: ModePrevenir;
   decoches: ReadonlySet<number>; onDecoches: (d: Set<number>) => void; proprietaires: boolean;
-  onProprietaires: (b: boolean) => void; envoi: boolean; erreur: string | null; onRetour: () => void; onEnvoyer: () => void }) {
+  onProprietaires: (b: boolean) => void; envoi: boolean; erreur: string | null; onRetour: () => void; onEnvoyer: () => void;
+  /** 🔴🔴 (17/12/2026) la reprise de l'envoi (clé par clic) et « Réessayer maintenant » (même clé) après dix minutes sans serveur */
+  reprise?: GesteAvecReprise; onReessayer?: (cle: string) => void }) {
   // 🔴🔴 (Arno, 17/11/2026 : « DEUX CHOIX, obligatoires, après la saisie : A. « Prévenir la Gestion seulement » […] B. « Écrire maintenant aux locataires » : affiche la liste des destinataires, regroupée par logement (un bloc par logement, avec son adresse, son bâtiment et son étage/porte) ; dans chaque bloc, une ligne par locataire avec une case cochée par défaut, décochable une à une ; total « N logements · M locataires sélectionnés » mis à jour en direct […] En bas : « Valider la mise à jour et envoyer ». »)
   const b = bilanEnvoi(a, mode === 'locataires' && proprietaires);
   const t = totalSelection(a, decoches);
@@ -659,6 +673,8 @@ function EcranDestinataires({ a, mode, decoches, onDecoches, proprietaires, onPr
           <p className="dcp-total" data-dcp-bilan>{t.mails} mail{t.mails > 1 ? 's' : ''} aux locataires{proprietaires ? ` · ${b.mailsProprietaires} aux propriétaires` : ''}{b.sansEmail.length > 0 ? ` · ${b.sansEmail.length} à prévenir autrement` : ''} · puis 1 mail à la Gestion</p>
         </>}
         {erreur !== null && <p className="cp-refus dcp-refus" role="alert" data-dcp-envoi-erreur>{erreur}</p>}
+        {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+        {reprise !== undefined && <LignesGesteReprise g={reprise} onReessayer={(cle) => onReessayer?.(cle)} />}
         <div className="dcp-alerte-actions">
           <button type="button" className="svv-btn svv-btn-outline gst-btn" disabled={envoi} onClick={onRetour} data-dcp-dest-retour>Retour</button>
           <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={envoi} onClick={onEnvoyer} data-dcp-envoyer>
@@ -1132,10 +1148,12 @@ export function ChoixBatimentCopro({ valeur, connus, nomenclature, escalier, des
  * LES DIGICODES DU BIEN : le composant unique (`DigicodesCopropriete`, mode « bien ») sur SA place — le code commun de l'adresse et celui de SON
  * bâtiment ; un code connu se lit (« Corriger une erreur »), une place sans code se saisit (première valeur, avec l'enregistrement du bien).
  */
-export function DigicodesBien({ donnees, s, onChange, batiment, desactive, onCorriger, onArbitrer, onPlanifier, onAnnulerChangement, onApercu, onEnvoyer, variante, onPlusBatiment, tente, enAttente = [], onRetirer, onRetirerEnAttente, onRetirerBatiment, retires }: {
+export function DigicodesBien({ donnees, s, onChange, batiment, desactive, onCorriger, onArbitrer, onPlanifier, onAnnulerChangement, onApercu, onEnvoyer, variante, onPlusBatiment, tente, enAttente = [], onRetirer, onRetirerEnAttente, onRetirerBatiment, retires, reprise }: {
   donnees: DigicodesPourBienLu; s: DigicodesAdresseSaisis; onChange: (s: DigicodesAdresseSaisis) => void; batiment: string; desactive: boolean;
   /** 🔴 (Arno, 17/11/2026) les bâtiments créés au menu pendant la saisie (en attente d'enregistrement) : chacun garde sa ligne */
   enAttente?: readonly string[];
+  /** 🔴🔴 (17/12/2026) la reprise de « Valider la mise à jour et envoyer » (clé par clic, tenue par l'écran hôte) */
+  reprise?: GesteAvecReprise;
   /** 🔴 (Arno, 17/11/2026) le « − » : un code enregistré retiré ; un bâtiment créé au menu qui n'est plus en attente */
   onRetirer?: (adresseCle: string, batiment: string) => Promise<string | null>; onRetirerEnAttente?: (libelle: string) => void;
   /** 🔴 (488) le « − » d'un bâtiment enregistré sans code : retiré de la copropriété */
@@ -1170,7 +1188,7 @@ export function DigicodesBien({ donnees, s, onChange, batiment, desactive, onCor
       concerne={ligne === null ? null : batimentDe(ligne.libelle)?.cle ?? null}
       {...(onRetirer ? { onRetirer } : {})} {...(onRetirerEnAttente ? { onLigneRetiree: onRetirerEnAttente } : {})} {...(onRetirerBatiment ? { onRetirerBatiment } : {})}
       {...(variante ? { variante } : {})} {...(onPlusBatiment ? { onPlusBatiment } : {})} tente={tente === true}
-      {...(onCorriger ? { onCorriger } : {})} {...(onArbitrer ? { onArbitrer } : {})} {...(onPlanifier ? { onPlanifier } : {})} {...(onAnnulerChangement ? { onAnnulerChangement } : {})}
+      {...(onCorriger ? { onCorriger } : {})} {...(onArbitrer ? { onArbitrer } : {})} {...(onPlanifier ? { onPlanifier } : {})} {...(onAnnulerChangement ? { onAnnulerChangement } : {})} {...(reprise ? { reprise } : {})}
       {...(onApercu ? { onApercu } : {})} {...(onEnvoyer ? { onEnvoyer } : {})} />
   </div>;
 }
@@ -1180,8 +1198,10 @@ export function DigicodesBien({ donnees, s, onChange, batiment, desactive, onCor
  * directement visible, qui ouvre la même fenêtre de changement daté avec ce code présélectionné. Rien d'autre ne change dans la section. »)
  * Les codes CONNUS du bien (le commun de son adresse, celui de son bâtiment), chacun avec son « Modifier » : la MÊME fenêtre que partout ailleurs.
  */
-export function ModifierDigicodesLus({ donnees, s, batiment, onPlanifier, onApercu, onEnvoyer }: {
+export function ModifierDigicodesLus({ donnees, s, batiment, onPlanifier, onApercu, onEnvoyer, reprise }: {
   donnees: DigicodesPourBienLu; s: DigicodesAdresseSaisis; batiment: string; onPlanifier: PlanifierDigicodes; onApercu?: ApercuDigicodes; onEnvoyer?: EnvoyerDigicodes;
+  /** 🔴🔴 (17/12/2026) la reprise de « Valider la mise à jour et envoyer » (clé par clic, tenue par l'écran hôte) */
+  reprise?: GesteAvecReprise;
 }) {
   const [depart, setDepart] = useState<string | null>(null);
   const ligne = batiment.trim() === '' ? null : ligneDuBatiment(s, batiment);
@@ -1204,7 +1224,7 @@ export function ModifierDigicodesLus({ donnees, s, batiment, onPlanifier, onAper
       {depart !== null && (
         <FenetreModifier d={d} depart={depart} onFermer={() => setDepart(null)} onValider={(appliqueLe, changements) => onPlanifier(d.cle, appliqueLe, changements)}
           {...(onApercu && onEnvoyer ? { onApercu: (appliqueLe: string, ch: Parameters<ApercuDigicodes>[2]) => onApercu(d.cle, appliqueLe, ch),
-            onEnvoyer: (appliqueLe: string, ch: Parameters<ApercuDigicodes>[2], p: boolean, o?: OptionsPrevenir) => onEnvoyer(d.cle, appliqueLe, ch, p, o) } : {})} />)}
+            onEnvoyer: (appliqueLe: string, ch: Parameters<ApercuDigicodes>[2], p: boolean, o?: OptionsPrevenir, cle?: string) => onEnvoyer(d.cle, appliqueLe, ch, p, o, cle), reprise } : {})} />)}
       <style>{CSS_DIGICODES_COPRO}</style>
     </span>
   );

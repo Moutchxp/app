@@ -51,7 +51,7 @@ describe('🔴 une seule fenêtre pour annuler, depuis la fenêtre de la tâche'
     expect(gestes).toEqual([]);
     await clic(container.querySelector('[data-annuler-tache]'));
     await clic(document.querySelector('[data-confirmer-recap]'));
-    expect(gestes).toEqual([{ geste: 'annuler' }]);
+    expect(gestes).toEqual([{ geste: 'annuler', cleIdempotence: expect.stringMatching(/^tache-annuler-/) }]);
     expect(document.querySelector('[data-modale-confirmation] [data-phrase-confirmation]')?.textContent).toContain('est annulée : elle n’apparaît plus dans l’interface');
     await clic(document.querySelector('[data-ok-confirmation]'));
     expect(fermee).toBe(1);

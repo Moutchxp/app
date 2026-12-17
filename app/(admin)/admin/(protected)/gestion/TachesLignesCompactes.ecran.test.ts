@@ -217,7 +217,7 @@ describe('🔴 LOT DECALER-DUREE — la durée dans « Décaler »', () => {
     const valider = [...panneau.querySelectorAll('button')].find((x) => x.textContent === 'Valider')!;
     await act(async () => { valider.click(); });
     await calmer();
-    expect(gestes.at(-1)).toEqual({ geste: 'decaler', jour: AUJ, heure: '09:30', dureeMinutes: 120 });
+    expect(gestes.at(-1)).toEqual({ geste: 'decaler', jour: AUJ, heure: '09:30', dureeMinutes: 120, cleIdempotence: expect.stringMatching(/^tache-decaler-/) });
   });
   it('sans heure : pas de « Durée » ; les raccourcis n’envoient que le raccourci (heure et durée gardées)', async () => {
     await monter();
@@ -225,7 +225,7 @@ describe('🔴 LOT DECALER-DUREE — la durée dans « Décaler »', () => {
     expect(ligne(1).querySelector('[data-champ-duree-decaler]')).toBeNull();
     await act(async () => { [...ligne(1).querySelectorAll('button')].find((x) => x.textContent === '+1 jour')!.click(); });
     await calmer();
-    expect(gestes.at(-1)).toEqual({ geste: 'decaler', raccourci: '+1j' });
+    expect(gestes.at(-1)).toEqual({ geste: 'decaler', raccourci: '+1j', cleIdempotence: expect.stringMatching(/^tache-decaler-/) });
   });
   it('la trace dit l’ancienne et la nouvelle durée quand elle change', () => {
     expect(phraseTrace({ action: 'decalage', avant: { jour: '2026-10-14', heure: '09:30', dureeMinutes: 90 },

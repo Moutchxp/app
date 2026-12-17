@@ -8,6 +8,10 @@ import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } 
 import { ContexteEditionTracee } from './editionTracee';
 /* 🔴🔴 LOT ANNUAIRE-BLOC-DEDIE, POINT 3 — « en gestion », écrit une seule fois (module PUR). */
 import { bienEnGestion } from '../../../../lib/gestion/bienEnGestion';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Enregistrer le départ » (le compte rendu interne de sortie) et sa reprise si le serveur n'est pas atteint
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise, type RepriseGeste } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 import { LIBELLE_CATEGORIE, type Categorie } from '../../../../lib/location/locationBien';
 import { motIndivision } from '../../../../lib/gestion/indivision';
 import { ResumeBienFiche } from './ResumeBien';
@@ -425,6 +429,19 @@ export function Annuaire({
   // repère du journal pris à l'ouverture (le serveur trace la session, et refuse d'écraser une modification faite entre-temps) ;
   // réussie, elle prévient l'hôte. Ailleurs : inchangé.
   const tracee = useContext(ContexteEditionTracee);
+  /* 🔴🔴 (Arno, 17/12/2026, 2e lot) `envoyerAvecReprise` : UNE CLÉ PAR CLIC pour « Enregistrer le départ » (il envoie le compte rendu interne de sortie), dans le
+     corps et renvoyée telle quelle tant que le serveur n'est pas atteint (5 s, 15 s, 30 s, puis 30 s, 10 min) ; le serveur ne refait jamais un geste dont il a
+     la clé (573). Rend le motif (ou `null`), et `reprise` quand le serveur n'a jamais répondu. `envoyer` (les autres gestes) : inchangé. */
+  const envoyerAvecReprise = useCallback(async (corps: Record<string, unknown>, o: { cle: string; reprise: RepriseGeste }): Promise<AvecReprise & { motif: string | null }> => {
+    const body = JSON.stringify({ ...corps, cleIdempotence: o.cle });
+    const i = await requeteAvecReprise(() => fetch('/api/admin/gestion/annuaire', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), o.reprise);
+    if (i.issue !== 'reponse') return { motif: i.issue === 'arret' ? MOTIF_ARRET_REPRISE : null, reprise: i.issue, essais: i.essais };
+    const d = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { etat?: string; motif?: string; message?: string };
+    if (d.etat === 'ok') { recharger(); return { motif: null }; }
+    if (d.etat === 'sans_schema') return { motif: MOTIF_SANS_MIGRATION };
+    if (d.etat === 'inconnu') return { motif: 'Cette fiche n’existe plus dans l’annuaire.' };
+    return { motif: d.motif ?? d.message ?? 'Enregistrement refusé.' };
+  }, [recharger]);
   const envoyer = useCallback(async (corps: Record<string, unknown>): Promise<string | null> => {
     const trace = tracee !== null && corps.action === 'modifier'
       ? { ecran: tracee.ecran, ...(tracee.depuisJournalId !== null ? { depuisJournalId: tracee.depuisJournalId } : {}) } : {};
@@ -620,7 +637,7 @@ export function Annuaire({
                      */
                     onEtatEvenement={recharger}
                     filtreVie={filtreVie} onFiltreVie={setFiltreVie}
-                    onDepart={(occupationId, sortie) => envoyer({ action: 'depart', occupationId, sortie })} />
+                    onDepart={(occupationId, sortie, o) => envoyerAvecReprise({ action: 'depart', occupationId, sortie }, o)} />
                   : <VueLocataire f={detail.data} ouvrir={ouvrir} onHistorique={onHistorique}
                     gestes={gestes} maintenant={refTemps} onOuvrirFil={onOuvrirFil}
                     redaction={redaction} onGesteMail={onGesteMail}
@@ -1306,12 +1323,25 @@ function VueProprietaire({
  */
 function BoutonDepart({ nom, occupationId, modifiable, onDepart }: {
   nom: string; occupationId: number; modifiable: boolean;
-  onDepart: (occupationId: number, sortie: string | null) => Promise<string | null>;
+  /** 🔴🔴 (17/12/2026) le geste porte sa clé et sa reprise (le départ envoie le compte rendu interne de sortie) */
+  onDepart: (occupationId: number, sortie: string | null, o: { cle: string; reprise: RepriseGeste }) => Promise<AvecReprise & { motif: string | null }>;
 }) {
   const [ouvert, setOuvert] = useState(false);
   const [date, setDate] = useState('');
   const [refus, setRefus] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  /* 🔴🔴 (17/12/2026) « Enregistrer le départ » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (le panneau le dit) ; dix
+     minutes : « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux comptes rendus de sortie (573) */
+  const g = useGesteAvecReprise();
+  const enregistrer = async (cleExistante: string | null = null): Promise<void> => {
+    setEnvoi(true);
+    const cle = cleExistante ?? nouvelleCleGeste('annuaire-depart');
+    const sortie = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+    const r = await g.executer({ cle, libelle: `Départ de ${nom} (compte rendu interne de sortie)` }, (reprise) => onDepart(occupationId, sortie, { cle, reprise }));
+    setEnvoi(false);
+    if (r.reprise === 'limite') return; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+    if (r.motif === null) setOuvert(false); else setRefus(r.motif);
+  };
   if (!ouvert) {
     return (
       <>
@@ -1331,15 +1361,10 @@ function BoutonDepart({ nom, occupationId, modifiable, onDepart }: {
       <button type="button" className="cp-copier" onClick={() => { setOuvert(false); setRefus(null); }}>
         Annuler
       </button>
-      <button type="button" className="cp-copier" disabled={envoi} onClick={() => {
-        setEnvoi(true);
-        void (async () => {
-          const motif = await onDepart(occupationId, /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null);
-          setEnvoi(false);
-          if (motif === null) setOuvert(false); else setRefus(motif);
-        })();
-      }}>{envoi ? 'Enregistrement…' : 'Enregistrer le départ'}</button>
+      <button type="button" className="cp-copier" disabled={envoi} onClick={() => { void enregistrer(); }}>{envoi ? 'Enregistrement…' : 'Enregistrer le départ'}</button>
       {refus !== null && <span className="cp-refus">{refus}</span>}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+      <LignesGesteReprise g={g} onReessayer={(cle) => { void enregistrer(cle); }} />
     </span>
   );
 }
@@ -1401,7 +1426,7 @@ function VueLot({
   /** Crée une personne et la rattache aux biens donnés. Rend le motif du refus, ou `null`. */
   onCreer: (sujet: Sujet, lots: readonly number[], champs: ChampsSaisis, extra?: Record<string, unknown>) => Promise<string | null>;
   /** Enregistre un départ. Rend le motif du refus, ou `null`. */
-  onDepart: (occupationId: number, sortie: string | null) => Promise<string | null>;
+  onDepart: (occupationId: number, sortie: string | null, o: { cle: string; reprise: RepriseGeste }) => Promise<AvecReprise & { motif: string | null }>;
   /** Vrai quand on arrive ici par « Historique » ou par un cartouche : la fiche se pose sur la « vie du bien ». */
   poserSurVieDuBien: boolean;
   /** Prévient le parent que c'est fait — sans quoi la fiche redescendrait à chaque rendu. */

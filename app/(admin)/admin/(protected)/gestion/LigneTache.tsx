@@ -15,8 +15,11 @@ import { DUREE_DEFAUT_MINUTES, DUREES_PROPOSEES, MOT_AGENDA_COURT, motDuree } fr
 import { CSS_CONTACTS_TACHE, EncadresContacts } from './ContactsTache';
 /* 🔴 LOT TACHES-LIGNE-CONTACTS — la couleur de famille d'un contact : la source unique du bloc PARTIES. */
 import { tonDuGroupe } from '../../../../lib/gestion/historiqueBien';
-import { agirSurTache, ecouterTaches, lireContactsDuBien, lireDetailTache, signalerTaches, type GesteTache } from './tachesClient';
+import { agirSurTache, ecouterTaches, GESTES_TACHE_MAIL, lireContactsDuBien, lireDetailTache, signalerTaches, type GesteTache, type IssueGeste } from './tachesClient';
 import { useRecapEnvois } from './RecapEnvoisTache';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour les gestes qui envoient (décaler, annuler, renvoyer, changer le destinataire) et leur reprise
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { LignesGesteReprise, useGesteAvecReprise } from '../location/GesteAvecReprise';
 import { jourDecale, MOT_SORTE, type RaccourciDecalage, type Tache as TacheSorte } from '../../../../lib/gestion/taches';
 
 /** 🔴 Arno (11/11/2026, lot C) — le petit libellé « RDV » / « Tâche » d'une entrée (sans la 469 : « Tâche »). */
@@ -105,10 +108,22 @@ export function LigneTache({ tache, maintenant, avecAdresse = false, onOuvrirBie
   const momentDuRaccourci = (t: { jour: string; heure: string | null; dureeMinutes?: number | null }, r: RaccourciDecalage) =>
     ({ jour: jourDecale(t.jour, r, new Date()), heure: t.heure, dureeMinutes: t.dureeMinutes ?? null });
   /** 🔴 Arno (10/11/2026) — décaler, renvoyer une invitation, changer le destinataire : le récapitulatif avant envoi, puis le résultat. */
-  const recap = useRecapEnvois();
+  /* 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC pour les gestes qui ENVOIENT un mail (`GESTES_TACHE_MAIL`) : le même corps repart tant que le serveur
+     n'est pas atteint (le récapitulatif le dit) ; dix minutes : « non abouti », « Réessayer maintenant » reprend la MÊME clé (`cleEnAttente`) ; le serveur
+     ne refait jamais un geste dont il a la clé (573). Les gestes sans mail (faite, rouvrir) : comme avant. */
+  const gr = useGesteAvecReprise();
+  const cleEnAttente = useRef<string | null>(null);
+  const dernierGeste = useRef<GesteTache | null>(null);
+  const recap = useRecapEnvois({ reprise: gr });
+  const gesteMail = (g: GesteTache, rt?: Parameters<typeof agirSurTache>[2]): Promise<IssueGeste> => {
+    const cle = cleEnAttente.current ?? nouvelleCleGeste(`tache-${g.geste}`);
+    return gr.executer<IssueGeste>({ cle, libelle: `${g.geste === 'annuler' ? 'Annulation' : g.geste === 'decaler' ? 'Décalage' : g.geste === 'renvoyerInvitation' ? 'Renvoi d’une invitation' : g.geste === 'changerDestinataire' ? 'Changement de destinataire' : 'Geste'} : « ${tache.objet} »` },
+      async (reprise) => { const r = await agirSurTache(tache.id, g, rt, { cle, reprise }); cleEnAttente.current = !r.ok && r.reprise === 'limite' ? cle : null; return r; });
+  };
   const agir = async (g: GesteTache) => {
     setOccupe(true);
     setMessage(null);
+    dernierGeste.current = GESTES_TACHE_MAIL.has(g.geste) ? g : null;
     const titre = g.geste === 'decaler' ? 'Tâche décalée' : g.geste === 'renvoyerInvitation' ? 'Invitation renvoyée' : g.geste === 'changerDestinataire' ? 'Destinataire changé'
       : g.geste === 'annuler' ? 'Tâche annulée' : null;
     const apercu = g.geste === 'decaler'
@@ -119,8 +134,8 @@ export function LigneTache({ tache, maintenant, avecAdresse = false, onOuvrirBie
           : g.geste === 'annuler' ? { geste: 'annuler', tacheId: tache.id } : null;
     // 🔴 Arno (19/11/2026, choix A) — l'annulation : la fenêtre s'ouvre toujours, puis la confirmation ; à sa fermeture la tâche disparaît
     const r = titre !== null && apercu !== null
-      ? await recap.demander({ titre, apercu, action: (rt) => agirSurTache(tache.id, g, rt), ...(g.geste === 'annuler' ? { annulation: true } : {}) })
-      : await agirSurTache(tache.id, g);
+      ? await recap.demander({ titre, apercu, action: (rt) => (GESTES_TACHE_MAIL.has(g.geste) ? gesteMail(g, rt) : agirSurTache(tache.id, g, rt)), ...(g.geste === 'annuler' ? { annulation: true } : {}) })
+      : GESTES_TACHE_MAIL.has(g.geste) ? await gesteMail(g) : await agirSurTache(tache.id, g);
     setOccupe(false);
     if (r === null) return;
     if (g.geste === 'annuler' && r.ok) { signalerTaches(); return; }
@@ -259,7 +274,11 @@ export function LigneTache({ tache, maintenant, avecAdresse = false, onOuvrirBie
       </span>
     </div>
   );
-  const retour = message && <p className={`tch-message${message.ok ? '' : ' tch-message--erreur'}`} role="status">{message.texte}</p>;
+  const retour = (<>
+    {message && <p className={`tch-message${message.ok ? '' : ' tch-message--erreur'}`} role="status">{message.texte}</p>}
+    {/* 🔴🔴 (17/12/2026) un geste de mail sans récapitulatif qui n'atteint pas le serveur : l'attente, puis « non abouti » (« Réessayer maintenant », même clé, même geste) */}
+    <LignesGesteReprise g={gr} onReessayer={(cle) => { const d = dernierGeste.current; if (d !== null) { cleEnAttente.current = cle; void agir(d); } }} />
+  </>);
   const classe = `tch-ligne ${couleur === null ? 'tch-ligne--terminee' : `tch-ligne--${couleur}`}`;
 
   /* ══ 🔴🔴 LOT FICHE-CARTE-TACHE — LA CARTE (fiche du bien), de haut en bas : titre ; ligne clé (📅 échéance, libellé

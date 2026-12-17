@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useId, useState } from 'react';
 import { ModaleIssue } from '../location/ModaleIssue';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Confirmer » (la transition envoie le mail de portefeuille) et sa reprise si le serveur n'est pas atteint
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { ENTETES_CONFIRMATION_REPRISE } from '../../../../lib/location/confirmationEnregistrement';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 import {
   AIDE_HISTORIQUE_GESTION, aujourdhuiParis, estTechnique, LIBELLE_DESTINATION, LIBELLE_STATUT, ligneHistoriqueGestion, mandatPropose, TEINTE_STATUT,
   TITRE_HISTORIQUE_GESTION, type GesteStatut, type StatutBien,
@@ -135,19 +140,27 @@ function ConfirmerTransition({ lotId, depuis, geste, onFermer, onFait }: {
   /** 🔴🔴 Arno (18/11/2026, « Mandat par bien ») — « Le mandat n° X est déjà utilisé pour … de ce propriétaire. L'utiliser aussi pour ce bien ? » */
   const [aConfirmer, setAConfirmer] = useState<string | null>(null);
   const sorteMandat = vers === null ? null : mandatPropose(depuis, vers);
-  const confirmer = async (confirmeMandat = false): Promise<void> => {
+  /* 🔴🔴 (17/12/2026) « Confirmer » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (la fenêtre le dit) ; dix minutes : « non
+     abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux transitions ni deux mails de portefeuille (573) */
+  const g = useGesteAvecReprise();
+  const confirmer = async (confirmeMandat = false, cleExistante: string | null = null): Promise<void> => {
     if (enCours) return;
     setAConfirmer(null);
     if (vers === null) { setRefus('Choisissez la destination du bien.'); return; }
     setEnCours(true);
     setRefus(null);
+    const cle = cleExistante ?? nouvelleCleGeste('bien-statut');
+    const body = JSON.stringify({ action: 'statut-bien', cleIdempotence: cle, id: lotId, vers, effetLe, motif, ...(confirmeMandat ? { confirmeMandat: true } : {}),
+      mandat: sorteMandat === null || (mandat.numero === null && mandat.signeLe === null) ? null : { sorte: sorteMandat, ...mandat } });
     try {
-      const res = await fetch(API, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'statut-bien', id: lotId, vers, effetLe, motif, ...(confirmeMandat ? { confirmeMandat: true } : {}),
-          mandat: sorteMandat === null || (mandat.numero === null && mandat.signeLe === null) ? null : { sorte: sorteMandat, ...mandat } }),
+      const i = await g.executer<AvecReprise & { d?: unknown }>({ cle, libelle: `${geste.libelle} du bien n° ${lotId} (statut « ${LIBELLE_STATUT[vers]} »)` }, async (reprise) => {
+        // l'hôte des confirmations garde ses fenêtres (succès, refus) mais se tait sur une COUPURE : c'est la ligne « en attente » qui la dit (`reprise`)
+        const x = await requeteAvecReprise(() => fetch(API, { method: 'POST', headers: { ...ENTETES_CONFIRMATION_REPRISE }, body }), reprise);
+        return x.issue === 'reponse' ? { essais: x.essais, d: x.d } : { reprise: x.issue, essais: x.essais };
       });
-      const d = await res.json() as { etat?: string; motif?: string; message?: string; data?: { lots?: number[]; avertissement?: string | null };
+      if (i.reprise === 'limite') { setEnCours(false); return; } // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+      if (i.reprise === 'arret') { setRefus(MOTIF_ARRET_REPRISE); setEnCours(false); return; }
+      const d = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { etat?: string; motif?: string; message?: string; data?: { lots?: number[]; avertissement?: string | null };
         mail?: { envoye: boolean; ignore: boolean; motif: string | null }; drive?: { ok: boolean; motif: string | null } };
       if (d.etat === 'ok') {
         const notes = [`✓ ${geste.libelle} : le bien est désormais « ${LIBELLE_STATUT[vers]} » (au ${dateFr(effetLe)}).`];
@@ -204,6 +217,8 @@ function ConfirmerTransition({ lotId, depuis, geste, onFermer, onFait }: {
         )}
         <p className="sdb-rappel">Les mails du bien ne bougent pas : il les garde tous, quel que soit son statut.</p>
         {refus !== null && <p className="sdb-refus" role="alert" data-refus-statut>{refus}</p>}
+        {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+        <LignesGesteReprise g={g} onReessayer={(cle) => { void confirmer(false, cle); }} />
         {aConfirmer !== null && (
           <div className="sdb-mandat" role="group" aria-label="Mandat déjà utilisé pour ce propriétaire" data-mandat-a-confirmer>
             <p style={{ margin: 0 }}>{aConfirmer}</p>

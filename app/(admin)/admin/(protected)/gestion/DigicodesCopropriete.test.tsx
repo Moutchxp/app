@@ -374,7 +374,8 @@ describe('🔴🔴 (« Digicodes unifiés », lot 6) « Modifier » → l’écr
     await act(async () => { const d = $('[data-dcp-modifier-heure]') as HTMLInputElement; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(d, '09:00'); d.dispatchEvent(new Event('input', { bubbles: true })); });
     await clic($('[data-dcp-modifier-suivant]'));
     await clic($('[data-dcp-envoyer]'));
-    expect(envois).toEqual([['residence les tilleuls', '2099-06-01T07:00:00.000Z', [{ batiment: null, digicode: true, code: 'Z7', appliqueLe: '2099-06-01T07:00:00.000Z', avecHeure: true }], false, { mode: 'locataires', decoches: [] }]]);
+    // (17/12/2026) le 6e argument, `cle`, est celui d'un « Réessayer maintenant » : absent au premier clic
+    expect(envois).toEqual([['residence les tilleuls', '2099-06-01T07:00:00.000Z', [{ batiment: null, digicode: true, code: 'Z7', appliqueLe: '2099-06-01T07:00:00.000Z', avecHeure: true }], false, { mode: 'locataires', decoches: [] }, undefined]]);
     expect($('[data-dcp-compte-rendu]').textContent).toContain('1 mail parti sur 1');
     expect($('[data-dcp-cr-sans-email]').textContent).toBe('À prévenir autrement (pas d’e-mail) : Paul MARTIN.');
   });
@@ -435,7 +436,7 @@ describe('🔴🔴 les deux choix (A / B)', () => {
     expect(container.querySelector('[data-dcp-dest-locataire]')).toBeNull();
     expect($('[data-dcp-envoyer]').textContent).toBe('Valider la mise à jour et prévenir la Gestion');
     await clic($('[data-dcp-envoyer]'));
-    expect(envois[0].slice(3)).toEqual([false, { mode: 'gestion', decoches: [] }]);
+    expect(envois[0].slice(3, 5)).toEqual([false, { mode: 'gestion', decoches: [] }]);
     expect($('[data-dcp-cr-gestion]').textContent).toBe('Mail à la Gestion — envoyé (gestion@exemple.test)');
   });
   it('B : décocher un locataire met le total à jour en direct ; seuls les cochés partent (les décochés sont envoyés au serveur)', async () => {
@@ -445,6 +446,6 @@ describe('🔴🔴 les deux choix (A / B)', () => {
     await clic($('[data-dcp-dest-locataire="12"]'));
     expect($('[data-dcp-total]').textContent).toBe('1 logement · 1 locataire sélectionné');
     await clic($('[data-dcp-envoyer]'));
-    expect(envois[0].slice(3)).toEqual([false, { mode: 'locataires', decoches: [12] }]);
+    expect(envois[0].slice(3, 5)).toEqual([false, { mode: 'locataires', decoches: [12] }]);
   });
 });

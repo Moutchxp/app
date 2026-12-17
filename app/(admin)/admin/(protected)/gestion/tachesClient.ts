@@ -20,6 +20,8 @@ import {
   refusDuServeur, type ChampTache, type PieceTache, type RaccourciDecalage, type Rappel, type Tache, type TraceTache,
 } from '../../../../lib/gestion/taches';
 import type { ContactSource, ContactTache } from '../../../../lib/gestion/contactsTache';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) la reprise d'un geste qui porte une clé : tant que le serveur n'est pas atteint, le même corps repart (module partagé)
+import { MOTIF_ARRET_REPRISE, motifLimiteReprise, requeteAvecReprise, type RepriseGeste } from '../../../../lib/gestion/gesteReprise';
 
 export const SIGNAL_TACHES = 'gestion:taches';
 
@@ -62,18 +64,39 @@ export interface EnvoiContactExterne { nom: string; email: string | null; sorte:
 export type IssueGeste =
   | { ok: true; message: string; id?: number; collaborateurs?: EnvoiCollaborateur[]; exterieurs?: EnvoiContactExterne[];
       /** 🔴 Arno (18/11/2026) — les mails aux LOCATAIRES d'un rendez-vous de préavis (absent ailleurs : rien de plus). */
-      locataires?: MailParti[] }
-  | { ok: false; message: string; champ?: ChampTache | null };
+      locataires?: MailParti[];
+      /** (17/12/2026) un succès n'est jamais une reprise sans réponse — dit pour que l'issue puisse passer dans `useGesteAvecReprise` */
+      reprise?: undefined; essais?: number }
+  | { ok: false; message: string; champ?: ChampTache | null;
+      /** 🔴🔴 (17/12/2026) le geste est passé par la reprise SANS réponse du serveur : la limite des dix minutes, ou un arrêt demandé (`essais` tentatives). */
+      reprise?: 'limite' | 'arret'; essais?: number };
 
-async function envoyer(url: string, method: 'POST' | 'PATCH', corps: unknown, o: { signaler?: boolean } = {}): Promise<IssueGeste> {
+/**
+ * 🔴🔴 (Arno, 17/12/2026, 2e lot) `o.cle` + `o.reprise` : UNE CLÉ PAR CLIC pour un geste qui envoie un mail (créer, modifier, décaler, annuler, renvoyer),
+ * mise dans le corps (`cleIdempotence`) et renvoyée telle quelle à chaque tentative tant que le serveur n'est pas atteint (5 s, 15 s, 30 s, puis 30 s,
+ * 10 min) ; le serveur ne refait jamais un geste dont il a déjà la clé (573). Sans `reprise` : la requête d'avant, une fois.
+ */
+type ReponseTache = { message?: string; erreur?: string; champ?: string; id?: number; etat?: string; collaborateurs?: EnvoiCollaborateur[]; exterieurs?: EnvoiContactExterne[]; locataires?: MailParti[] };
+export interface OptionsGeste { signaler?: boolean; cle?: string; reprise?: RepriseGeste }
+
+async function envoyer(url: string, method: 'POST' | 'PATCH', corps: unknown, o: OptionsGeste = {}): Promise<IssueGeste> {
+  const body = JSON.stringify(o.cle !== undefined ? { ...(corps as Record<string, unknown>), cleIdempotence: o.cle } : corps);
   let res: Response;
-  try {
-    res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
-  } catch {
-    return { ok: false, message: 'Le serveur ne répond pas : rien n’a été enregistré.', champ: null };
+  let d: ReponseTache | null;
+  if (o.reprise !== undefined) {
+    const i = await requeteAvecReprise(() => fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body }), o.reprise);
+    if (i.issue === 'limite') return { ok: false, message: motifLimiteReprise(i.essais), champ: null, reprise: 'limite', essais: i.essais };
+    if (i.issue === 'arret') return { ok: false, message: MOTIF_ARRET_REPRISE, champ: null, reprise: 'arret', essais: i.essais };
+    res = i.res;
+    d = typeof i.d === 'object' ? i.d as ReponseTache | null : null;
+  } else {
+    try {
+      res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body });
+    } catch {
+      return { ok: false, message: 'Le serveur ne répond pas : rien n’a été enregistré.', champ: null };
+    }
+    d = (await res.json().catch(() => null)) as ReponseTache | null;
   }
-  const d = (await res.json().catch(() => null)) as { message?: string; erreur?: string; champ?: string; id?: number; etat?: string;
-    collaborateurs?: EnvoiCollaborateur[]; exterieurs?: EnvoiContactExterne[]; locataires?: MailParti[] } | null;
   if (!res.ok) {
     const r = refusDuServeur(res.status, d);
     return { ok: false, message: r.message, champ: r.champ };
@@ -160,16 +183,20 @@ export type GesteTache =
   /** 🔴 LOT GESTION-INVITATIONS-TACHES (lot 2) — un nouveau lien pour cet invité en attente ; l'ancien cesse d'agir. */
   | { geste: 'renvoyerInvitation'; inviteId: number };
 
+/** Les gestes d'une tâche qui ENVOIENT un mail (invitations, avis aux contacts, annulation, renvois) : ils portent une clé par clic et reprennent. */
+export const GESTES_TACHE_MAIL: ReadonlySet<GesteTache['geste']> = new Set<GesteTache['geste']>(['modifier', 'decaler', 'annuler', 'renvoyerDemande', 'renvoyerInvitation', 'changerDestinataire']);
+
 /** LA porte des gestes sur une tâche existante. */
 /** 🔴 Arno (10/11/2026) — `retouches` : le texte modifié des mails aux contacts extérieurs (récapitulatif) ; absent : le texte proposé. */
-export function agirSurTache(id: number, g: GesteTache, retouches?: Retouches): Promise<IssueGeste> {
+/** 🔴🔴 (17/12/2026) `o` : la clé du clic et sa reprise, pour un geste qui envoie un mail (`GESTES_TACHE_MAIL`) ; absent : la requête d'avant. */
+export function agirSurTache(id: number, g: GesteTache, retouches?: Retouches, o: Pick<OptionsGeste, 'cle' | 'reprise'> = {}): Promise<IssueGeste> {
   return envoyer(`/api/admin/gestion/taches/${id}`, 'PATCH', retouches && Object.keys(retouches).length > 0 ? { ...g, retouchesExterieurs: retouches } : g,
-    { signaler: g.geste !== 'annuler' });
+    { signaler: g.geste !== 'annuler', ...o });
 }
 
-/** 🔴 LOT GESTION-TACHES-SANS-BIEN — `lotId` à `null` : une tâche sans bien. */
-export function creerTache(lotId: number | null, s: SaisieEcran, retouches?: Retouches): Promise<IssueGeste> {
-  return envoyer('/api/admin/gestion/taches', 'POST', { lotId, ...s, ...(retouches && Object.keys(retouches).length > 0 ? { retouchesExterieurs: retouches } : {}) });
+/** 🔴 LOT GESTION-TACHES-SANS-BIEN — `lotId` à `null` : une tâche sans bien. 🔴🔴 (17/12/2026) `o` : la clé du clic et sa reprise (la création envoie). */
+export function creerTache(lotId: number | null, s: SaisieEcran, retouches?: Retouches, o: Pick<OptionsGeste, 'cle' | 'reprise'> = {}): Promise<IssueGeste> {
+  return envoyer('/api/admin/gestion/taches', 'POST', { lotId, ...s, ...(retouches && Object.keys(retouches).length > 0 ? { retouchesExterieurs: retouches } : {}) }, o);
 }
 
 export type ListeTaches =
