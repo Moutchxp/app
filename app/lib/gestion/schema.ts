@@ -1374,6 +1374,13 @@ export function envoiFileRattachementDisponible(): Promise<boolean> {
 export function brouillonEnvoiNonAboutiDisponible(): Promise<boolean> {
   return memoiser('brouillon.envoi_non_abouti_le', () => colonneExiste('gestion_brouillon', 'envoi_non_abouti_le'));
 }
+/**
+ * 🔴🔴 (Arno, 17/12/2026) LA GARDE D'IDEMPOTENCE DES GESTES DE MAIL DE SERVICE (migration 573) : la table `gestion_geste_idempotent`, une ligne par clé
+ * reçue d'un écran (relance d'invitation, complément propriétaire, décompte). Sans la table : le geste s'exécute comme avant, sans garde ni clé.
+ */
+export function gesteIdempotentDisponible(): Promise<boolean> {
+  return memoiser('table.gestion_geste_idempotent', () => tableExiste('gestion_geste_idempotent'));
+}
 export function envoiClassementDisponible(): Promise<boolean> {
   return memoiser('table.gestion_envoi_classement', () => tableExiste('gestion_envoi_classement'));
 }

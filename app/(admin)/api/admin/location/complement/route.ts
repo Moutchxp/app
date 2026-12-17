@@ -13,6 +13,9 @@ import {
 import { lirePiece, rangerDeNouveau } from '../../../../../lib/location/complement/piecesRepo';
 import { envoyerDecompteALaMain } from '../../../../../lib/location/complement/envoiDecompteRepo';
 import { dispositionPiece } from '../../../../../lib/location/plageOctets';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic pour les gestes qui envoient un mail de service : la garde d'idempotence du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * ══ 🔴🔴 DEMANDE DE COMPLÉMENTS AU PROPRIÉTAIRE — LA ROUTE INTERNE (Arno, 05/12/2026 ; docs/COMPLEMENT_PROPRIETAIRE.md) ═══════════════════════
@@ -87,19 +90,27 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const corps = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     if (corps === null) return json({ etat: 'refus', motif: 'Envoi illisible.' }, 400);
+    /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC pour les gestes qui ENVOIENT un mail (la demande, « Relancer maintenant », « Redemander », le décompte) :
+       « gardée par la même garde d'idempotence que le composeur ». L'écran fabrique la clé à chaque clic et la renvoie telle quelle à chaque tentative
+       de sa reprise (le serveur n'a pas répondu) ; ici elle est posée AVANT le geste (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne refait RIEN
+       et rend la réponse de la première fois (`deja: true`). Sans clé (un écran d'avant, un geste sans mail) : exactement le geste d'avant. */
+    const cleGeste = cleGesteRecue(corps.cleIdempotence);
+    const garde = (action: string, faire: () => Promise<Response>): Promise<Response> => routeAvecGesteIdempotent({ cle: cleGeste, action: `complement:${action}`, auteur }, faire);
     if (corps.action === 'creer') {
       const d = (corps.destinataire ?? {}) as Record<string, unknown>;
-      const r = await creerDemande({
-        lotId: corps.lotId === null || corps.lotId === undefined ? null : id(corps.lotId),
-        destinataire: { id: id(d.id), nom: typeof d.nom === 'string' ? d.nom.slice(0, 200) : null },
-        email: typeof corps.email === 'string' ? corps.email.slice(0, 254) : null,
-        champs: Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [],
-        rythmeJours: corps.rythmeJours, relancesMax: corps.relancesMax, message: corps.message,
-        civilite: typeof corps.civilite === 'string' ? corps.civilite.slice(0, 10) : null,
-        // 🔴 (Arno, 14/12/2026) d'où part la demande (fiche du bien, écran Compléments) : notée au journal ; absente, la fin d'une saisie
-        origine: corps.origine,
-      }, auteur);
-      return json(r, r.etat === 'ok' ? 200 : r.etat === 'echec_mail' ? 502 : 409);
+      return garde('creer', async () => {
+        const r = await creerDemande({
+          lotId: corps.lotId === null || corps.lotId === undefined ? null : id(corps.lotId),
+          destinataire: { id: id(d.id), nom: typeof d.nom === 'string' ? d.nom.slice(0, 200) : null },
+          email: typeof corps.email === 'string' ? corps.email.slice(0, 254) : null,
+          champs: Array.isArray(corps.champs) ? corps.champs.slice(0, 60) : [],
+          rythmeJours: corps.rythmeJours, relancesMax: corps.relancesMax, message: corps.message,
+          civilite: typeof corps.civilite === 'string' ? corps.civilite.slice(0, 10) : null,
+          // 🔴 (Arno, 14/12/2026) d'où part la demande (fiche du bien, écran Compléments) : notée au journal ; absente, la fin d'une saisie
+          origine: corps.origine,
+        }, auteur);
+        return json(r, r.etat === 'ok' ? 200 : r.etat === 'echec_mail' ? 502 : 409);
+      });
     }
     if (corps.action === 'identite') {
       // Par l'identifiant, ou (propriétaires créés dans la même page que le bien) par le nom parmi ceux du bien.
@@ -159,8 +170,10 @@ export async function POST(request: Request): Promise<Response> {
     const geste = typeof corps.action === 'string' && Object.hasOwn(gestes, corps.action) ? gestes[corps.action] : undefined;
     if (geste !== undefined) {
       if (demandeId === null) return json({ etat: 'refus', motif: 'Demande non désignée.' }, 400);
-      const r = await geste();
-      return json(r, r.etat === 'ok' ? 200 : 409);
+      return garde(corps.action as string, async () => {
+        const r = await geste();
+        return json(r, r.etat === 'ok' ? 200 : 409);
+      });
     }
     return json({ etat: 'refus', motif: 'Action inconnue.' }, 400);
   } catch (e) {

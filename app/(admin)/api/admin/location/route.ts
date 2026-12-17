@@ -76,6 +76,9 @@ import {
 import { apercuMailsPreavis, apercuMailsSortie, destinatairesPourInfo, envoyerMailsSortie, enregistrerPreavisAvecMails, envoyerMailSortieAdhoc, logementDe, partenairesDeSortie } from '../../../../lib/location/mailsPreavisSortieRepo';
 import { envoyerInvitationsCollegues, renvoyerInvitationsNonParties } from '../../../../lib/gestion/acceptationAutorisee';
 import { relancerInvitation } from '../../../../lib/gestion/relanceInvitationRepo';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic pour les gestes qui envoient un mail de service : la garde d'idempotence du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../lib/gestion/gesteIdempotentRepo';
 import { MOTIF_RELANCE_SANS_DROIT, peutModifierRdvPreavis } from '../../../../lib/location/droitRdvPreavis';
 import { enregistrerAnneeTf, historiqueTaxeFonciere, reglageAnneeTf, taxeFonciereDisponible } from '../../../../lib/location/taxeFonciereRepo';
 import { synchroniserApresGeste } from '../../../../lib/gestion/agendaSynchroRepo';
@@ -1014,13 +1017,21 @@ async function postLocation(request: Request): Promise<Response> {
         const occsR = idsOccupations(corps.occupationIds);
         if (sorteR === null || demandeR === null || occsR.length === 0) return incomplet();
         if (!(await peutModifierRdvPreavis(request))) return Response.json({ etat: 'refus', motif: MOTIF_RELANCE_SANS_DROIT }, { status: 403, headers: ENTETES });
-        const r = await relancerInvitation({ demandeId: demandeR, auteur, rdv: { sorte: sorteR, occupationIds: occsR } });
-        if (!r.ok) {
-          return Response.json({ etat: 'refus', motif: r.motif, data: { cause: r.cause, ...(r.possibleLe !== undefined ? { possibleLe: r.possibleLe } : {}) } }, { status: r.statut, headers: ENTETES });
-        }
-        // Un « Refusé » repassé « En attente » : l'événement d'agenda des autres invités, qui cite le statut de chacun, suit — comme après une réponse.
-        const agenda = r.rouvert ? await synchroniserApresGeste(r.tacheId) : '';
-        return repondre({ etat: 'ok', data: { relanceLe: r.relanceLe, statutAvant: r.statutAvant, mail: r.mail, objet: r.objet, agenda: agenda.trim() } });
+        const rdvR = { sorte: sorteR, occupationIds: occsR };
+        const demandeIdR = demandeR;
+        /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « gardée par la même garde d'idempotence que le composeur » ═══════════════════════════════
+           L'écran fabrique une clé à CHAQUE clic « Renvoyer » et la renvoie telle quelle à chaque tentative de sa reprise (5 s, 15 s, 30 s… quand le
+           serveur n'a pas répondu). Ici la clé est posée AVANT la relance (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne relance RIEN et
+           rend la réponse de la première fois (`deja: true`). Sans clé (un écran d'avant) : exactement le geste d'avant. */
+        return routeAvecGesteIdempotent({ cle: cleGesteRecue(corps.cleIdempotence), action: 'location:relancer-invitation', auteur }, async () => {
+          const r = await relancerInvitation({ demandeId: demandeIdR, auteur, rdv: rdvR });
+          if (!r.ok) {
+            return Response.json({ etat: 'refus', motif: r.motif, data: { cause: r.cause, ...(r.possibleLe !== undefined ? { possibleLe: r.possibleLe } : {}) } }, { status: r.statut, headers: ENTETES });
+          }
+          // Un « Refusé » repassé « En attente » : l'événement d'agenda des autres invités, qui cite le statut de chacun, suit — comme après une réponse.
+          const agenda = r.rouvert ? await synchroniserApresGeste(r.tacheId) : '';
+          return repondre({ etat: 'ok', data: { relanceLe: r.relanceLe, statutAvant: r.statutAvant, mail: r.mail, objet: r.objet, agenda: agenda.trim() } });
+        });
       }
       // ══ 🔴🔴 LA PRÉ-VISITE (Arno, 10/11/2026) — ouverte aux comptes Location. Aperçu (lecture : rien n'est écrit, rien ne part), puis le
       //    geste ; après l'écriture, les mails des collègues (module de tâches, droit d'envoi relu, mode RECETTE) et ceux des locataires.
