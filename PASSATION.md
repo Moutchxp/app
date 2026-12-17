@@ -44,7 +44,8 @@ deux itests alignés (recette) — § 3 et § 6 ; puis à 21h04, la relève avan
 seule) — § 3 et § 6 ; puis, le même soir, la fiche du bien (Gestion) : le bloc « Suivis et historiques » — une ligne « Suivi … » par suivi utilisé,
 avec la boîte mail de son module, puis les tâches, la gestion du bien et les modifications de la fiche (recette, aucune migration) — § 2, § 3 et § 6 ;
 puis la décision d'Arno : les trois bandes restées sous le bloc y entrent, plus aucune bande hors de lui (recette) — § 3 et § 6 ; puis deux retouches
-d'Arno : 12 px au-dessus du bloc, un libellé lisible pour chaque mail de la Location (recette) — § 3 et § 6.
+d'Arno : 12 px au-dessus du bloc, un libellé lisible pour chaque mail de la Location (recette) — § 3 et § 6 ; puis dans la nuit du 17 au 18/12, Gestion :
+l'alerte du créateur quand un collaborateur modifie son événement — « Vu » élément par élément (migration 576, recette) — § 2, § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -140,11 +141,12 @@ Repères techniques :
 
 ### Migrations
 
-- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (17/12/2026, le soir) : **575**, `575_location_complement_liens_relances_ouverts.sql`
-  (recette seulement, après la 574) ; le prochain numéro libre est donc **576** (le lot « Suivis et historiques » n'en a pris aucune). La garde
+- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (18/12/2026, la nuit) : **576**, `576_gestion_etape_vu.sql` (recette seulement,
+  après la 575 : le « Vu » élément par élément, § 3) ; le prochain numéro libre est donc **577**. La garde
   `migrationsEnAttente.test.ts` énumère les migrations à venir : l'étendre à chaque nouvelle.
-- **En production : jusqu'à la 573**, depuis le 17/12/2026 à 10h42 (`11f4a57e`, § 6) ; la **574 puis la 575** partent ensemble à la prochaine mise en
-  production, avant le code (répétition prête : `.captures/migrations-574-575/`) ; la 525 (fichier `361_…` de `db/migrations-en-attente`) reste en attente.
+- **En production : jusqu'à la 573**, depuis le 17/12/2026 à 10h42 (`11f4a57e`, § 6) ; la **574, la 575 puis la 576** partent ensemble à la prochaine
+  mise en production, avant le code (répétition prête : `.captures/migrations-574-576/`, ex-`574-575`, étendue à la 576) ; la 525 (fichier `361_…` de
+  `db/migrations-en-attente`) reste en attente.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -2909,6 +2911,63 @@ actuel ; rien sous le bloc ne doit rester hors de lui ; déplacées, rien de ret
   **11/11** ; `npm run verif:build` ✅ (Turbopack 52 s, webpack 77 s, migrations rejouées 9 s ; `.captures/verif-build/2026-12-17-2346-*`) ; preuve de
   construction `/admin/login` 200 sans erreur. Mac éveillé (`caffeinate`), sur secteur.
 
+### 18/12/2026 (nuit) — LOT « Événements : alerte du créateur quand un collaborateur modifie son événement » (recette uniquement, FAIT — à mettre en production avec 574, 575 et 576)
+
+Arno : « lorsqu'un collègue apporte des informations ou des modifications dans un événement qui n'a pas été créé par lui, alors le créateur de
+l'événement reçoit une alerte ». 1. déclencheur : ajout ou modification d'une note ou d'un carré par un autre que le créateur (le créateur dans son
+propre événement : rien ; les mails : non concernés) ; 2. liste des événements, vue du créateur seulement : bloc cerclé de rouge, remonté en tête (le
+plus récemment modifié d'abord, quel que soit le tri), en bas « Événement modifié par un collaborateur » ; 3. fiche ouverte par le créateur : comportement
+actuel conservé, plus un bouton « Vu » par élément (pas de « tout marquer vu ») ; 4. tout vu : « Non vues (0) » en trame blanche, plus de cadre ni de
+message, l'événement reprend sa place ; un élément vu de nouveau modifié par un tiers redevient non vu ; 5. « Vu » par élément et par version (qui, quand),
+journalisé, rien d'effacé ; 6. épreuves et vérification à l'écran.
+
+- **Ce qui existait déjà (556, 13/12/2026) et sert tel quel** : le créateur (`ouvert_par`, sinon la ligne « ouverture » du journal : `sqlCreateur`) ; les
+  ajouts par une personne (`gestion_monga_etape.cree_par` — jamais Monga ni une reprise : les mails ne comptent donc pas) ; les modifications notées par
+  les routes (`gestion_etape_modification` : « Modifier », montant, correction) ; les visites (`gestion_evenement_visite`) ; la mise en service
+  (`gestion_nouveautes_depart`) ; seul le créateur reçoit les nouveautés ; « Non vues » / « Toutes les modifications tiers » / « Désactivé » ; points
+  rouges pleins, carrés au cadre rouge de 4 px + « ajouté/modifié par … », la fenêtre « Ajouté par … le … » ; la carte cerclée (3 px) et sa phrase rouge.
+  **Le point 1 était donc déjà en place** (aucun code ajouté : éprouvé en base). Le « vu » de la 316 (`gestion_evenement_vu`, badge Monga) n'est pas touché.
+- **Ce qui change** : la visite ne vaut plus « vu » ; « non vue » = une action d'un collègue APRÈS la dernière version de CET élément dite « Vu » par le
+  créateur — et après ses visites d'AVANT la mise en service de la 576 (personne ne retrouve d'alerte sur ce qu'il avait vu). Sans la 576, tout est
+  comme avant (la visite), sans « Vu », sans remontée ni message.
+- **Commits** (hash recopiés de `git log`), un par point :
+  - **`d7427cbe` feat(gestion): Enregistre « Vu » par élément et par version (576)** —
+    point 5 : migration **576** (additive : `gestion_etape_vu`, un « Vu » par élément, version, qui, quand ; `gestion_etape_vu_depart`,
+    la mise en service ; ajout seul par la fonction de refus de la 370), `marquerVu` (créateur seul, élément vivant de SA frise, version d'un collègue
+    — sinon refusé sans rien écrire ; journal `element_vu`), `POST /api/admin/gestion/evenements/[id]/vu`, sonde `vusParElementDisponibles` ;
+  - **`33ca3071` feat(gestion): Un bouton « Vu » par élément modifié par un tiers** —
+    points 3 et 4 (la fiche) : chaque action porte sa version (`ajout` / `m<n°>`), la frise reçoit `parVu` (seuil commun + dernière
+    version vue par élément) ; « Vu » sous le carré et dans la fenêtre ÉPINGLÉE d'un point (jamais dans celle du survol, qui ne se clique pas), en mode
+    « Non vues » seulement ; un clic éteint le cercle et décompte ; refus dit sous le bouton ; « Non vues (0) » sur la trame des boutons non choisis ;
+    la frise signale à la page ce qui reste à voir (`svv:evenement-elements-vus`) ;
+  - **`56f5f4ca` feat(gestion): Alerte du créateur en tête de la liste des événements** —
+    points 2 et 4 (la liste) : le résumé du créateur dit `derniere` et `parVu` ; la carte en alerte : cercle, message rouge en bas,
+    remontée en tête APRÈS chaque tri (écran et ligne de filtres : la colonne de la page partagée suit) ; le dernier « Vu » d'une frise de la page
+    l'éteint, une relecture plus récente la rallume ; la liste de la fiche du bien suit la même règle (cercle). **Défaut existant corrigé au passage** :
+    la phrase rouge de la carte était COUPÉE à 390 px (le libellé repliable est en `nowrap`) — `white-space:normal`, comme les autres lignes ;
+  - **`3b03cdb5` test(gestion): Éprouve l'alerte du créateur sur la base de recette** —
+    point 6 : `nouveautesColleguesVu.itest.ts`, en base de recette dans une transaction annulée (déclencheur, créateur exclu, autres
+    collègues sans alerte, la visite n'éteint plus, remontée en tête, extinction au dernier « Vu », réapparition, refus, ajout seul). Il a trouvé un
+    vrai défaut, corrigé avant le commit : l'instant d'une version relu à la milliseconde laissait l'action « après » son propre « Vu ».
+- **Vérification à l'écran** (`.captures/evenements-alerte/`, `ecran.mjs` en 4 phases, sorties `ecran-*.sortie.txt`, captures `E1`–`E4`, `F1`–`F4`) :
+  événement d'essai 58 « _TEST Alerte du créateur — événement d'essai » sur le bien _TEST 858 (`donnees-essai.ts`, comptes d'essai 11 créateur et 12
+  collègue, par les fonctions des routes), 1 280 et 390 px, clair et sombre — **tout OK** : chez la collègue la carte est normale ; chez le créateur elle
+  est en tête (tri « New » et « Urgent »), cerclée, le message en bas ; la fiche : « Non vues (2) », « Vu » sous le devis et dans la fenêtre du point ;
+  « Vu », « Vu » : « Non vues (0) » en trame blanche, plus de cadre ni de message, la carte revient au rang du tri ; la collègue remodifie sa note :
+  l'alerte revient, « Non vues (1) ». Écritures : les visites et les deux « Vu » de l'événement 58, rien d'autre ; aucune erreur de console.
+- **Répétition pour la production** : `.captures/migrations-574-575/` → **`.captures/migrations-574-576/`** (renommée, rien n'y avait été lancé) :
+  copier-prod, epreuve (574, 575 puis 576 ; rien retiré ni changé ; ajouté SEULEMENT sur les deux tables neuves : 10 colonnes, 8 contraintes, 4 index,
+  4 déclencheurs ; tables vides, mise en service datée ; UPDATE / DELETE / TRUNCATE refusés ; 2e passe), effacer-copie-prod. À lancer par Arno.
+- **À décider par Arno** (rien n'est fait) : ① « Vu » n'apparaît qu'en mode « Non vues » ; ② la modification par le créateur d'un élément modifié par un
+  collègue ne vaut pas « Vu » ; ③ la liste de la fiche du bien garde son cercle (règle du « Vu ») mais n'a pas le message du bas ni la remontée — à
+  ajouter ? ④ en recette, un autre événement du compte 11 (données d'essai de la 556) est aussi en alerte : c'est la règle.
+- **Contrôles** : `npm test` ENTIER vert sur l'état final — **2 280 fichiers, 32 803 tests, 21 ignorés** (129,6 s, `tsc` compris) ; chaque commit
+  intermédiaire éprouvé SEUL par `npm test` entier dans un arbre jetable (`.captures/evenements-alerte/verifier-commit.sh`, retiré ensuite) : `d7427cbe`
+  2 279 fichiers / 32 776 tests, `33ca3071` 2 280 / 32 788 (`56f5f4ca` = l'état final ; `3b03cdb5` n'ajoute que l'itest) ; golden **11/11** et
+  `nouveautesColleguesVu.itest.ts` **10/10** (lancés seuls ; le golden sur la base du `.env`) ; `npm run verif:build` ✅ (Turbopack 54 s, webpack 78 s,
+  migrations rejouées 12 s : 565 sur une base vide, 574-575-576 rejouées ; `.captures/verif-build/2026-12-18-0054-*`) ; preuve de construction
+  `/admin/login` 200 sans erreur ; lint des fichiers touchés : les mêmes remarques qu'avant le lot, aucune nouvelle. Mac éveillé (`caffeinate`).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -3276,6 +3335,13 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 ---
 
 ## 6. État courant & prochaine action
+
+### Dépôt (18/12/2026, nuit)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit les 4 commits du lot « alerte du créateur » (§ 3, « 18/12/2026 (nuit) ») :
+  **`d7427cbe`**, **`33ca3071`**, **`56f5f4ca`**, **`3b03cdb5`** — après la passation `efa4fd1f`. `origin/main` = **`7312700d`** : **26 commits en
+  avance, NON poussés**. Migration **576** appliquée en RECETTE seulement (avec la 574 et la 575) ; production à la 573 ; **prochain numéro libre : 577**.
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
 
 ### Dépôt (17/12/2026, soir, 6)
 
@@ -3994,7 +4060,7 @@ Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en pr
   de la demande close le 17/12 à 12h10, Terminal de macOS (une commande ssh) :
   `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/complements-fenetres/0-demande-close-lecture-seule.sh` — sa sortie dit le geste (minuterie,
   « Classer définitivement », « Compléter »… ou mail rejeté) ; ② à la prochaine mise en production : la **574 puis la 575 AVANT le code** (l'outil le
-  fait), répétées sur une copie par `.captures/migrations-574-575/` (`copier-prod.sh`, `epreuve.sh`, `effacer-copie-prod.sh` ; l'épreuve vérifie les droits
+  fait) — et la 576 (§ 3, « 18/12/2026 (nuit) ») —, répétées sur une copie par `.captures/migrations-574-576/` (`copier-prod.sh`, `epreuve.sh`, `effacer-copie-prod.sh` ; l'épreuve vérifie les droits
   sur l'état VISÉ — la copie est restaurée sans ses droits) et les scripts `.captures/maj/1-` à `6-` réalignés sur le nouveau HEAD. À dire : la 575 rouvre
   les liens déjà « remplacés » sans réponse depuis (le chiffre de production : `epreuve.sh`, § 2).
 - **🔴 EN PRODUCTION depuis le 17/12 à 10h42 : `11f4a57e`, migrations 570 à 573 (§ 6, « Production »)** — tout ce qui était « en recette seulement »
