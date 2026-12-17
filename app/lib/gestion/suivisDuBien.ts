@@ -12,7 +12,9 @@
  *
  * LES MODULES (l'inventaire du 17/12/2026) : les cinq suivis à boîte mail annexe (`BOITES_ANNEXES` : 20 % à restituer, Entretiens, Assurance locataire,
  * Assurance PNO, Taxe foncière — une conversation par ligne du module) et le Complément propriétaire (ses mails et les réponses du formulaire sécurisé).
- * Les envois de la Location sans conversation (nouvelle location, préavis, pré-visite, sortie) gardent leurs bandes, hors de ce bloc.
+ * Les envois de la Location sans conversation (nouvelle location, préavis, pré-visite, sortie) n'ont pas de ligne « Suivi … » : leurs bandes, telles
+ * quelles, viennent dans le bloc APRÈS les trois historiques, avec l'historique des annexes et les tiers ajoutés par une tâche (décision d'Arno du
+ * 17/12/2026 : « tous les blocs/catégories en dessous de Non affectés »).
  *
  * LE NOMBRE DE MAILS d'un suivi : celui que ses « Échanges » montrent (`echangesDeLaLigne` : les mails de ses fils, envoyés + reçus, et les mails partis
  * pas encore capturés), chaque fil compté une fois ; pour le Complément, les lignes de sa bande (mails et réponses). AUCUNE donnée n'est recopiée : tout

@@ -2,9 +2,8 @@
 
 /* 🔴🔴 (Arno, 17/12/2026) « Suivis et historiques » : les suivis utilisés, puis les tâches, la gestion du bien et les modifications de sa fiche. */
 import { SuivisEtHistoriques } from './SuivisEtHistoriques';
-import { BandeTiersDuBien } from './TiersDuBien';
+/* La fiche d'un LOCATAIRE ou d'un PROPRIÉTAIRE garde ici ses mails Location (la fiche d'un BIEN les a dans « Suivis et historiques »). */
 import { HistoriqueEnvoisLocation } from './HistoriqueEnvoisLocation';
-import { HistoriqueAnnexes } from './AnnexesDuBien';
 import { fermerQuandLaPagePerdLeFocus } from './fermetureMenu';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 /* 🔴 LOT HISTORIQUE-PERSONNE-CLASSEMENT — l'écran reste fixe au changement de classement (même geste que les tâches). */
@@ -3020,13 +3019,11 @@ export function HistoriqueDuBien({
               telles qu'elles étaient ici : « Historique des tâches » (LOT GESTION-HISTORIQUE-TACHES, 17/10/2026 : seulement s'il y a une tâche validée),
               « Historique de gestion du bien », « Modifications de la fiche du bien ». Seulement pour un BIEN. */}
           {/* 🔴🔴 (17/12/2026) une ligne « Suivi … » dépliée est LA boîte mail du module : on y écrit avec le contexte d'écriture de la fiche */}
+          {/* 🔴🔴 (décision d'Arno du 17/12/2026, « tous les blocs/catégories en dessous de Non affectés ») DANS le bloc aussi, après les trois
+              historiques, dans leur ordre d'avant : les envois « Nouvelle location » (ADHOC & MONGA) et les mails de préavis, pré-visite et sortie
+              (Arno, 21/10/2026), les détachements / rattachements d'annexes (21/10/2026), les tiers indépendants ajoutés par une tâche (10/11/2026).
+              Plus aucune bande sous « Suivis et historiques », hors de lui. */}
           {personne === null && lotId !== null && <SuivisEtHistoriques lotId={lotId} redaction={redaction} onGesteMail={onGesteMail} />}
-          {/* Arno (21/10/2026) — les envois « Nouvelle location » (ADHOC & MONGA) de ce bien : une bande repliable (hors du bloc : sans conversation). */}
-          {personne === null && lotId !== null && <HistoriqueEnvoisLocation lotId={lotId} />}
-          {/* Arno (21/10/2026) — les détachements / rattachements d'annexes de ce bien (journalisés sur les deux biens). */}
-          {personne === null && lotId !== null && <HistoriqueAnnexes lotId={lotId} />}
-          {/* 🔴 Arno (10/11/2026) — les tiers indépendants qu'une tâche (rattachée à ce seul bien) a ajoutés à ce bien. */}
-          {personne === null && lotId !== null && <BandeTiersDuBien lotId={lotId} />}
 
           {/* ══ 🔴🔴 LE MESSAGE D'APRÈS-DÉPÔT, ET SON « ANNULER » ═══════════════════════════════════════════════
               Arno : « après le dépôt, petit message “Fanny Rosky → Locataire” avec “Annuler” quelques secondes. »

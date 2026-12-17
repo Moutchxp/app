@@ -11,6 +11,9 @@ import { HistoriqueTaches } from './HistoriqueTaches';
 import { CSS_HISTORIQUE_COMPLEMENTS, HistoriqueComplements } from './HistoriqueComplements';
 import { HistoriqueStatut } from './StatutDuBien';
 import { HistoriqueEncart } from './EditionEncart';
+import { HistoriqueEnvoisLocation } from './HistoriqueEnvoisLocation';
+import { HistoriqueAnnexes } from './AnnexesDuBien';
+import { BandeTiersDuBien } from './TiersDuBien';
 
 /**
  * ══ 🔴🔴 « SUIVIS ET HISTORIQUES » DANS LA FICHE DU BIEN (Arno, 17/12/2026) ═════════════════════════════════════════════════════════════════════════
@@ -23,7 +26,10 @@ import { HistoriqueEncart } from './EditionEncart';
  *      récemment actif au plus ancien (la route `historique/suivis`, `suivisDuBien`) ; aucune ligne pour un suivi jamais utilisé. Plusieurs dossiers
  *      d'un même module : UNE ligne, les dossiers distingués par leur intitulé (locataire, propriétaire, sortie). « Suivi Complément propriétaire » est
  *      l'ancienne bande « Complément propriétaire — mails et réponses », DÉPLACÉE ici telle quelle (`HistoriqueComplements`, rien de retiré) ;
- *   b. puis, telles qu'elles sont : « Historique des tâches », « Historique de gestion du bien » (et sa phrase), « Modifications de la fiche du bien ».
+ *   b. puis, telles qu'elles sont : « Historique des tâches », « Historique de gestion du bien » (et sa phrase), « Modifications de la fiche du bien » ;
+ *   c. 🔴🔴 (décision d'Arno du 17/12/2026, « tous les blocs/catégories en dessous de Non affectés ») puis, dans leur ordre d'avant et telles qu'elles
+ *      sont : « Envois ADHOC & MONGA » et « Mails de préavis, pré-visite et sortie » (`HistoriqueEnvoisLocation`), « Annexes : détachements et
+ *      rattachements », « Tiers indépendants ajoutés par une tâche ». Plus aucune bande sous ce bloc, hors de lui.
  * 🔴 L'ALERTE « date d'AGO modifiée » du Complément (visible même repliée, Arno 15/12) le RESTE : sur cette ligne, tant qu'elle est repliée.
  * 🔴🔴 Une ligne « Suivi … » dépliée : LA boîte mail du module (`BoiteDuSuivi` : mêmes données, même composant, on y répond et y écrit comme depuis le
  * module) ; le droit d'écrire est celui de la fiche (`redaction` : le contexte d'écriture de la boîte Gestion, comme les écrans de suivi de la Gestion).
@@ -72,6 +78,10 @@ export function SuivisEtHistoriques({ lotId, redaction = null, onGesteMail }: { 
           <HistoriqueTaches lotId={lotId} />
           <HistoriqueStatut lotId={lotId} />
           <HistoriqueEncart lotId={lotId} />
+          {/* 🔴🔴 (Arno, 17/12/2026) les trois bandes qui restaient sous le bloc, dans leur ordre d'avant, telles quelles */}
+          <HistoriqueEnvoisLocation lotId={lotId} />
+          <HistoriqueAnnexes lotId={lotId} />
+          <BandeTiersDuBien lotId={lotId} />
         </div>
       )}
     </section>

@@ -9,13 +9,18 @@ import type { SuiviDuBien } from '../../../../lib/gestion/suivisDuBien';
 /**
  * 🔴🔴 Arno (17/12/2026) — « les catégories s'accumulent… ça devient un bloc énorme qui commence à devenir illisible ». Le bloc « Suivis et historiques »
  * de la fiche du bien : replié à l'ouverture ; déplié, une ligne « Suivi <module> » par suivi utilisé (nombre de mails, du plus récent au plus ancien),
- * « Suivi Complément propriétaire » (l'ancienne bande, déplacée), puis les tâches, la gestion du bien, les modifications de la fiche. Les trois historiques
- * et la bande du Complément sont doublés (chacun a ses propres épreuves) : ici, leur PLACE et leur ORDRE. `fetch` doublé : aucune base.
+ * « Suivi Complément propriétaire » (l'ancienne bande, déplacée), puis les tâches, la gestion du bien, les modifications de la fiche, puis (décision d'Arno
+ * du 17/12/2026, « tous les blocs/catégories en dessous de Non affectés ») les envois de la Location, les annexes, les tiers ajoutés par une tâche. Ces
+ * bandes et celle du Complément sont doublées (chacune a ses propres épreuves) : ici, leur PLACE et leur ORDRE. `fetch` doublé : aucune base.
  */
 const rendus: string[] = [];
 vi.mock('./HistoriqueTaches', () => ({ HistoriqueTaches: ({ lotId }: { lotId: number }) => { rendus.push(`taches:${lotId}`); return createElement('div', { 'data-double': 'taches' }); } }));
 vi.mock('./StatutDuBien', () => ({ HistoriqueStatut: ({ lotId }: { lotId: number }) => { rendus.push(`statut:${lotId}`); return createElement('div', { 'data-double': 'statut' }); } }));
 vi.mock('./EditionEncart', () => ({ HistoriqueEncart: ({ lotId }: { lotId: number }) => { rendus.push(`encart:${lotId}`); return createElement('div', { 'data-double': 'encart' }); } }));
+// 🔴🔴 (décision d'Arno du 17/12/2026) les trois bandes qui restaient sous le bloc : dedans, après les trois historiques, dans leur ordre d'avant
+vi.mock('./HistoriqueEnvoisLocation', () => ({ HistoriqueEnvoisLocation: ({ lotId }: { lotId: number }) => { rendus.push(`envois:${lotId}`); return createElement('div', { 'data-double': 'envois' }); } }));
+vi.mock('./AnnexesDuBien', () => ({ HistoriqueAnnexes: ({ lotId }: { lotId: number }) => { rendus.push(`annexes:${lotId}`); return createElement('div', { 'data-double': 'annexes' }); } }));
+vi.mock('./TiersDuBien', () => ({ BandeTiersDuBien: ({ lotId }: { lotId: number }) => { rendus.push(`tiers:${lotId}`); return createElement('div', { 'data-double': 'tiers' }); } }));
 const boites: Array<{ lotId: number; module: string; mail: unknown; onRelire: () => void }> = [];
 vi.mock('./BoiteDuSuivi', () => ({ BoiteDuSuivi: ({ lotId, s, mail, onRelire }: { lotId: number; s: { module: string; dossiers: { cle: string; intitule: string }[] }; mail: unknown; onRelire: () => void }) => {
   boites.push({ lotId, module: s.module, mail, onRelire });
@@ -74,12 +79,12 @@ describe('🔴 « Suivis et historiques » : une ligne repliable, REPLIÉE à l�
     await rendre({ etat: 'ok', suivis: SUIVIS });
     ouvrir();
     const enfants = [...bloc().querySelector('[data-suivis-contenu]')!.children].map((e) => e.getAttribute('data-suivi-module') ?? e.getAttribute('data-double'));
-    expect(enfants).toEqual(['assurance_locataire', 'complement', 'taxe_fonciere', 'taches', 'statut', 'encart']);
+    expect(enfants).toEqual(['assurance_locataire', 'complement', 'taxe_fonciere', 'taches', 'statut', 'encart', 'envois', 'annexes', 'tiers']);
     const al = bloc().querySelector('[data-suivi-module="assurance_locataire"]')!;
     expect(al.querySelector('[data-suivi-replier]')!.textContent).toBe('▶Suivi Assurance locataire6');
     expect(al.querySelector('[data-suivi-replier]')!.getAttribute('aria-expanded')).toBe('false');
     expect(bloc().querySelector('[data-double="complement"]')!.getAttribute('data-titre')).toBe('Suivi Complément propriétaire');
-    expect(rendus).toEqual(['complement:77', 'taches:77', 'statut:77', 'encart:77']);
+    expect(rendus).toEqual(['complement:77', 'taches:77', 'statut:77', 'encart:77', 'envois:77', 'annexes:77', 'tiers:77']);
   });
 
   it('une ligne de suivi dépliée : LA boîte mail du module pour ce bien (`BoiteDuSuivi`), ses dossiers dans l’ordre reçu ; sans droit d’envoi : `mail` nul', async () => {
@@ -123,33 +128,37 @@ describe('🔴 « Suivis et historiques » : une ligne repliable, REPLIÉE à l�
     await rendre({ etat: 'ok', suivis: [] });
     ouvrir();
     expect(bloc().querySelector('[data-suivi-module]')).toBeNull();
-    expect(rendus).toEqual(['taches:77', 'statut:77', 'encart:77']);
+    expect(rendus).toEqual(['taches:77', 'statut:77', 'encart:77', 'envois:77', 'annexes:77', 'tiers:77']);
   });
 
   it('la lecture en échec : dit, sans rien cacher des historiques', async () => {
     await rendre({ etat: 'erreur' });
     ouvrir();
     expect(bloc().querySelector('[data-suivis-erreur]')?.textContent).toContain('n’ont pas pu être lus');
-    expect(rendus).toEqual(['taches:77', 'statut:77', 'encart:77']);
+    expect(rendus).toEqual(['taches:77', 'statut:77', 'encart:77', 'envois:77', 'annexes:77', 'tiers:77']);
   });
 });
 
 describe('🔴 la place du bloc dans la fiche du bien, et RIEN DE RETIRÉ', () => {
   const histo = readFileSync('app/(admin)/admin/(protected)/gestion/HistoriqueDuBien.tsx', 'utf8');
   const bloc = readFileSync('app/(admin)/admin/(protected)/gestion/SuivisEtHistoriques.tsx', 'utf8');
-  it('juste sous les bandes (« Non affectés » en dernier), avant les bandes restées hors du bloc', () => {
+  it('juste sous les bandes (« Non affectés » en dernier) ; 🔴🔴 (décision d’Arno, 17/12/2026) PLUS AUCUNE bande sous le bloc, hors de lui', () => {
     const i = (s: string) => histo.indexOf(s);
     expect(i('BANDES_SOUS_LES_ENCARTS.map')).toBeGreaterThan(0);
     expect(i('<SuivisEtHistoriques lotId={lotId} redaction={redaction} onGesteMail={onGesteMail} />')).toBeGreaterThan(i('BANDES_SOUS_LES_ENCARTS.map'));
-    expect(i('<HistoriqueEnvoisLocation lotId={lotId} />')).toBeGreaterThan(i('<SuivisEtHistoriques lotId={lotId}'));
-    expect(i('<HistoriqueAnnexes lotId={lotId} />')).toBeGreaterThan(i('<HistoriqueEnvoisLocation lotId={lotId} />'));
-    expect(i('<BandeTiersDuBien lotId={lotId} />')).toBeGreaterThan(i('<HistoriqueAnnexes lotId={lotId} />'));
+    // la fiche d'un BIEN ne rend plus aucune bande d'historique elle-même : toutes sont dans le bloc
+    for (const c of ['<HistoriqueEnvoisLocation lotId', '<HistoriqueAnnexes', '<BandeTiersDuBien', '<HistoriqueTaches', '<HistoriqueComplements', '<HistoriqueStatut',
+      '<HistoriqueEncart']) expect(histo).not.toContain(c);
+    // la fiche d'un LOCATAIRE ou d'un PROPRIÉTAIRE garde ses mails Location, à leur place (rien n'y change)
+    expect(histo).toContain('<HistoriqueEnvoisLocation locataire={personne.cle} />');
+    expect(histo).toContain('<HistoriqueEnvoisLocation proprietaire={personne.cle} />');
   });
-  it('chaque bande d’avant est rendue une fois, et une seule : dans le bloc (déplacées) ou à sa place (les autres)', () => {
-    for (const c of ['HistoriqueTaches', 'HistoriqueComplements', 'HistoriqueStatut', 'HistoriqueEncart']) {
-      expect(histo).not.toContain(`<${c} `);
-      expect(bloc.split(`<${c} `).length - 1).toBe(1);
-    }
-    for (const c of ['HistoriqueEnvoisLocation lotId', 'HistoriqueAnnexes', 'BandeTiersDuBien']) expect(histo.split(`<${c}`).length - 1).toBe(1);
+  it('chaque bande d’avant est rendue UNE fois, dans le bloc, dans l’ordre : tâches, gestion du bien, modifications de la fiche, puis envois de la Location, annexes, tiers', () => {
+    const ordre = ['<HistoriqueTaches ', '<HistoriqueStatut ', '<HistoriqueEncart ', '<HistoriqueEnvoisLocation ', '<HistoriqueAnnexes ', '<BandeTiersDuBien '];
+    for (const c of [...ordre, '<HistoriqueComplements ']) expect(bloc.split(c).length - 1).toBe(1);
+    const places = ordre.map((c) => bloc.indexOf(c));
+    expect([...places].sort((a, b) => a - b)).toEqual(places);
+    // les lignes « Suivi … » d'abord : la boucle des suivis précède les historiques
+    expect(bloc.indexOf('(suivis ?? []).map')).toBeLessThan(places[0]);
   });
 });
