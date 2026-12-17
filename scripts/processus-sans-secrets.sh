@@ -21,7 +21,7 @@ masquer() {
     s{(://)[^/\s@]+@}{$1***@}g;                                                                        # identifiants dans une URL
     s{(?<![\w/.\-])1//[A-Za-z0-9_\-]+}{***}g; s{ya29\.[A-Za-z0-9_\-.]+}{***}g;                            # jetons Google
     s{(Authorization:\s*\w+\s+)\S+}{$1***}gi;                                                            # en-tête d’autorisation
-    s{(--?[A-Za-z_-]*(?:token|secret|password|passwd|mot-de-passe|jeton|cle|key|auth)[A-Za-z_-]*)([= ])\S+}{$1$2***}gi;  # --token x
+    s{(--?[A-Za-z_-]*(?:token|secret|password|passwd|mot-de-passe|jeton|cle|key|auth)[A-Za-z_-]*)([= ])\S+}{$1$2***}gi;  # option dont le nom dit « secret », suivie de sa valeur
     s{\b([A-Za-z_][A-Za-z0-9_]*=)[^\s]+}{$1***}g;                                                        # NOM=valeur, toute variable
     s{(?<![\w/.\-])[A-Za-z0-9+/=_\-]{40,}(?![\w/.\-])}{***}g;                                           # longue chaîne opaque
   '
