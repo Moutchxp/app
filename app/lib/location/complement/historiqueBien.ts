@@ -20,6 +20,18 @@
 import { descripteur, libelleComplet, validerCommentaire } from './catalogue';
 import type { EcartAgo } from './ecartAgo';
 
+/**
+ * 🔴🔴 (Arno, 17/12/2026) LA COPIE GARDÉE NE PORTE PLUS LE LIEN PERSONNEL. Le lien du formulaire et celui de l'arrêt des rappels portent le jeton EN CLAIR :
+ * gardés tels quels dans l'historique du bien, ils restaient utilisables par quiconque lit la base ou une sauvegarde — et un lien n'a plus d'échéance (574).
+ * Dans la copie gardée, chacun est remplacé par « [lien personnel masqué] » ; le mail réellement envoyé garde le vrai lien. Les copies déjà enregistrées ne
+ * sont PAS réécrites (on ne réécrit jamais l'historique). Les liens de l'agence (le suivi, une pièce) ne sont pas touchés. PUR.
+ */
+export const LIEN_PERSONNEL_MASQUE = '[lien personnel masqué]';
+const LIEN_PERSONNEL = /(?:https?:\/\/[^\s"'<>()]+?)?\/complement\/[A-Za-z0-9_-]+(?:\/arret)?(?![A-Za-z0-9_/-])/g;
+export function masquerLiensPersonnels(texte: string): string {
+  return texte.replace(LIEN_PERSONNEL, LIEN_PERSONNEL_MASQUE);
+}
+
 export const SORTES_MAIL_COMPLEMENT = ['demande', 'copie', 'relance', 'redemande', 'accuse', 'notification'] as const;
 export type SorteMailComplement = (typeof SORTES_MAIL_COMPLEMENT)[number];
 export type SorteLigneComplement = SorteMailComplement | 'reponse' | 'arret';

@@ -501,6 +501,9 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
   enregistré sur la fiche. « Bonjour Monsieur Bercier, » / « Bonjour Madame Bercier, » ; société ou personne morale (Sté, SCI, SARL…) :
   « Bonjour Madame, Monsieur, » ; couple (« Mme et M. ») : « Bonjour Madame, Monsieur Bercier, ». Plus jamais « Bonjour, » seul vers un
   particulier : une nouvelle demande exige la civilité (modale et serveur, `MOTIF_CIVILITE_MANQUANTE`).
+- **🔴🔴 La copie gardée dans l'historique du bien (Arno, 17/12/2026)** : le lien personnel (le formulaire et l'arrêt des rappels : le jeton en
+  clair) y est remplacé par « [lien personnel masqué] » (`masquerLiensPersonnels`, `garderMailComplement`) ; le mail réellement envoyé garde le
+  vrai lien. Les copies enregistrées avant le 17/12/2026 ne sont pas réécrites (on ne réécrit jamais l'historique).
 - **Expéditeur** : gestion@criterimmo.fr, nom affiché « Gestion », avec la même signature que les mails existants du service gestion
   (`signatureHtmlDeGestion`). L'envoi passe par l'API Gmail (`transportParDefaut`, `avecVerrouTest`), et chaque mail est
   journalisé dans `location_complement_journal`.

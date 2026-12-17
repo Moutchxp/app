@@ -19,24 +19,29 @@ import { colonneExisteMemo } from '../sondeLocation';
 import type { IssueMail, MailComplement } from './envoi';
 import { ecartsDesDemandes } from './ecartAgoRepo';
 import {
-  AUTEUR_AUTOMATIQUE, lignesHistoriqueComplements, SORTES_MAIL_COMPLEMENT,
+  AUTEUR_AUTOMATIQUE, lignesHistoriqueComplements, masquerLiensPersonnels, SORTES_MAIL_COMPLEMENT,
   type DemandeLue, type JournalLu, type LigneComplement, type MailGarde, type ReponseLue, type SorteMailComplement,
 } from './historiqueBien';
 
 /** La référence au mail gardé, à verser dans le `detail` du journal (rien si le mail n'a pas pu être gardé). */
 export const refMail = (id: number | null): { mail?: number } => (id === null ? {} : { mail: id });
 
-/** Garde UN mail du complément pour l'historique du bien. Rend l'identifiant de la ligne, ou `null` (sans la 558, ou en erreur) — jamais d'exception. */
+/**
+ * Garde UN mail du complément pour l'historique du bien. Rend l'identifiant de la ligne, ou `null` (sans la 558, ou en erreur) — jamais d'exception.
+ * 🔴🔴 (Arno, 17/12/2026) le texte gardé a son lien personnel MASQUÉ (« [lien personnel masqué] », `masquerLiensPersonnels`) : le mail réellement envoyé (`m`,
+ * jamais modifié ici) garde le vrai lien ; les copies déjà enregistrées ne sont pas réécrites.
+ */
 export async function garderMailComplement(ctx: { demandeId: number; lotId: number | null; sorte: SorteMailComplement; auteur: Auteur | null },
   m: MailComplement, r: IssueMail): Promise<number | null> {
   try {
     if (!(await colonneExisteMemo('location_complement_mail', 'objet'))) return null;
     const ok = r.ok;
+    const texteGarde = masquerLiensPersonnels(m.texte);
     const { rows } = await query<{ id: string }>(`INSERT INTO location_complement_mail (demande_id, lot_id, sorte, expediteur, destinataires, copies,
         destinataires_effectifs, redirige, simule, objet, texte, statut, erreur, auteur_id, auteur_libelle)
       VALUES ($1, $2, $3, $4, $5::text[], $6::text[], $7::text[], $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id::text`,
     [ctx.demandeId, ctx.lotId, ctx.sorte, ok && r.de !== undefined ? r.de.slice(0, 320) : null, m.a, m.cc ?? [], ok ? r.a : [], ok && r.redirige,
-      ok && r.simule === true, m.objet.slice(0, 1000), m.texte.slice(0, 100000), ok ? 'envoye' : 'echec', ok ? null : r.motif.slice(0, 300),
+      ok && r.simule === true, m.objet.slice(0, 1000), texteGarde.slice(0, 100000), ok ? 'envoye' : 'echec', ok ? null : r.motif.slice(0, 300),
       ctx.auteur?.id ?? null, ctx.auteur?.libelle?.trim() || AUTEUR_AUTOMATIQUE]);
     const id = Number(rows[0]?.id);
     return Number.isSafeInteger(id) && id > 0 ? id : null;

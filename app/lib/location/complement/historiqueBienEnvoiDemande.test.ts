@@ -36,6 +36,7 @@ vi.mock('./publicRepo', () => ({ complementDisponible: () => true }));
 
 import { oublierSchemaLocation } from '../sondeLocation';
 import { creerDemande, type SaisieDemande } from './demandeRepo';
+import { masquerLiensPersonnels } from './historiqueBien';
 
 const AUTEUR = { id: 3, libelle: 'collegue@exemple.test' };
 const SAISIE: SaisieDemande = { lotId: 9, destinataire: { id: 1 }, email: null, champs: ['parkingType'], rythmeJours: 2, relancesMax: 5, message: 'Merci de compléter.' };
@@ -64,8 +65,13 @@ describe('🔴 la demande et sa copie entrent dans l’historique du bien', () =
       [5, 9, 'demande', 'gestion@criterimmo.fr', ['paul.dupont@exemple.test'], ['a.jorel@sansvisavis.com'], true, 'envoye', 3, 'collegue@exemple.test'],
       [5, 9, 'copie', 'gestion@criterimmo.fr', ['collegue@exemple.test'], ['collegue@exemple.test'], false, 'envoye', 3, 'collegue@exemple.test'],
     ]);
-    // l'objet et le texte gardés sont ceux du mail PARTI (le message au propriétaire compris)
-    expect(base.mails.map((p) => [p[9], p[10]])).toEqual(partis.map((m) => [m.objet, m.texte]));
+    // l'objet et le texte gardés sont ceux du mail PARTI (le message au propriétaire compris) — 🔴🔴 (Arno, 17/12/2026) son lien personnel MASQUÉ dans la
+    // copie gardée, jamais dans le mail envoyé
+    expect(base.mails.map((p) => [p[9], p[10]])).toEqual(partis.map((m) => [m.objet, masquerLiensPersonnels(m.texte)]));
+    expect(partis[0]!.texte).toMatch(/\/complement\/[A-Za-z0-9_-]{43}\n/);
+    expect(partis[0]!.texte).toMatch(/\/complement\/[A-Za-z0-9_-]{43}\/arret/);
+    expect(String(base.mails[0]![10])).not.toMatch(/\/complement\//);
+    expect(String(base.mails[0]![10]).match(/\[lien personnel masqué\]/g)).toHaveLength(2);
     expect(String(base.mails[0]![10])).toContain('Merci de compléter.');
     expect(journal('mail_proprietaire')).toEqual([{ a: ['a.jorel@sansvisavis.com'], redirige: true, mail: 41 }]);
     expect(journal('mail_copie')).toEqual([{ a: ['collegue@exemple.test'], mail: 42 }]);
