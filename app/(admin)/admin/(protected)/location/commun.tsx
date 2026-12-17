@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { MOTIF_SANS_MIGRATION } from '../../../../lib/gestion/annuaireEdition';
 import { causeDeLaReponse, MOTIF_DROIT, type CauseEchec } from '../../../../lib/location/issueEnregistrement';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
+// 🔴🔴 (Arno, 17/12/2026) la reprise d'un geste qui porte une clé : tant que le serveur n'est pas atteint, le même corps repart (module partagé avec le composeur)
+import { MOTIF_ARRET_REPRISE, motifLimiteReprise, requeteAvecReprise, type RepriseGeste } from '../../../../lib/gestion/gesteReprise';
 import type { GestesCartes } from '../gestion/CartesPersonnes';
 import { CSS_LIGNE_MANQUES } from './LigneManques';
 
@@ -91,26 +93,49 @@ export function phraseMail(m: EtatMail | undefined): string | null {
  * saisie, base, technique — `issueEnregistrement.ts`), et un 401 / 403 de la garde (`{ erreur: 'ACCES_REVOQUE' }`, sans `motif`)
  * n'est plus lu « Enregistrement refusé. » mais dit le droit manquant ou la session expirée. Une réponse réussie : inchangée.
  */
+type ReponseLocation = { etat?: string; motif?: string; message?: string; data?: unknown; mail?: EtatMail; erreur?: string; drive?: { ok: boolean; motif: string | null };
+  mails?: EtatMailsAvis; adhoc?: EtatMailsAvis };
+const MOTIF_SANS_REPONSE = 'Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.';
+
 export async function envoyer(corps: Record<string, unknown>,
   /** 🔴 Arno (06/11/2026) — `propre` : l'écran confirme lui-même (sa modale) — l'annonce commune ne s'y ajoute pas. */
-  o: { propre?: boolean } = {}): Promise<{ motif: string | null; data?: unknown; mail?: EtatMail; cause?: CauseEchec; etat?: string;
+  o: { propre?: boolean;
+    /**
+     * 🔴🔴 (Arno, 17/12/2026) LA REPRISE d'un geste qui porte une clé (`cleIdempotence` dans `corps`, fabriquée au clic) : tant que le serveur n'est pas
+     * atteint, le MÊME corps repart (5 s, 15 s, 30 s, puis 30 s, pendant 10 min) ; une réponse du serveur, même un refus, est rendue comme avant. Sans
+     * `reprise` : la requête d'avant, une fois.
+     */
+    reprise?: RepriseGeste } = {}): Promise<{ motif: string | null; data?: unknown; mail?: EtatMail; cause?: CauseEchec; etat?: string;
   /** Arno (21/10/2026, 404) — le dossier Drive créé après l'enregistrement (absent : rien tenté). */
   drive?: { ok: boolean; motif: string | null };
   /** Arno (05/11/2026) — les mails automatiques du préavis (`mails`) et de la sortie (`adhoc`) ; absents : rien tenté. */
-  mails?: EtatMailsAvis; adhoc?: EtatMailsAvis }> {
+  mails?: EtatMailsAvis; adhoc?: EtatMailsAvis;
+  /** 🔴🔴 (17/12/2026) le geste est passé par la reprise SANS réponse du serveur : la limite des dix minutes, ou un arrêt demandé (`essais` tentatives). */
+  reprise?: 'limite' | 'arret'; essais?: number }> {
+  const entetes = { 'Content-Type': 'application/json', ...(o.propre === true ? { [ENTETE_CONFIRMATION]: 'propre' } : {}) };
+  const body = JSON.stringify(corps);
   let res: Response;
-  try {
-    res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(o.propre === true ? { [ENTETE_CONFIRMATION]: 'propre' } : {}) }, body: JSON.stringify(corps) });
-  } catch {
-    return { motif: 'Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.', cause: 'technique' };
+  let d: ReponseLocation | null;
+  if (o.reprise !== undefined) {
+    const i = await requeteAvecReprise(() => fetch(API, { method: 'POST', headers: entetes, body }), o.reprise);
+    if (i.issue === 'limite') return { motif: motifLimiteReprise(i.essais), cause: 'technique', reprise: 'limite', essais: i.essais };
+    if (i.issue === 'arret') return { motif: MOTIF_ARRET_REPRISE, cause: 'technique', reprise: 'arret', essais: i.essais };
+    res = i.res;
+    d = typeof i.d === 'object' && i.d !== null ? i.d as ReponseLocation : null;
+  } else {
+    try {
+      res = await fetch(API, { method: 'POST', headers: entetes, body });
+    } catch {
+      return { motif: MOTIF_SANS_REPONSE, cause: 'technique' };
+    }
+    try {
+      const lu = await res.json() as ReponseLocation | null;
+      d = typeof lu === 'object' && lu !== null ? lu : null;
+    } catch { d = null; }
   }
-  let d: { etat?: string; motif?: string; message?: string; data?: unknown; mail?: EtatMail; erreur?: string; drive?: { ok: boolean; motif: string | null };
-    mails?: EtatMailsAvis; adhoc?: EtatMailsAvis };
-  try {
-    d = await res.json() as typeof d;
-  } catch {
+  if (d === null) {
     const cause = causeDeLaReponse({ statut: res.status });
-    return { motif: cause === 'droit' ? MOTIF_DROIT : 'Enregistrement impossible : le serveur n’a pas répondu. Rien n’a été modifié.', cause: cause === 'saisie' ? 'technique' : cause };
+    return { motif: cause === 'droit' ? MOTIF_DROIT : MOTIF_SANS_REPONSE, cause: cause === 'saisie' ? 'technique' : cause };
   }
   if (d.etat === 'ok') {
     return { motif: null, data: d.data, mail: d.mail, ...(d.drive !== undefined ? { drive: d.drive } : {}),

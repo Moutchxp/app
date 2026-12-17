@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useVerrouDefilement } from '../_composants/verrouDefilement';
 
@@ -37,8 +37,10 @@ export function ModaleConfirmation({ titre = 'C’est fait', phrase, onOk }: { t
  * 🔴 Arno (19/11/2026) — LA MÊME FENÊTRE, POUR UNE QUESTION AVANT UN GESTE (« Envoyer maintenant le lien du compte rendu à : … ? ») : la phrase, puis
  * « Annuler » (contour) et l'action (pleine). Clavier : le focus va sur l'action ; Échap annule. Cibles de 44 px ; jetons du thème.
  */
-export function ModaleQuestion({ titre, question, action, onConfirmer, onAnnuler, occupe = false }: { titre: string; question: string; action: string;
-  onConfirmer: () => void; onAnnuler: () => void; occupe?: boolean }) {
+export function ModaleQuestion({ titre, question, action, onConfirmer, onAnnuler, occupe = false, complement }: { titre: string; question: string; action: string;
+  onConfirmer: () => void; onAnnuler: () => void; occupe?: boolean;
+  /** 🔴🔴 (Arno, 17/12/2026) sous la question, pendant un geste occupé : la ligne « en attente — il partira automatiquement » d'une reprise (absente : rien n'est ajouté) */
+  complement?: ReactNode }) {
   useVerrouDefilement();
   const id = useId();
   const ok = useRef<HTMLButtonElement>(null);
@@ -54,6 +56,7 @@ export function ModaleQuestion({ titre, question, action, onConfirmer, onAnnuler
       <div className="mcf-boite mcf-boite--question" role="alertdialog" aria-modal="true" aria-labelledby={`${id}-t`} aria-describedby={`${id}-p`}>
         <h2 id={`${id}-t`} className="mcf-titre mcf-titre--question">{titre}</h2>
         <p id={`${id}-p`} className="mcf-phrase" data-phrase-question>{question}</p>
+        {complement}
         <div className="mcf-boutons">
           <button type="button" className="svv-btn svv-btn-outline mcf-ok" onClick={onAnnuler} disabled={occupe} data-annuler-question>Annuler</button>
           <button ref={ok} type="button" className="svv-btn svv-btn-primary mcf-ok" onClick={onConfirmer} disabled={occupe} data-confirmer-question>{occupe ? 'Envoi…' : action}</button>

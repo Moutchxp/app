@@ -8,8 +8,12 @@ import { envoyer } from './commun';
 import { debutDuRendezVous } from '../../../../lib/location/previsite';
 import {
   DELAI_RELANCE_MS, enveloppeRelance, explicationGrisee, LIBELLE_RELANCER, phraseRelanceFaite, precisionRelance, questionRelance, texteBulle,
-  TITRE_RELANCE_FAITE, TITRE_RELANCE_REFUSEE, type EnveloppeRelance as EtatDeLEnveloppe,
+  TITRE_RELANCE_ARRETEE, TITRE_RELANCE_FAITE, TITRE_RELANCE_NON_ABOUTIE, TITRE_RELANCE_REFUSEE, type EnveloppeRelance as EtatDeLEnveloppe,
 } from '../../../../lib/gestion/relanceInvitation';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic, et la reprise automatique quand le serveur n'est pas atteint (même clé, jamais deux relances)
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, motifLimiteReprise } from '../../../../lib/gestion/gesteReprise';
+import { LigneAttenteGeste, useGesteAvecReprise } from './GesteAvecReprise';
 
 /**
  * ══ 🔴🔴 « RELANCER L'INVITATION » (Arno, 06/12/2026) — L'ENVELOPPE DES LIGNES « confié à … » ET SA PETITE FENÊTRE ════════════════════════════════
@@ -40,7 +44,9 @@ export interface EtatLocalRelance { dernierLe?: string; annule?: boolean; passe?
 type Etape =
   | { etape: 'question'; cible: CibleRelance; derniere: string | null; envoi: boolean }
   | { etape: 'fait'; phrase: string }
-  | { etape: 'info'; titre: string; phrase: string };
+  | { etape: 'info'; titre: string; phrase: string }
+  /** 🔴🔴 (17/12/2026) dix minutes sans atteindre le serveur : l'invitation n'est pas renvoyée ; « Réessayer maintenant » reprend la MÊME clé */
+  | { etape: 'non_abouti'; cible: CibleRelance; cle: string; phrase: string };
 
 /**
  * LA FENÊTRE DE RELANCE DU BLOC. `demander` : un clic sur une enveloppe (active : la question ; grisée : pourquoi) ; `local` : l'état connu d'une
@@ -58,9 +64,22 @@ export function useRelanceInvitation(apres: () => void): {
     if (e.active) setEtape({ etape: 'question', cible, derniere: e.derniere, envoi: false });
     else setEtape({ etape: 'info', titre: e.bulle, phrase: explicationGrisee(e, cible.qui) });
   }, []);
-  const renvoyer = async (cible: CibleRelance): Promise<void> => {
-    setEtape((x) => (x !== null && x.etape === 'question' ? { ...x, envoi: true } : x));
-    const r = await envoyer({ action: 'relancer-invitation', sorte: cible.sorte, demandeId: cible.demandeId, occupationIds: [...cible.occupationIds] }, { propre: true });
+  /**
+   * ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC, ET LA REPRISE SI LE SERVEUR N'EST PAS ATTEINT ═══════════════════════════════════════════════════
+   * « Renvoyer » fabrique une clé NEUVE et la met dans la requête ; tant que le serveur n'est pas atteint (réseau coupé, redémarrage), le MÊME corps
+   * repart (5 s, 15 s, 30 s, puis 30 s, pendant 10 min) et la fenêtre dit « Relance en attente — il partira automatiquement » avec « Réessayer
+   * maintenant » et « Arrêter ». Le serveur ne relance JAMAIS deux fois la même clé (gestion_geste_idempotent, 573) : une tentative dont la réponse
+   * s'est perdue rend, à la suivante, la réponse de la première. Au bout de dix minutes : on le dit, l'administrateur est prévenu, et « Réessayer
+   * maintenant » reprend la MÊME clé (`cleExistante`). Un nouveau clic sur l'enveloppe = une nouvelle clé.
+   */
+  const g = useGesteAvecReprise();
+  const renvoyer = async (cible: CibleRelance, cleExistante: string | null = null): Promise<void> => {
+    const cle = cleExistante ?? nouvelleCleGeste('relance-invitation');
+    setEtape((x) => (x !== null && x.etape === 'question' ? { ...x, envoi: true } : { etape: 'question', cible, derniere: null, envoi: true }));
+    const r = await g.executer({ cle, libelle: `Relance de l’invitation à ${cible.qui}` }, (reprise) =>
+      envoyer({ action: 'relancer-invitation', cleIdempotence: cle, sorte: cible.sorte, demandeId: cible.demandeId, occupationIds: [...cible.occupationIds] }, { propre: true, reprise }));
+    if (r.reprise === 'limite') { setEtape({ etape: 'non_abouti', cible, cle, phrase: r.motif ?? motifLimiteReprise(r.essais ?? 0) }); return; }
+    if (r.reprise === 'arret') { setEtape({ etape: 'info', titre: TITRE_RELANCE_ARRETEE, phrase: r.motif ?? MOTIF_ARRET_REPRISE }); return; }
     if (r.motif === null) {
       const d = (r.data ?? {}) as { relanceLe?: unknown };
       noter(cible.demandeId, { dernierLe: typeof d.relanceLe === 'string' ? d.relanceLe : new Date().toISOString() });
@@ -80,10 +99,15 @@ export function useRelanceInvitation(apres: () => void): {
   const fenetre = etape === null ? null
     : etape.etape === 'question'
       ? <ModaleQuestion titre={questionRelance(etape.cible.qui)} question={precisionRelance({ refuse: etape.cible.refuse, derniere: etape.derniere })} action="Renvoyer"
-          occupe={etape.envoi} onAnnuler={() => { if (!etape.envoi) setEtape(null); }} onConfirmer={() => { void renvoyer(etape.cible); }} />
-      : etape.etape === 'fait'
-        ? <ModaleConfirmation titre={TITRE_RELANCE_FAITE} phrase={etape.phrase} onOk={() => setEtape(null)} />
-        : <ModaleInfo titre={etape.titre} phrase={etape.phrase} onOk={() => setEtape(null)} />;
+          occupe={etape.envoi} onAnnuler={() => { if (!etape.envoi) setEtape(null); }} onConfirmer={() => { void renvoyer(etape.cible); }}
+          /* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) — la fenêtre le dit, « Réessayer maintenant », « Arrêter » */
+          complement={etape.envoi && g.attente !== null ? <LigneAttenteGeste attente={g.attente} onReessayer={g.reessayer} onArreter={g.arreter} quoi="Relance" /> : undefined} />
+      : etape.etape === 'non_abouti'
+        ? <ModaleQuestion titre={TITRE_RELANCE_NON_ABOUTIE} question={etape.phrase} action="Réessayer maintenant"
+            onAnnuler={() => setEtape(null)} onConfirmer={() => { void renvoyer(etape.cible, etape.cle); }} />
+        : etape.etape === 'fait'
+          ? <ModaleConfirmation titre={TITRE_RELANCE_FAITE} phrase={etape.phrase} onOk={() => setEtape(null)} />
+          : <ModaleInfo titre={etape.titre} phrase={etape.phrase} onOk={() => setEtape(null)} />;
   // (chaque fenêtre se pose à la racine de l'admin : rien n'est ajouté dans le bloc, fermée comme ouverte)
   return { demander, local, fenetre };
 }

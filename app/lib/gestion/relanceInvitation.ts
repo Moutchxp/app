@@ -31,6 +31,10 @@ export const BULLE_RDV_PASSE = 'Rendez-vous passé';
 export const BULLE_RDV_ANNULE = 'Rendez-vous annulé';
 export const TITRE_RELANCE_FAITE = 'Invitation renvoyée';
 export const TITRE_RELANCE_REFUSEE = 'Invitation non renvoyée';
+/** 🔴🔴 (Arno, 17/12/2026) dix minutes sans atteindre le serveur (la reprise de l'écran, même clé) : l'invitation n'est pas renvoyée, on le dit, « Réessayer maintenant » garde la clé. */
+export const TITRE_RELANCE_NON_ABOUTIE = 'Invitation non renvoyée — serveur sans réponse';
+/** 🔴🔴 (Arno, 17/12/2026) « Arrêter » pendant l'attente du serveur : rien ne repart d'ici. */
+export const TITRE_RELANCE_ARRETEE = 'Relance arrêtée';
 export const MOTIF_RELANCE_SANS_554 = 'Relancer une invitation : la mise à jour de la base (migration 554) reste à appliquer.';
 
 /**

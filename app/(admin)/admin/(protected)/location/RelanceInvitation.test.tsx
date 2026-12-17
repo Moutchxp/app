@@ -173,7 +173,8 @@ describe('🔴 règle 2 — un clic : « Renvoyer l’invitation à Prénom NOM 
     const avant = lectures;
     await clic(enveloppe(97));
     await clic(question()!.querySelector('[data-confirmer-question]'));
-    expect(posts).toEqual([{ action: 'relancer-invitation', sorte: 'previsite', demandeId: 97, occupationIds: [555] }]);
+    // 🔴🔴 (Arno, 17/12/2026) + la clé du clic (`cleIdempotence`) : la même à chaque tentative de la reprise, neuve à chaque clic (RelanceInvitation.reprise.test.tsx)
+    expect(posts).toEqual([{ action: 'relancer-invitation', cleIdempotence: expect.stringMatching(/^relance-invitation-/), sorte: 'previsite', demandeId: 97, occupationIds: [555] }]);
     expect(question()).toBeNull();
     expect(fait()!.querySelector('h2')!.textContent).toBe('✓ Invitation renvoyée');
     expect(fait()!.querySelector('[data-phrase-confirmation]')!.textContent).toBe('L’invitation a été renvoyée à Jean-Baptiste PONS.');
@@ -188,7 +189,7 @@ describe('🔴 règle 2 — un clic : « Renvoyer l’invitation à Prénom NOM 
     await clic(enveloppe(98));
     expect(question()!.querySelector('h2')!.textContent).toBe('Renvoyer l’invitation à Jean-Baptiste PONS ?');
     await clic(question()!.querySelector('[data-confirmer-question]'));
-    expect(posts).toEqual([{ action: 'relancer-invitation', sorte: 'edl', demandeId: 98, occupationIds: [555] }]);
+    expect(posts).toEqual([{ action: 'relancer-invitation', cleIdempotence: expect.stringMatching(/^relance-invitation-/), sorte: 'edl', demandeId: 98, occupationIds: [555] }]);
   });
 
   it('pendant l’envoi : « Envoi… », les deux boutons inactifs (un second clic n’envoie rien de plus)', async () => {
