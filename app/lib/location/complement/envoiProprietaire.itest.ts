@@ -137,7 +137,10 @@ describe('🔴🔴 le cas exact : bloc décompte + PDF, rôle svav_complement, f
     const r = await envoyer(await envoi(jeton, { csrf: signerCsrf(empreinte, Date.now()), decompteExercice: '2025', decompteAgo: '2026-06-12' }), jeton, mauvaise);
     const h = await r.text();
     expect([r.status, h.includes(MESSAGE_ECHEC_ENVOI), h.includes(MESSAGE_NEUTRE)]).toEqual([200, true, false]);
-    expect(h).toContain('value="2025"'); // les saisies sont rendues
+    // les saisies sont rendues — 🔴🔴 (Arno, 15/12/2026, b430960e) « exercice concerné » RETIRÉ : le formulaire ne le pose plus, la valeur qu'une ancienne
+    // page envoie encore (« 2025 ») est ignorée ; la date de l'AGO, elle, revient dans son champ
+    expect(h).toContain('value="2026-06-12"');
+    expect(h).not.toContain('name="decompteExercice"');
     expect(mauvaise.effaces).toEqual(mauvaise.stockes); // le fichier posé est effacé (rien d'orphelin)
     const apres = await etat(demande, jetonId);
     expect([apres.reponses, apres.pieces.length, apres.ferme]).toEqual([0, 0, null]); // RIEN n'est consommé

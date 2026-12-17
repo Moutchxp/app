@@ -158,8 +158,10 @@ describe('🔴🔴 la minuterie ne clôt plus une demande dont le propriétaire 
     // 22h11:07 — la passe de la minuterie
     expect(await passeDeLaMinuterie(demande)).toEqual({ completees: 0, classees: 0 });
     expect(await etat(demande, jetonId)).toEqual({ statut: 'en_attente', champs: ['decompteAgo:demande', 'decompteExercice:demande'], ferme: null, reponses: 0, pieces: 0 });
+    // 🔴🔴 (Arno, 15/12/2026, b430960e) « exercice concerné » RETIRÉ (remplacé par la date de clôture des comptes) : une demande d'avant — celle-ci a la forme
+    // de la demande n° 1 du 14/12 — le garde dans ses champs (ci-dessus, intact), mais ne le redemande plus : seule la date de l'AGO du décompte reste à demander
     expect(await aDemanderEncore({ id: demande, lot_id: Number(lot!.id), proprietaire_id: Number(lot!.p), champs: ['decompteExercice', 'decompteAgo'] }))
-      .toEqual(['decompteExercice', 'decompteAgo']);
+      .toEqual(['decompteAgo']);
     // 22h11:20 — « Envoyer mes informations »
     await c.query('SET LOCAL ROLE svav_complement');
     const r = await envoyer(await envoiDecompte(jeton, empreinte), jeton, depsReelles());
