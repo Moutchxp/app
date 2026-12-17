@@ -134,6 +134,30 @@ describe('sans clé, ou sans la table (migration 573 absente) : le geste s’ex�
   });
 });
 
+describe('🔒 (17/12/2026, 2e lot) la réponse gardée peut être RÉDIGÉE : ce qui ne doit pas dormir en base n’est ni écrit ni rejoué', () => {
+  const sansSecret = (corps: unknown): unknown => (typeof corps === 'object' && corps !== null ? { ...(corps as Record<string, unknown>), motDePasseTemporaire: null } : corps);
+  it('la première réponse est rendue ENTIÈRE à l’écran ; la ligne porte la version rédigée ; la même clé rejoue la version rédigée, deja: true', async () => {
+    const faire = vi.fn(async () => ({ statut: 201, corps: { compte: { id: 9 }, motDePasseTemporaire: 'Clair-une-seule-fois', invitation: { ok: true } } }));
+    const a = await avecGesteIdempotent(O('compte-creer-k10-abc'), faire, { ...sansAttente, rediger: sansSecret });
+    expect(a).toEqual({ statut: 201, corps: { compte: { id: 9 }, motDePasseTemporaire: 'Clair-une-seule-fois', invitation: { ok: true } }, deja: false });
+    // 🔒 rien du clair n'est passé dans une requête SQL
+    expect(requetes.some((x) => JSON.stringify(x.params).includes('Clair-une-seule-fois'))).toBe(false);
+    expect(table.get('compte-creer-k10-abc')).toMatchObject({ statut: 201, reponse: { compte: { id: 9 }, motDePasseTemporaire: null, invitation: { ok: true } } });
+    const b = await avecGesteIdempotent(O('compte-creer-k10-abc'), faire, { ...sansAttente, rediger: sansSecret });
+    expect(faire).toHaveBeenCalledTimes(1);
+    expect(b).toEqual({ statut: 201, corps: { compte: { id: 9 }, motDePasseTemporaire: null, invitation: { ok: true }, deja: true }, deja: true });
+  });
+  it('pour une route aussi : la Response d’origine la première fois (le clair dedans), la rejouée sans lui', async () => {
+    const faire = vi.fn(async () => Response.json({ compte: { id: 9 }, motDePasseTemporaire: 'Clair-une-seule-fois' }, { status: 201 }));
+    const a = await routeAvecGesteIdempotent(O('compte-creer-k11-abc'), faire, { ...sansAttente, rediger: sansSecret });
+    expect(await a.json()).toEqual({ compte: { id: 9 }, motDePasseTemporaire: 'Clair-une-seule-fois' });
+    const b = await routeAvecGesteIdempotent(O('compte-creer-k11-abc'), faire, { ...sansAttente, rediger: sansSecret });
+    expect(b.status).toBe(201);
+    expect(await b.json()).toEqual({ compte: { id: 9 }, motDePasseTemporaire: null, deja: true });
+    expect(requetes.some((x) => JSON.stringify(x.params).includes('Clair-une-seule-fois'))).toBe(false);
+  });
+});
+
 describe('la même garde pour une route (Response)', () => {
   it('la première fois : la Response de la route telle quelle (corps relu par une copie) ; la même clé : la réponse rejouée, même statut, deja: true', async () => {
     const faire = vi.fn(async () => Response.json({ etat: 'ok', data: { demandeId: 77 } }, { status: 200, headers: { 'X-Essai': 'oui' } }));

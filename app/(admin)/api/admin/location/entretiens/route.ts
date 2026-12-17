@@ -11,6 +11,9 @@ import { PIECE_MAX_OCTETS } from '../../../../../lib/location/validationSortie';
 import { poserDateAnniversaireManquante } from '../../../../../lib/location/entretienAnnexeRepo';
 import { poserInterrupteurDate } from '../../../../../lib/location/alerteDateEntretienRepo';
 import { envoyerPrevenir, justificatifPiece, justificatifStocke, ligneDeLaCle, lirePrevenir, refusPrevenir } from '../../../../../lib/location/prevenirJustificatifRepo';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic : « Justificatif reçu » avec « Prévenir » met des mails en file — la garde du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * ══ 🔴🔴 SUIVI DES ENTRETIENS (Arno, 01/12/2026, 11h34) ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -34,6 +37,11 @@ export async function POST(request: Request): Promise<Response> {
   const g = await exigerLocation(request);
   if ('refus' in g) return g.refus;
   const auteur = await auteurDeLaRequete(request);
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « Justificatif reçu » avec « Prévenir (facultatif) » met un ou plusieurs mails en file (clé de file
+     aléatoire : un double clic en mettait deux) — « gardée par la même garde d'idempotence que le composeur ». La clé (`cleIdempotence`, corps JSON ou
+     champ du formulaire) est posée AVANT l'écriture (`gestion_geste_idempotent`, 573) : une clé déjà reçue n'enregistre RIEN, n'envoie RIEN, et rend la
+     réponse de la première fois (`deja: true`). Sans clé (un écran d'avant, les autres actions) : exactement le geste d'avant. */
+  const gardeMail = (cle: string | null, faire: () => Promise<Response>): Promise<Response> => routeAvecGesteIdempotent({ cle, action: 'entretiens:facture-recue', auteur }, faire);
   try {
     if ((request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
       const f = await request.formData().catch(() => null);
@@ -52,15 +60,17 @@ export async function POST(request: Request): Promise<Response> {
       if (refusP !== null) return json({ etat: 'refus', motif: refusP }, 409);
       const octets = Buffer.from(await x.arrayBuffer());
       const entretienIds = JSON.parse(String(f.get('entretienIds') ?? '[]')) as unknown;
-      const r = await enregistrerFactureRecue(lot, { dateRealisation: f.get('dateRealisation'), entretienIds }, { nom: x.name, typeMime: x.type || null, octets }, auteur);
-      // 🔴 (Arno, 01/12/2026) « Justificatif reçu » propose d'y déposer le document : APRÈS l'enregistrement, jamais à sa place
-      const loc = id(f.get('locataireId'));
-      const drive = r.etat === 'ok' && f.get('drive') === '1' && loc !== null && Array.isArray(entretienIds)
-        ? await deposerJustificatifDrive({ lotId: lot, locataireId: loc, entretienIds: entretienIds.filter((v): v is number => typeof v === 'number'), annee: anneeParis(), auteur,
-          fichier: { nom: x.name, typeMime: x.type || null, octets } }).catch(() => null) : undefined;
-      // les mails, SEULEMENT après la réussite : le justificatif joint = le fichier stocké de la réalisation
-      const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, await justificatifStocke(lot), auteur) : undefined;
-      return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
+      return await gardeMail(cleGesteRecue(f.get('cleIdempotence')), async () => {
+        const r = await enregistrerFactureRecue(lot, { dateRealisation: f.get('dateRealisation'), entretienIds }, { nom: x.name, typeMime: x.type || null, octets }, auteur);
+        // 🔴 (Arno, 01/12/2026) « Justificatif reçu » propose d'y déposer le document : APRÈS l'enregistrement, jamais à sa place
+        const loc = id(f.get('locataireId'));
+        const drive = r.etat === 'ok' && f.get('drive') === '1' && loc !== null && Array.isArray(entretienIds)
+          ? await deposerJustificatifDrive({ lotId: lot, locataireId: loc, entretienIds: entretienIds.filter((v): v is number => typeof v === 'number'), annee: anneeParis(), auteur,
+            fichier: { nom: x.name, typeMime: x.type || null, octets } }).catch(() => null) : undefined;
+        // les mails, SEULEMENT après la réussite : le justificatif joint = le fichier stocké de la réalisation
+        const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, await justificatifStocke(lot), auteur) : undefined;
+        return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
+      });
     }
     const corps = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (corps?.action === 'dossier-drive') {
@@ -117,13 +127,15 @@ export async function POST(request: Request): Promise<Response> {
     const ligneP = ligneDeLaCle(corps.ligne, lot);
     const refusP = await refusPrevenir(lot, ligneP, prev);
     if (refusP !== null) return json({ etat: 'refus', motif: refusP }, 409);
-    const r = await enregistrerFactureRecue(lot, { dateRealisation: corps.dateRealisation, entretienIds: corps.entretienIds, pieceId: corps.pieceId }, null, auteur);
-    const loc = id(corps.locataireId); const piece = id(corps.pieceId);
-    const drive = r.etat === 'ok' && corps.drive === true && loc !== null && piece !== null && Array.isArray(corps.entretienIds)
-      ? await deposerJustificatifDrive({ lotId: lot, locataireId: loc, entretienIds: (corps.entretienIds as unknown[]).filter((v): v is number => typeof v === 'number'), annee: anneeParis(), auteur, pieceId: piece }).catch(() => null)
-      : undefined;
-    const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, piece !== null ? await justificatifPiece(piece) : null, auteur) : undefined;
-    return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
+    return await gardeMail(cleGesteRecue(corps.cleIdempotence), async () => {
+      const r = await enregistrerFactureRecue(lot, { dateRealisation: corps.dateRealisation, entretienIds: corps.entretienIds, pieceId: corps.pieceId }, null, auteur);
+      const loc = id(corps.locataireId); const piece = id(corps.pieceId);
+      const drive = r.etat === 'ok' && corps.drive === true && loc !== null && piece !== null && Array.isArray(corps.entretienIds)
+        ? await deposerJustificatifDrive({ lotId: lot, locataireId: loc, entretienIds: (corps.entretienIds as unknown[]).filter((v): v is number => typeof v === 'number'), annee: anneeParis(), auteur, pieceId: piece }).catch(() => null)
+        : undefined;
+      const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, piece !== null ? await justificatifPiece(piece) : null, auteur) : undefined;
+      return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
+    });
   } catch (e) {
     console.error('[location/entretiens] écriture impossible', e);
     return json({ etat: 'erreur', message: 'Enregistrement impossible : la base n’a pas répondu. Rien n’est enregistré.' }, 503);

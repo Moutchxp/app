@@ -3,6 +3,10 @@ import { exigerAdministrateur } from '../../../../../lib/admin/garde';
 import { lireEtatDemandePieces, executerDemandePieces, depsReellesDemandePieces, declarerRelanceComplement, depsReellesDeclaration, annulerDeclaration } from '../../../../../lib/permis/demanderPiecesRepo';
 import { retirerTestAnalyse } from '../../../../../lib/permis/testAnalyseRepo'; // LOT 51-B : une relance (envoyée OU déclarée) depuis Analyse ramène le dossier dans « En cours »
 import { chargerFamillesRef } from '../../../../../lib/permis/famillesRefRepo'; // PART-2 (élargissement) — codes de familles VALIDES = référentiel vif (repli 4 historiques)
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic : « Envoyer à la mairie » — la garde d'idempotence du composeur, étendue (573)
+import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
+import { cleGesteRecue } from '../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * PART-3a/3c/3e — /api/admin/permis/demander-pieces : demander à la mairie les pièces manquantes, DANS LE FIL de son dernier message.
@@ -34,7 +38,7 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   const garde = await exigerAdministrateur(request);
   if ('refus' in garde) return garde.refus;
-  const body = (await request.json().catch(() => ({}))) as { action?: unknown; dossierId?: unknown; familles?: unknown; objet?: unknown; corps?: unknown; dateRelance?: unknown; journalId?: unknown; compteCommeRelance?: unknown; destinataires?: unknown; destinatairesAjoutes?: unknown };
+  const body = (await request.json().catch(() => ({}))) as { action?: unknown; dossierId?: unknown; familles?: unknown; objet?: unknown; corps?: unknown; dateRelance?: unknown; journalId?: unknown; compteCommeRelance?: unknown; destinataires?: unknown; destinatairesAjoutes?: unknown; cleIdempotence?: unknown };
   const compteCommeRelance = body.compteCommeRelance === true; // LOT 30 (②) — défaut « ne compte pas » (statu quo)
   // LOT 32 — LISTE de destinataires CHOISIS (facultative) + sous-liste « saisis à la main » (→ enregistrement au carnet commune).
   //   Validés/normalisés dans l'orchestrateur (dédup casse, tous servables, au moins un). Absente → comportement historique.
@@ -71,12 +75,17 @@ export async function POST(request: Request): Promise<Response> {
   // ENVOI (défaut) — PART-3c : objet + corps ÉDITÉS envoyés VERBATIM (validation vide/HTML dans l'orchestrateur).
   const objet = typeof body.objet === 'string' ? body.objet : '';
   const corps = typeof body.corps === 'string' ? body.corps : '';
-  try {
-    const r = await executerDemandePieces(depsReellesDemandePieces(), { dossierId, familles: fams, objet, corps, auteur: 'admin:decision', compteCommeRelance, destinataires, destinatairesAjoutes });
-    if (r.ok) await retirerTestAnalyse(dossierId); // LOT 51-B : relance ENVOYÉE depuis Analyse → le dossier revient dans « En cours » (échéances intactes ; no-op si non testé)
-    return r.ok ? Response.json(r) : Response.json({ erreur: r.motif ?? 'envoi impossible' }, { status: 422 });
-  } catch (e) {
-    console.error('[permis/demander-pieces] POST échec', e);
-    return Response.json({ erreur: 'envoi impossible' }, { status: 503 });
-  }
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « Envoyer à la mairie » écrit à une mairie (SMTP) sans aucune garde contre un second envoi — « gardée
+     par la même garde d'idempotence que le composeur ». La clé est posée AVANT l'envoi (`gestion_geste_idempotent`, 573) : une clé déjà reçue n'envoie
+     RIEN et rend la réponse de la première fois (`deja: true`). Sans clé (un écran d'avant) : exactement le geste d'avant. */
+  return routeAvecGesteIdempotent({ cle: cleGesteRecue(body.cleIdempotence), action: 'permis:demander-pieces', auteur: await auteurDeLaRequete(request) }, async () => {
+    try {
+      const r = await executerDemandePieces(depsReellesDemandePieces(), { dossierId, familles: fams, objet, corps, auteur: 'admin:decision', compteCommeRelance, destinataires, destinatairesAjoutes });
+      if (r.ok) await retirerTestAnalyse(dossierId); // LOT 51-B : relance ENVOYÉE depuis Analyse → le dossier revient dans « En cours » (échéances intactes ; no-op si non testé)
+      return r.ok ? Response.json(r) : Response.json({ erreur: r.motif ?? 'envoi impossible' }, { status: 422 });
+    } catch (e) {
+      console.error('[permis/demander-pieces] POST échec', e);
+      return Response.json({ erreur: 'envoi impossible' }, { status: 503 });
+    }
+  });
 }

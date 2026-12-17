@@ -37,6 +37,9 @@ import { enregistrerSuiviLocataire, gesteLigneCorrespondante, lireSuiviLocataire
 import { enregistrerConditionsFicheLocataire, lireConditionsFicheLocataire } from '../../../../../../lib/location/conditionsFicheLocataireRepo';
 import { ECRAN_FICHE_LOCATAIRE_LOCATION } from '../../../../../../lib/location/suiviLocataire';
 import { motifExclusiviteAdresse } from '../../../../../../lib/gestion/adresseCoproExclusivite';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic pour les gestes de cette route qui envoient un mail : la garde d'idempotence du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * /api/admin/gestion/annuaire/location — CE QUE LA TUILE LOCATION AVAIT AJOUTÉ AUX FICHES, SUR LA FICHE COMMUNE.
@@ -52,7 +55,9 @@ import { motifExclusiviteAdresse } from '../../../../../../lib/gestion/adresseCo
  * POST `{ action }` : numero-mandat · en-gestion · modifier-bien · complements-bien · ajouter-annexe · rattacher-annexe ·
  *   conditions-location · sortir (+ `confirmeOccupation` ; + `origine`, obligatoire pour un propriétaire) | reactiver (SORTIE DU PORTEFEUILLE : jamais un effacement) · detacher-annexe (Arno, 18/10/2026 :
  *   une marque « louable séparément » ; le lien parent n'est jamais touché). `numero-mandat` prend `sorte: 'transaction'`.
- * 🔴 AUCUNE SUPPRESSION ni aucun envoi de mail n'est atteignable d'ici.
+ * 🔴 AUCUNE SUPPRESSION n'est atteignable d'ici. ⚠️ (constaté le 17/12/2026) DES MAILS, si : la sortie / le retour d'un propriétaire ou d'un bien
+ * (mail de portefeuille), le changement de digicode (`digicode-planifier-envoyer`), une transition de statut (`statut-bien`), « Modifier » la fiche
+ * entière (statut ou annexe sortie), le préavis depuis la fiche commune — chacun gardé par une clé par clic depuis cette date (`gardeMail`).
  */
 export const runtime = 'nodejs';
 
@@ -163,11 +168,24 @@ async function postAnnuaireLocation(request: Request): Promise<Response> {
   const id = identifiant(corps.id);
   const repondre = (x: unknown): Response => Response.json(x, { headers: ENTETES });
   const incomplet = (): Response => Response.json({ etat: 'refus', motif: 'Demande incomplète.' }, { status: 400, headers: ENTETES });
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC pour les gestes de cette route qui ENVOIENT un mail (sortie / retour du portefeuille, digicode, statut du
+     bien, fiche entière, préavis) — « gardée par la même garde d'idempotence que le composeur ». Posée APRÈS les contrôles de la saisie, autour de
+     l'écriture ET de ses mails (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne refait RIEN et rend la réponse de la première fois
+     (`deja: true`). Sans clé (un écran d'avant, un geste sans mail) : exactement le geste d'avant. */
+  const actionNom = typeof corps.action === 'string' ? corps.action : 'inconnue';
+  const gardeMail = (faire: () => Promise<Response>): Promise<Response> => routeAvecGesteIdempotent({ cle: cleGesteRecue(corps.cleIdempotence), action: `fiche:${actionNom}`, auteur }, faire);
   try {
     // 🔴 (« Digicodes unifiés », lot 4) « Corriger une erreur » / « Garder ce code » depuis la fiche du bien : la même fonction serveur que la fiche Copropriété
-    if (corps.action === 'digicode-apercu-envoi' || corps.action === 'digicode-planifier-envoyer') {
-      const r = corps.action === 'digicode-apercu-envoi' ? await apercuChangement(corps) : await planifierEtPrevenir(corps, auteur);
+    if (corps.action === 'digicode-apercu-envoi') {
+      const r = await apercuChangement(corps);
       return repondre(r.ok ? { etat: 'ok', data: r.data } : { etat: 'refus', motif: r.motif });
+    }
+    // 🔴🔴 (17/12/2026) le changement de digicode PRÉVIENT les locataires et les propriétaires : une clé par clic
+    if (corps.action === 'digicode-planifier-envoyer') {
+      return await gardeMail(async () => {
+        const r = await planifierEtPrevenir(corps, auteur);
+        return repondre(r.ok ? { etat: 'ok', data: r.data } : { etat: 'refus', motif: r.motif });
+      });
     }
     const geste = gesteDeLAction(corps.action);
     if (geste !== null) return repondre(reponseGesteDigicode(await gesteDigicodeCopro(corps, geste, auteur, 'fiche_bien')));
@@ -202,8 +220,9 @@ async function postAnnuaireLocation(request: Request): Promise<Response> {
         // Arno (21/10/2026, 404) — le dossier Drive du bien DÉPLACÉ entier vers l'arbre du nouveau statut ; un échec n'annule rien
         // (le statut reste enregistré) : la fiche dit « Dossier Drive à déplacer » et « Déplacer maintenant » rejoue. Le mécanisme
         // est commun au formulaire « Modifier » de la fiche entière (`statutBienSuites.ts`).
-        return repondre(await transitionStatutAvecSuites(id, { vers: corps.vers, effetLe: corps.effetLe, motif: corps.motif, mandat: corps.mandat, confirmeMandat: corps.confirmeMandat }, auteur,
-          requeteDepuisLaLocation(request) ? 'Location' : 'Gestion'));
+        const lotStatut = id;
+        return await gardeMail(async () => repondre(await transitionStatutAvecSuites(lotStatut, { vers: corps.vers, effetLe: corps.effetLe, motif: corps.motif, mandat: corps.mandat, confirmeMandat: corps.confirmeMandat }, auteur,
+          requeteDepuisLaLocation(request) ? 'Location' : 'Gestion')));
       }
       // Arno (23/10/2026) — « MODIFIER » LA FICHE ENTIÈRE (le formulaire « Nouveau bien » pré-rempli) : version contrôlée, puis les
       // MÊMES écritures que les gestes de la fiche (encart, annexes, statut et ses suites Drive / mail).
@@ -252,7 +271,9 @@ async function postAnnuaireLocation(request: Request): Promise<Response> {
         // 🔴 Arno (24/10/2026, 417) — depuis un écran tracé (« Suivi du mois ») : la session et l'écran au journal (une ligne par champ).
         const ecran = ecranDemande(corps.ecran);
         const trace = ecran === null ? null : { sessionId: (await lireSessionCuration(request)).jti, ecran };
-        return repondre(await avecTrace(trace, () => modifierFicheEntiere(id, corps.saisie as Record<string, unknown>, auteur, requeteDepuisLaLocation(request) ? 'Location' : 'Gestion')));
+        const lotFiche = id;
+        // 🔴🔴 (17/12/2026) la fiche entière peut envoyer (statut changé, annexe sortie) : une clé par clic
+        return await gardeMail(async () => repondre(await avecTrace(trace, () => modifierFicheEntiere(lotFiche, corps.saisie as Record<string, unknown>, auteur, requeteDepuisLaLocation(request) ? 'Location' : 'Gestion'))));
       }
       // Arno (21/10/2026) — UN GROUPE DE L'ENCART modifié sur place (après contre-validation), par les écritures de « Nouveau bien ».
       case 'modifier-encart': {
@@ -273,8 +294,8 @@ async function postAnnuaireLocation(request: Request): Promise<Response> {
         // 🔴 Arno (10/11/2026) — le texte modifié dans le récapitulatif : parties modifiables seulement, sinon REFUS (rien n'est enregistré).
         const rt = lireRetouches(corps.retouches, SORTES_MODIFIABLES_PREAVIS);
         if (!rt.ok) return Response.json({ etat: 'refus', motif: rt.motif }, { status: 400, headers: ENTETES });
-        return repondre(await enregistrerPreavisAvecMails({ occupationIds: occs, recuLe: corps.recuLe, choix: lireChoix(corps.choix), motif: corps.motif, retouches: rt.retouches },
-          auteur, corps.envoyerMails === true, {}, corps.informerPartenaires !== false));
+        return await gardeMail(async () => repondre(await enregistrerPreavisAvecMails({ occupationIds: occs, recuLe: corps.recuLe, choix: lireChoix(corps.choix), motif: corps.motif, retouches: rt.retouches },
+          auteur, corps.envoyerMails === true, {}, corps.informerPartenaires !== false)));
       }
       case 'apercu-preavis': {
         const occs = Array.isArray(corps.occupationIds) ? (corps.occupationIds as unknown[]).map(identifiant).filter((x): x is number => x !== null).slice(0, 20) : [];
@@ -320,15 +341,18 @@ async function postAnnuaireLocation(request: Request): Promise<Response> {
         if (quoi === null || id === null) return incomplet();
         // Arno (18/10/2026) : un mail de confirmation à chaque sortie / retour d'un propriétaire ou d'un bien (jamais bloquant).
         const ctx = { auteur, tuile: 'Gestion' as const };
-        if (corps.action === 'sortir') {
-          const r = await sortirDuPortefeuille(quoi, id, auteur, { confirmeOccupation: corps.confirmeOccupation === true, origine: corps.origine });
+        const idQuoi = id;
+        return await gardeMail(async () => {
+          if (corps.action === 'sortir') {
+            const r = await sortirDuPortefeuille(quoi, idQuoi, auteur, { confirmeOccupation: corps.confirmeOccupation === true, origine: corps.origine });
+            return repondre(await avecMail(r, quoi === 'locataire' || r.etat !== 'ok' ? null : {
+              sens: 'sortie', proprietaireId: quoi === 'proprietaire' ? idQuoi : null, lotIds: r.data.lots ?? [],
+              origine: quoi === 'proprietaire' ? verifierOrigine(corps.origine) : null }, ctx));
+          }
+          const r = await reactiverDansPortefeuille(quoi, idQuoi, auteur);
           return repondre(await avecMail(r, quoi === 'locataire' || r.etat !== 'ok' ? null : {
-            sens: 'sortie', proprietaireId: quoi === 'proprietaire' ? id : null, lotIds: r.data.lots ?? [],
-            origine: quoi === 'proprietaire' ? verifierOrigine(corps.origine) : null }, ctx));
-        }
-        const r = await reactiverDansPortefeuille(quoi, id, auteur);
-        return repondre(await avecMail(r, quoi === 'locataire' || r.etat !== 'ok' ? null : {
-          sens: 'entree', reactivation: true, proprietaireId: quoi === 'proprietaire' ? id : null, lotIds: r.data.lots ?? [], origine: null }, ctx));
+            sens: 'entree', reactivation: true, proprietaireId: quoi === 'proprietaire' ? idQuoi : null, lotIds: r.data.lots ?? [], origine: null }, ctx));
+        });
       }
       default:
         return incomplet();

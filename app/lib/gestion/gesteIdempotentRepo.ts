@@ -34,6 +34,13 @@ export interface DepsGesteIdempotent {
   attendre?: (ms: number) => Promise<void>;
   maintenant?: () => Date;
   disponible?: () => Promise<boolean>;
+  /**
+   * 🔴🔴 (Arno, 17/12/2026, 2e lot) CE QUI EST ÉCRIT SUR LA LIGNE — ET DONC REJOUÉ — PEUT ÊTRE RÉDIGÉ : la création d'un compte rend le mot de passe
+   * temporaire EN CLAIR, une seule fois (« jamais journalisé, jamais réaffichable ») ; il ne doit pas dormir dans `gestion_geste_idempotent`. `rediger`
+   * transforme le corps AVANT son écriture ; la première réponse, rendue à l'écran, n'est pas touchée ; une clé déjà reçue rejoue le corps rédigé
+   * (l'écran le voit à `deja: true` et au champ absent). Absent : le corps est écrit tel quel.
+   */
+  rediger?: (corps: unknown) => unknown;
 }
 
 const attendreReel = (ms: number): Promise<void> => new Promise((res) => setTimeout(res, ms));
@@ -63,8 +70,8 @@ export async function avecGesteIdempotent(
       await finir(o.cle, interrompu).catch((e2) => console.error('[gestion/geste-idempotent] ligne non finie après une erreur (clé %s)', o.cle, e2));
       throw e;
     }
-    // ② la réponse de la première fois, écrite sur la ligne : c'est elle qui sera rejouée
-    await finir(o.cle, r);
+    // ② la réponse de la première fois, écrite sur la ligne (rédigée si le geste le demande) : c'est elle qui sera rejouée
+    await finir(o.cle, deps.rediger === undefined ? r : { statut: r.statut, corps: deps.rediger(r.corps) });
     return { ...r, deja: false };
   }
   // ③ la clé a déjà été reçue : on ne refait rien — on rejoue, on attend, ou on le dit
@@ -97,8 +104,8 @@ const ENTETES_GESTE = { 'Cache-Control': 'private, no-store' } as const;
 
 /**
  * LA MÊME GARDE, POUR UNE ROUTE : `faire` rend la `Response` de la route, telle qu'elle la construit. La première exécution rend cette réponse
- * telle quelle (son corps est seulement RELU, par une copie, pour être écrit sur la ligne) ; une clé déjà reçue rend la réponse rejouée (même
- * statut, même corps, `deja: true`) ou un refus « en cours » / « abandonné ».
+ * telle quelle (son corps est seulement RELU, par une copie, pour être écrit sur la ligne — rédigé par `deps.rediger` s'il est donné) ; une clé déjà
+ * reçue rend la réponse rejouée (même statut, même corps, `deja: true`) ou un refus « en cours » / « abandonné ».
  */
 export async function routeAvecGesteIdempotent(
   o: { cle: string | null; action: string; auteur: { id: number | null; libelle: string } },

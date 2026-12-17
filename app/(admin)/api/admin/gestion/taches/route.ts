@@ -17,6 +17,9 @@ import { mentionMail, phraseInvitations } from '../../../../../lib/gestion/accep
 /* 🔴 LOT TACHES-AGENDA — après la création : l'agenda (réglage actif seulement) ; la lecture relance la reprise automatique. */
 import { declencherReprise, synchroniserApresGeste } from '../../../../../lib/gestion/agendaSynchroRepo';
 import { envoisAuxContacts, lireRetouchesExterieurs } from '../../../../../lib/gestion/invitationsContactsAutorisees';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic pour un geste qui envoie un mail : la garde d'idempotence du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * ══ 🔴🔴 LOT TACHES-1 — LES TÂCHES : LIRE, CRÉER ════════════════════════════════════════════════════════════════
@@ -77,27 +80,33 @@ async function postTaches(request: Request): Promise<Response> {
     pieces = r.valeur;
   }
   const auteur = await auteurDeLaRequete(request);
-  const issue = await creerTache(lotId, saisie, auteur, pieces);
-  if (!issue.ok) return Response.json({ erreur: issue.motif, champ: issue.champ ?? null }, { status: issue.statut });
-  /* 🔴 LOT GESTION-INVITATIONS-TACHES — plusieurs invités (migration 365) : un mail par invité en attente. */
-  if (issue.demandes !== undefined) {
-    const envois = await envoyerAuxInvites(request, issue.demandes);
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : la création d'une tâche ENVOIE (invitations des collègues, mails des contacts cochés) — « gardée par la
+     même garde d'idempotence que le composeur ». L'écran fabrique la clé à chaque clic et la renvoie telle quelle à chaque tentative de sa reprise (le
+     serveur n'a pas répondu) ; ici elle est posée AVANT la création (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne crée RIEN, n'envoie RIEN, et
+     rend la réponse de la première fois (`deja: true`). Sans clé (un écran d'avant) : exactement le geste d'avant. */
+  return routeAvecGesteIdempotent({ cle: cleGesteRecue(corps.cleIdempotence), action: 'tache:creer', auteur }, async () => {
+    const issue = await creerTache(lotId, saisie, auteur, pieces);
+    if (!issue.ok) return Response.json({ erreur: issue.motif, champ: issue.champ ?? null }, { status: issue.statut });
+    /* 🔴 LOT GESTION-INVITATIONS-TACHES — plusieurs invités (migration 365) : un mail par invité en attente. */
+    if (issue.demandes !== undefined) {
+      const envois = await envoyerAuxInvites(request, issue.demandes);
+      const exterieurs = await envoisAuxContacts(request, issue.id, null, auteur, { retouches: rt.retouches });
+      const agenda = await synchroniserApresGeste(issue.id);
+      return Response.json({
+        etat: 'ok', id: issue.id, collaborateurs: envois, exterieurs,
+        message: `${envois.length > 0 ? 'Tâche créée, en attente d’acceptation.' : 'Tâche créée.'}${phraseInvitations(envois)}${agenda}`,
+      });
+    }
+    const sortie: { objet?: string } = {};
+    const mail = await envoyerSiAutorise(request, issue.demande, sortie);
     const exterieurs = await envoisAuxContacts(request, issue.id, null, auteur, { retouches: rt.retouches });
     const agenda = await synchroniserApresGeste(issue.id);
+    const enAttente = issue.demande?.statut === 'en_attente';
     return Response.json({
-      etat: 'ok', id: issue.id, collaborateurs: envois, exterieurs,
-      message: `${envois.length > 0 ? 'Tâche créée, en attente d’acceptation.' : 'Tâche créée.'}${phraseInvitations(envois)}${agenda}`,
+      etat: 'ok', id: issue.id, exterieurs,
+      collaborateurs: mail === null ? [] : [{ destinataire: issue.demande?.destinataireLibelle ?? '', etat: mail, ...(sortie.objet ? { objet: sortie.objet } : {}) }],
+      message: `${enAttente ? `Tâche créée, en attente d’acceptation${mail && mentionMail(mail) ? ` — ${mentionMail(mail)}` : mail === 'envoye' ? ' — demande envoyée par mail' : ''}.` : 'Tâche créée.'}${agenda}`,
     });
-  }
-  const sortie: { objet?: string } = {};
-  const mail = await envoyerSiAutorise(request, issue.demande, sortie);
-  const exterieurs = await envoisAuxContacts(request, issue.id, null, auteur, { retouches: rt.retouches });
-  const agenda = await synchroniserApresGeste(issue.id);
-  const enAttente = issue.demande?.statut === 'en_attente';
-  return Response.json({
-    etat: 'ok', id: issue.id, exterieurs,
-    collaborateurs: mail === null ? [] : [{ destinataire: issue.demande?.destinataireLibelle ?? '', etat: mail, ...(sortie.objet ? { objet: sortie.objet } : {}) }],
-    message: `${enAttente ? `Tâche créée, en attente d’acceptation${mail && mentionMail(mail) ? ` — ${mentionMail(mail)}` : mail === 'envoye' ? ' — demande envoyée par mail' : ''}.` : 'Tâche créée.'}${agenda}`,
   });
 }
 

@@ -81,4 +81,23 @@ describe('la garde réelle, sur la base de recette (transaction annulée)', () =
     expect(b.status).toBe(200);
     expect(await b.json()).toEqual({ etat: 'ok', data: { demandeId: 999_001 }, deja: true });
   });
+
+  /* 🔒 (2e lot, 17/12/2026) la création d'un compte rend un mot de passe temporaire : la réponse ÉCRITE dans la table (et donc rejouée) est RÉDIGÉE par
+     `deps.rediger` — le secret ne dort jamais en base ; la première réponse, elle, le porte comme avant. */
+  it('🔒 `rediger` : la réponse écrite dans la table et rejouée n’a plus le secret de la première réponse (le mot de passe temporaire d’un compte)', async () => {
+    const cle = nouvelleCleGeste('_test-geste-redige');
+    let passages = 0;
+    const route = async () => { passages += 1; return Response.json({ compte: { id: 999_002 }, motDePasseTemporaire: 'Tmp-secret-essai' }, { status: 201 }); };
+    const rediger = (corps: unknown) => ({ ...(corps as Record<string, unknown>), motDePasseTemporaire: null });
+    const a = await routeAvecGesteIdempotent({ cle, action: '_test:compte:creer', auteur: AUTEUR }, route, { rediger });
+    const b = await routeAvecGesteIdempotent({ cle, action: '_test:compte:creer', auteur: AUTEUR }, route, { rediger });
+    expect(passages).toBe(1);
+    expect(a.status).toBe(201);
+    expect(await a.json()).toEqual({ compte: { id: 999_002 }, motDePasseTemporaire: 'Tmp-secret-essai' });
+    expect(b.status).toBe(201);
+    expect(await b.json()).toEqual({ compte: { id: 999_002 }, motDePasseTemporaire: null, deja: true });
+    const { rows: [l] } = await query<{ reponse: string }>(`SELECT reponse::text AS reponse FROM gestion_geste_idempotent WHERE cle_idempotence = $1`, [cle]);
+    expect(l.reponse).not.toContain('Tmp-secret-essai');
+    expect(JSON.parse(l.reponse)).toMatchObject({ compte: { id: 999_002 }, motDePasseTemporaire: null });
+  });
 });

@@ -58,7 +58,15 @@ export async function POST(request: Request): Promise<Response> {
     if (corps.action === 'lancer') {
       if (!estEntier(corps.demandeId)) return invalide();
       const { lancerSaisinePourDemande } = await import('../../../../../lib/sitadel/envoiSaisineCada');
-      return Response.json(await lancerSaisinePourDemande(corps.demandeId, auteur));
+      /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « Lancer la demande CADA » envoie (SMTP) — « gardée par la même garde d'idempotence que le composeur ».
+         L'index unique `demande_relance_vivante_uniq` empêchait déjà deux saisines ; la clé fait en plus que la REPRISE de l'écran après une coupure rejoue
+         la réponse de la première fois (`deja: true`) au lieu d'un 409 « déjà en cours ». Sans clé : le geste d'avant. */
+      const { cleGesteRecue } = await import('../../../../../lib/gestion/gesteIdempotent');
+      const { routeAvecGesteIdempotent } = await import('../../../../../lib/gestion/gesteIdempotentRepo');
+      const { auteurDeLaRequete } = await import('../../../../../lib/gestion/auteur');
+      const demandeId = corps.demandeId;
+      return await routeAvecGesteIdempotent({ cle: cleGesteRecue((corps as { cleIdempotence?: unknown }).cleIdempotence), action: 'permis:saisine-lancer', auteur: await auteurDeLaRequete(request) },
+        async () => Response.json(await lancerSaisinePourDemande(demandeId, auteur)));
     }
 
     // « marquer_deposee » : le gestionnaire a déposé la saisine à la main sur le formulaire → brouillon devient 'envoyee'.

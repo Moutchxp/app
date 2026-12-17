@@ -16,6 +16,9 @@ import { commissionnesDesComptes, definirCommissionneCompte } from '../../../../
 import { estSocieteCompte, LES_DEUX } from '../../../../lib/transaction/societeNegociateur';
 import { auteurDeLaRequete } from '../../../../lib/gestion/auteur';
 import { aujourdhuiParis } from '../../../../lib/location/suivi/suivi';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic : la création d'un compte envoie l'invitation — la garde d'idempotence du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * Tuile Administratif (M3-4 Lot C). Namespace PLURIEL `/api/admin/comptes` (disjoint du self-service singulier
@@ -132,45 +135,60 @@ export async function POST(request: Request) {
     return Response.json({ erreur: 'Choisissez « Commissionné » ou « Non commissionné » pour cet administrateur.', champ: 'commissionne' }, { status: 422 });
   }
 
-  const motDePasseTemporaire = genererMotDePasseTemporaire();
-  try {
-    const compte = await creerCompteAdministration({
-      identifiant, prenom, nom, role, perms, peutModifierPermis: b.permis_modif === true, peutEnvoyerGestion: envoi, motDePasseClair: motDePasseTemporaire, auteurId: garde.auteurId, // RATT-EDIT lot A3 — sous-droit lu au niveau racine (subordonné à perms.permis côté repo)
-    });
-    // La société, posée à compter d'aujourd'hui (une période datée et signée). Un échec ne défait pas le compte : il est dit.
-    let societe: { ok: boolean; motif?: string } | null = null;
-    if (avecSociete) {
-      const r = await definirSocieteCompte(Number(compte.id), b.societe, aujourdhuiParis(), await auteurDeLaRequete(request))
-        .catch(() => ({ ok: false as const, motif: 'Société non enregistrée : renseignez-la dans le détail du compte.' }));
-      societe = r.ok ? { ok: true } : { ok: false, motif: r.motif };
-    }
-    // LOT P — le statut, journalisé (date, auteur). Un échec ne défait pas le compte : il est dit.
-    let statut: { ok: boolean; motif?: string } | null = null;
-    if (avecStatut) {
-      const r = await definirStatutCompte(Number(compte.id), b.statut, garde.auteurId).catch(() => ({ ok: false as const, motif: 'Statut non enregistré : renseignez-le dans le détail du compte.' }));
-      statut = r.ok ? { ok: true } : { ok: false, motif: r.motif };
-    }
-    // LOT S — le choix « Commissionné / Non commissionné » d'un administrateur, journalisé. Un échec ne défait pas le compte : il est dit.
-    let commissionne: { ok: boolean; motif?: string } | null = null;
-    if (avecCommissionne) {
-      const r = await definirCommissionneCompte(Number(compte.id), b.commissionne, garde.auteurId)
-        .catch(() => ({ ok: false as const, motif: 'Choix « Commissionné » non enregistré : renseignez-le dans le détail du compte.' }));
-      commissionne = r.ok ? { ok: true } : { ok: false, motif: r.motif };
-    }
-    // 🔴 LE MAIL D'INVITATION : envoyé APRÈS la création (un échec n'annule pas le compte) et DIT tel quel à l'écran —
-    //    jamais « envoyé » quand rien n'est parti. Le mot de passe temporaire reste affiché une fois, comme avant.
-    let invitation: IssueEnvoi;
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « Créer le compte » envoie le mail d'invitation — « gardée par la même garde d'idempotence que le
+     composeur ». L'écran fabrique la clé à chaque clic et la renvoie telle quelle à chaque tentative de sa reprise (le serveur n'a pas répondu) ; ici
+     elle est posée AVANT la création (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne crée RIEN, n'envoie RIEN, et rend la réponse de la
+     première fois (`deja: true`). 🔒 LE MOT DE PASSE TEMPORAIRE N'EST JAMAIS ÉCRIT SUR LA LIGNE (« jamais journalisé, jamais réaffichable ») : la
+     réponse gardée est RÉDIGÉE (`motDePasseTemporaire: null`) ; une réponse rejouée l'a donc perdu, et l'écran renvoie à « Régénérer le mot de passe ».
+     Sans clé (un écran d'avant) : exactement le geste d'avant. */
+  const auteurCompte = await auteurDeLaRequete(request);
+  return routeAvecGesteIdempotent({ cle: cleGesteRecue(b.cleIdempotence), action: 'compte:creer', auteur: auteurCompte }, async () => {
+    const motDePasseTemporaire = genererMotDePasseTemporaire();
     try {
-      invitation = await envoyerInvitation(Number(compte.id), garde.auteurId);
+      const compte = await creerCompteAdministration({
+        identifiant, prenom, nom, role, perms, peutModifierPermis: b.permis_modif === true, peutEnvoyerGestion: envoi, motDePasseClair: motDePasseTemporaire, auteurId: garde.auteurId, // RATT-EDIT lot A3 — sous-droit lu au niveau racine (subordonné à perms.permis côté repo)
+      });
+      // La société, posée à compter d'aujourd'hui (une période datée et signée). Un échec ne défait pas le compte : il est dit.
+      let societe: { ok: boolean; motif?: string } | null = null;
+      if (avecSociete) {
+        const r = await definirSocieteCompte(Number(compte.id), b.societe, aujourdhuiParis(), auteurCompte)
+          .catch(() => ({ ok: false as const, motif: 'Société non enregistrée : renseignez-la dans le détail du compte.' }));
+        societe = r.ok ? { ok: true } : { ok: false, motif: r.motif };
+      }
+      // LOT P — le statut, journalisé (date, auteur). Un échec ne défait pas le compte : il est dit.
+      let statut: { ok: boolean; motif?: string } | null = null;
+      if (avecStatut) {
+        const r = await definirStatutCompte(Number(compte.id), b.statut, garde.auteurId).catch(() => ({ ok: false as const, motif: 'Statut non enregistré : renseignez-le dans le détail du compte.' }));
+        statut = r.ok ? { ok: true } : { ok: false, motif: r.motif };
+      }
+      // LOT S — le choix « Commissionné / Non commissionné » d'un administrateur, journalisé. Un échec ne défait pas le compte : il est dit.
+      let commissionne: { ok: boolean; motif?: string } | null = null;
+      if (avecCommissionne) {
+        const r = await definirCommissionneCompte(Number(compte.id), b.commissionne, garde.auteurId)
+          .catch(() => ({ ok: false as const, motif: 'Choix « Commissionné » non enregistré : renseignez-le dans le détail du compte.' }));
+        commissionne = r.ok ? { ok: true } : { ok: false, motif: r.motif };
+      }
+      // 🔴 LE MAIL D'INVITATION : envoyé APRÈS la création (un échec n'annule pas le compte) et DIT tel quel à l'écran —
+      //    jamais « envoyé » quand rien n'est parti. Le mot de passe temporaire reste affiché une fois, comme avant.
+      let invitation: IssueEnvoi;
+      try {
+        invitation = await envoyerInvitation(Number(compte.id), garde.auteurId);
+      } catch (e) {
+        invitation = { ok: false, etat: 'echec', destinataire: identifiant, motif: e instanceof Error ? e.message.slice(0, 200) : 'erreur inconnue' };
+      }
+      const phrase = phraseEnvoi({ etat: invitation.etat === 'refuse' ? 'echec' : invitation.etat, destinataire: invitation.destinataire || identifiant, motif: invitation.ok ? null : invitation.motif });
+      // Le CLAIR n'est renvoyé QU'ICI, une seule fois. Aucun réaffichage possible → l'admin doit le transmettre.
+      return Response.json({ compte, motDePasseTemporaire, invitation: { ...invitation, phrase }, societe, statut, commissionne }, { status: 201 });
     } catch (e) {
-      invitation = { ok: false, etat: 'echec', destinataire: identifiant, motif: e instanceof Error ? e.message.slice(0, 200) : 'erreur inconnue' };
+      // ErreurCompte = message métier (identifiant pris, etc.) ; jamais le mot de passe dans l'erreur.
+      if (e instanceof ErreurCompte) return Response.json({ erreur: e.message }, { status: 409 });
+      return Response.json({ erreur: 'Création impossible.' }, { status: 500 });
     }
-    const phrase = phraseEnvoi({ etat: invitation.etat === 'refuse' ? 'echec' : invitation.etat, destinataire: invitation.destinataire || identifiant, motif: invitation.ok ? null : invitation.motif });
-    // Le CLAIR n'est renvoyé QU'ICI, une seule fois. Aucun réaffichage possible → l'admin doit le transmettre.
-    return Response.json({ compte, motDePasseTemporaire, invitation: { ...invitation, phrase }, societe, statut, commissionne }, { status: 201 });
-  } catch (e) {
-    // ErreurCompte = message métier (identifiant pris, etc.) ; jamais le mot de passe dans l'erreur.
-    if (e instanceof ErreurCompte) return Response.json({ erreur: e.message }, { status: 409 });
-    return Response.json({ erreur: 'Création impossible.' }, { status: 500 });
-  }
+  }, { rediger: sansMotDePasseTemporaire });
+}
+
+/** 🔒 Ce qui est gardé pour être rejoué : la réponse SANS le mot de passe temporaire (un objet qui le porte le perd ; tout autre corps est rendu tel quel). PUR. */
+function sansMotDePasseTemporaire(corps: unknown): unknown {
+  if (typeof corps !== 'object' || corps === null || Array.isArray(corps) || !('motDePasseTemporaire' in corps)) return corps;
+  return { ...(corps as Record<string, unknown>), motDePasseTemporaire: null };
 }

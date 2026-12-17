@@ -14,6 +14,9 @@ import { definirAdressePrincipale, retirerAdresseCopro } from '../../../../../..
 import { conflitDeLAdresse } from '../../../../../../lib/gestion/adresseCoproExclusiviteRepo';
 import { creerEtRattacherContactSyndic, detacherContactSyndic, rattacherContactsSyndic, rechercherContactsDuSyndic } from '../../../../../../lib/gestion/contactsSyndicCoproRepo';
 import { motifExclusiviteAdresse } from '../../../../../../lib/gestion/adresseCoproExclusivite';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic : le changement de digicode prévient locataires et propriétaires — la garde du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * /api/admin/gestion/coproprietes/fiche — LA FICHE COPROPRIÉTÉ (Arno, 16/11/2026, chantier « Fiche Copropriété », lot 2). Au droit « Gestion ».
@@ -123,9 +126,19 @@ export async function POST(request: Request): Promise<Response> {
     }
     // 🔴 (« Digicodes unifiés », lot 3) « Corriger une erreur » et « Garder ce code » (à arbitrer) : immédiats, par le chemin serveur unique
     // 🔴 (« Digicodes unifiés », lot 6) l'écran des destinataires (lecture seule), puis « Enregistrer et envoyer »
-    if (corps.action === 'digicode-apercu-envoi' || corps.action === 'digicode-planifier-envoyer') {
-      const r = corps.action === 'digicode-apercu-envoi' ? await apercuChangement(corps) : await planifierEtPrevenir(corps, await auteurDeLaRequete(request));
+    if (corps.action === 'digicode-apercu-envoi') {
+      const r = await apercuChangement(corps);
       return Response.json(r.ok ? { etat: 'ok', data: r.data } : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
+    }
+    /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « Valider la mise à jour et envoyer » prévient les locataires, les propriétaires et la Gestion — « gardée par
+       la même garde d'idempotence que le composeur ». La clé est posée AVANT la planification (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne
+       planifie RIEN, n'envoie RIEN, et rend la réponse de la première fois (`deja: true`). Sans clé (un écran d'avant) : exactement le geste d'avant. */
+    if (corps.action === 'digicode-planifier-envoyer') {
+      const auteur = await auteurDeLaRequete(request);
+      return await routeAvecGesteIdempotent({ cle: cleGesteRecue(corps.cleIdempotence), action: 'copropriete:digicode-planifier-envoyer', auteur }, async () => {
+        const r = await planifierEtPrevenir(corps, auteur);
+        return Response.json(r.ok ? { etat: 'ok', data: r.data } : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
+      });
     }
     const geste = gesteDeLAction(corps.action);
     if (geste !== null) {

@@ -26,6 +26,9 @@ import { changerDestinataire, erreurMailDemande, renvoyerInvitation } from '../.
 import { reessayerSynchro, phraseSynchro, synchroniserApresGeste } from '../../../../../../lib/gestion/agendaSynchroRepo';
 import { momentDeLaTache } from '../../../../../../lib/gestion/invitationsContactsRepo';
 import { envoisAuxContacts, lireRetouchesExterieurs } from '../../../../../../lib/gestion/invitationsContactsAutorisees';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic pour les gestes qui envoient un mail : la garde d'idempotence du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * ══ 🔴🔴 LOT TACHES-1 — UNE TÂCHE : SON DÉTAIL, SES GESTES ═══════════════════════════════════════════════════════
@@ -93,7 +96,18 @@ async function patchTache(request: Request, { params }: { params: Promise<{ id: 
   // 🔴 Arno (10/11/2026) — le texte modifié des mails aux extérieurs : contrôlé AVANT le geste (refusé : rien n'est écrit, rien ne part).
   const rt = lireRetouchesExterieurs(corps);
   if (!rt.ok) return Response.json({ erreur: rt.motif }, { status: 400 });
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC pour les gestes qui ENVOIENT un mail (modifier, décaler, annuler, renvoyer la demande, renvoyer une
+     invitation, changer le destinataire) : « gardée par la même garde d'idempotence que le composeur ». L'écran fabrique la clé à chaque clic et la
+     renvoie telle quelle à chaque tentative de sa reprise (le serveur n'a pas répondu) ; ici elle est posée AVANT le geste (`gestion_geste_idempotent`,
+     573) : une clé déjà reçue ne refait RIEN — ni écriture, ni mail — et rend la réponse de la première fois (`deja: true`). Sans clé (un écran d'avant,
+     un geste sans mail : faite, rouvrir, pièces, coordonnées, agenda) : exactement le geste d'avant. */
+  return routeAvecGesteIdempotent({ cle: cleGesteRecue(corps.cleIdempotence), action: `tache:${geste.slice(0, 40) || 'inconnu'}`, auteur },
+    () => executerGeste(request, id, corps, geste, auteur, rt));
+}
 
+/** Le geste lui-même (écriture, puis mails et agenda), tel qu'il était avant la garde : appelé UNE fois par clé. */
+async function executerGeste(request: Request, id: number, corps: Record<string, unknown>, geste: string, auteur: Awaited<ReturnType<typeof auteurDeLaRequete>>,
+  rt: Extract<ReturnType<typeof lireRetouchesExterieurs>, { ok: true }>): Promise<Response> {
   const entier = (x: unknown): number | null => { const n = Number(x); return Number.isInteger(n) && n > 0 ? n : null; };
   if (geste === 'changerDestinataire') {
     const inviteId = entier(corps.inviteId);

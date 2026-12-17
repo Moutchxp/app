@@ -11,6 +11,9 @@ import {
 import { poserInterrupteurSuivi } from '../../../../../lib/suivis/passagesSuivisRepo';
 import { estSuiviAnnuel } from '../../../../../lib/suivis/lectureSuivis';
 import type { CleSuiviAnnuel } from '../../../../../lib/suivis/modelesSuivis';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic : « Justificatif reçu » avec « Prévenir » met des mails en file — la garde du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * ══ 🔴🔴 LES ÉCRITURES DES SUIVIS ANNUELS DE JUSTIFICATIF (Arno, 01/12/2026, 21h28) — la route des Entretiens, pour le moteur commun ═══════════════════════
@@ -38,6 +41,11 @@ export async function POST(request: Request): Promise<Response> {
   const g = await exigerLocation(request);
   if ('refus' in g) return g.refus;
   const auteur = await auteurDeLaRequete(request);
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « Justificatif reçu » avec « Prévenir (facultatif) » met des mails en file (clé de file aléatoire : un
+     double clic en mettait deux) — « gardée par la même garde d'idempotence que le composeur ». La clé (`cleIdempotence`, corps JSON ou champ du
+     formulaire) est posée AVANT l'écriture (`gestion_geste_idempotent`, 573) : une clé déjà reçue n'enregistre RIEN, n'envoie RIEN, et rend la réponse
+     de la première fois (`deja: true`). Sans clé (un écran d'avant, les autres actions) : exactement le geste d'avant. */
+  const gardeMail = (cle: string | null, suivi: string, faire: () => Promise<Response>): Promise<Response> => routeAvecGesteIdempotent({ cle, action: `suivis:${suivi}:facture-recue`, auteur }, faire);
   try {
     if ((request.headers.get('content-type') ?? '').startsWith('multipart/form-data')) {
       const f = await request.formData().catch(() => null);
@@ -57,14 +65,16 @@ export async function POST(request: Request): Promise<Response> {
       const octets = Buffer.from(await x.arrayBuffer());
       const ids = JSON.parse(String(f.get('entretienIds') ?? '[]')) as unknown;
       const autresLots = ((): unknown => { try { return JSON.parse(String(f.get('autresLots') ?? '[]')); } catch { return 'illisible'; } })();
-      // 🔴 (Arno, 04/12/2026, 552) taxe foncière : le montant de l'avis (facultatif), son année, la confirmation d'une année déjà saisie
-      const r = await enregistrerJustificatifSuivi(c, lot, { dateRealisation: f.get('dateRealisation'), entretienIds: ids, autresLots,
-        montantAvis: f.get('montantAvis') ?? undefined, anneeAvis: f.get('anneeAvis') ?? undefined, confirmerAnnee: f.get('confirmerAnnee') === '1' }, { nom: x.name, typeMime: x.type || null, octets }, auteur);
-      const ech = Array.isArray(ids) && typeof ids[0] === 'number' ? ids[0] : null;
-      const drive = r.etat === 'ok' && f.get('drive') === '1' && ech !== null
-        ? await deposerJustificatifSuiviDrive(c, { lotId: lot, echeanceId: ech, annee: anneeParis(), auteur, fichier: { nom: x.name, typeMime: x.type || null, octets } }).catch(() => null) : undefined;
-      const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, await justificatifStockeSuivi(c, lot), auteur, { noter: noter(c), prefixe: c }) : undefined;
-      return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
+      return await gardeMail(cleGesteRecue(f.get('cleIdempotence')), c, async () => {
+        // 🔴 (Arno, 04/12/2026, 552) taxe foncière : le montant de l'avis (facultatif), son année, la confirmation d'une année déjà saisie
+        const r = await enregistrerJustificatifSuivi(c, lot, { dateRealisation: f.get('dateRealisation'), entretienIds: ids, autresLots,
+          montantAvis: f.get('montantAvis') ?? undefined, anneeAvis: f.get('anneeAvis') ?? undefined, confirmerAnnee: f.get('confirmerAnnee') === '1' }, { nom: x.name, typeMime: x.type || null, octets }, auteur);
+        const ech = Array.isArray(ids) && typeof ids[0] === 'number' ? ids[0] : null;
+        const drive = r.etat === 'ok' && f.get('drive') === '1' && ech !== null
+          ? await deposerJustificatifSuiviDrive(c, { lotId: lot, echeanceId: ech, annee: anneeParis(), auteur, fichier: { nom: x.name, typeMime: x.type || null, octets } }).catch(() => null) : undefined;
+        const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, await justificatifStockeSuivi(c, lot), auteur, { noter: noter(c), prefixe: c }) : undefined;
+        return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
+      });
     }
     const corps = await request.json().catch(() => null) as Record<string, unknown> | null;
     if (typeof corps?.action === 'string' && ACTIONS_PARAMETRES.has(corps.action) && 'refus' in (await exigerAdministrateur(request))) {
@@ -153,15 +163,17 @@ export async function POST(request: Request): Promise<Response> {
     const ligneP = ligneDeLaCle(corps.ligne, lot);
     const refusP = await refusPrevenir(lot, ligneP, prev);
     if (refusP !== null) return json({ etat: 'refus', motif: refusP }, 409);
-    // 🔴 (Arno, 04/12/2026, 552) taxe foncière : le montant de l'avis (facultatif), son année, la confirmation d'une année déjà saisie
-    const r = await enregistrerJustificatifSuivi(c, lot, { dateRealisation: corps.dateRealisation, entretienIds: corps.entretienIds, pieceId: corps.pieceId, autresLots: corps.autresLots,
-      montantAvis: corps.montantAvis, anneeAvis: corps.anneeAvis, confirmerAnnee: corps.confirmerAnnee === true }, null, auteur);
-    const piece = id(corps.pieceId);
-    const ech = Array.isArray(corps.entretienIds) && typeof corps.entretienIds[0] === 'number' ? corps.entretienIds[0] as number : null;
-    const drive = r.etat === 'ok' && corps.drive === true && piece !== null && ech !== null
-      ? await deposerJustificatifSuiviDrive(c, { lotId: lot, echeanceId: ech, annee: anneeParis(), auteur, pieceId: piece }).catch(() => null) : undefined;
-    const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, piece !== null ? await justificatifPiece(piece) : null, auteur, { noter: noter(c), prefixe: c }) : undefined;
-    return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
+    return await gardeMail(cleGesteRecue(corps.cleIdempotence), c, async () => {
+      // 🔴 (Arno, 04/12/2026, 552) taxe foncière : le montant de l'avis (facultatif), son année, la confirmation d'une année déjà saisie
+      const r = await enregistrerJustificatifSuivi(c, lot, { dateRealisation: corps.dateRealisation, entretienIds: corps.entretienIds, pieceId: corps.pieceId, autresLots: corps.autresLots,
+        montantAvis: corps.montantAvis, anneeAvis: corps.anneeAvis, confirmerAnnee: corps.confirmerAnnee === true }, null, auteur);
+      const piece = id(corps.pieceId);
+      const ech = Array.isArray(corps.entretienIds) && typeof corps.entretienIds[0] === 'number' ? corps.entretienIds[0] as number : null;
+      const drive = r.etat === 'ok' && corps.drive === true && piece !== null && ech !== null
+        ? await deposerJustificatifSuiviDrive(c, { lotId: lot, echeanceId: ech, annee: anneeParis(), auteur, pieceId: piece }).catch(() => null) : undefined;
+      const mails = r.etat === 'ok' && ligneP !== null ? await envoyerPrevenir(lot, ligneP, prev, piece !== null ? await justificatifPiece(piece) : null, auteur, { noter: noter(c), prefixe: c }) : undefined;
+      return json({ ...r, ...(drive !== undefined ? { drive } : {}), ...(mails !== undefined ? { mails } : {}) }, r.etat === 'ok' ? 200 : 409);
+    });
   } catch (e) {
     console.error('[location/suivis] écriture impossible', e);
     return json({ etat: 'erreur', message: 'Enregistrement impossible : la base n’a pas répondu. Rien n’est enregistré.' }, 503);

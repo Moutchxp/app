@@ -2,6 +2,9 @@ import 'server-only';
 import { exigerLocation } from '../../../../../lib/location/garde';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
 import { apercuNouvelleLocation, bauxEnCoursDesLots, bauxEnCoursDuLocataire, envoyerNouvelleLocation } from '../../../../../lib/location/mailNouvelleLocationRepo';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic : « Envoyer » à ADHOC & MONGA — la garde d'idempotence du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../lib/gestion/gesteIdempotentRepo';
 
 /**
  * /api/admin/location/nouvelle-location — LE MAIL « NOUVELLE LOCATION » (ENVOI ADHOC & MONGA) (Arno, 21/10/2026).
@@ -58,10 +61,17 @@ export async function POST(request: Request): Promise<Response> {
   }
   const bail = identifiant(corps.bailId);
   if (bail === null) return Response.json({ etat: 'refus', motif: 'Demande incomplète : le bail manque.' }, { status: 400, headers: ENTETES });
-  try {
-    return Response.json(await envoyerNouvelleLocation(bail, corps.destinataires, await auteurDeLaRequete(request), {}, corps.message ?? null, corps.retouches), { headers: ENTETES });
-  } catch (e) {
-    console.error('[api/admin/location/nouvelle-location] envoi impossible', e);
-    return Response.json({ etat: 'echec', motif: 'la base n’a pas répondu.' }, { status: 503, headers: ENTETES });
-  }
+  const auteur = await auteurDeLaRequete(request);
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « Envoyer » (le mail « Nouvelle location » à ADHOC & MONGA) — « gardée par la même garde d'idempotence
+     que le composeur ». L'écran fabrique la clé à chaque clic et la renvoie telle quelle à chaque tentative de sa reprise (le serveur n'a pas répondu) ;
+     ici elle est posée AVANT l'envoi (`gestion_geste_idempotent`, 573) : une clé déjà reçue n'envoie RIEN et rend la réponse de la première fois
+     (`deja: true`). Sans clé (un écran d'avant) : exactement le geste d'avant. */
+  return routeAvecGesteIdempotent({ cle: cleGesteRecue(corps.cleIdempotence), action: 'location:nouvelle-location', auteur }, async () => {
+    try {
+      return Response.json(await envoyerNouvelleLocation(bail, corps.destinataires, auteur, {}, corps.message ?? null, corps.retouches), { headers: ENTETES });
+    } catch (e) {
+      console.error('[api/admin/location/nouvelle-location] envoi impossible', e);
+      return Response.json({ etat: 'echec', motif: 'la base n’a pas répondu.' }, { status: 503, headers: ENTETES });
+    }
+  });
 }

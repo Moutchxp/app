@@ -8,6 +8,9 @@ import {
   rechercherPersonnes,
 } from '../../../../../lib/gestion/annuaireRepo';
 import { auteurDeLaRequete } from '../../../../../lib/gestion/auteur';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic : « Enregistrer le départ » envoie le compte rendu interne de sortie — la garde du composeur, étendue (573)
+import { cleGesteRecue } from '../../../../../lib/gestion/gesteIdempotent';
+import { routeAvecGesteIdempotent } from '../../../../../lib/gestion/gesteIdempotentRepo';
 import { avecTrace, ecranDemande } from '../../../../../lib/gestion/traceJournal';
 import { lireSessionCuration } from '../../../../../lib/admin/sessionServeur';
 import type { Auteur } from '../../../../../lib/gestion/gestes';
@@ -245,8 +248,14 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json(
         await creerPersonne(sujet, { ...champs, nom: corps.nom }, auteur), { headers: ENTETES });
     }
-    if (action === 'ajouter-proprietaire' || action === 'remplacer-proprietaire'
-      || action === 'ajouter-occupant' || action === 'depart') {
+    /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « Enregistrer le départ » écrit la sortie PUIS envoie le compte rendu interne — « gardée par la même garde
+       d'idempotence que le composeur ». La clé est posée AVANT l'écriture (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne refait RIEN et rend la
+       réponse de la première fois (`deja: true`). Sans clé (un écran d'avant) : exactement le geste d'avant. */
+    if (action === 'depart') {
+      return await routeAvecGesteIdempotent({ cle: cleGesteRecue(corps.cleIdempotence), action: 'annuaire:depart', auteur },
+        async () => Response.json(await gesteDeBien(action, corps, auteur), { headers: ENTETES }));
+    }
+    if (action === 'ajouter-proprietaire' || action === 'remplacer-proprietaire' || action === 'ajouter-occupant') {
       return Response.json(await gesteDeBien(action, corps, auteur), { headers: ENTETES });
     }
     return mauvaiseDemande();

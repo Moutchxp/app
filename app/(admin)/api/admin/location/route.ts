@@ -613,6 +613,15 @@ async function postLocation(request: Request): Promise<Response> {
     return Response.json(x, { headers: ENTETES });
   };
   const incomplet = (): Response => Response.json({ etat: 'refus', motif: 'Demande incomplète.' }, { status: 400, headers: ENTETES });
+  /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC pour TOUS les gestes de cette route qui ENVOIENT un mail — « gardée par la même garde d'idempotence que
+     le composeur ». L'écran fabrique la clé à chaque clic et la renvoie telle quelle à chaque tentative de sa reprise (5 s, 15 s, 30 s… quand le serveur
+     n'a pas répondu) ; `gardeMail` la pose AVANT le geste (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne refait RIEN — ni écriture, ni mail — et
+     rend la réponse de la première fois (`deja: true`). Posée APRÈS les contrôles de la saisie (un refus 400 ne pose pas de clé), autour de l'écriture ET
+     de ses mails. Sans clé (un écran d'avant, un geste sans mail) : exactement le geste d'avant. Gestes gardés : la relance d'invitation, la pré-visite
+     (programmer, déplacer, réaffecter, compte rendu, refus, lien du compte rendu), l'état des lieux de sortie (planifier, déplacer, confier, valider),
+     le préavis, la sortie des locataires, les sorties et retours du portefeuille, la création d'un bien et des locataires (mail du mandat), le digicode. */
+  const cleGeste = cleGesteRecue(corps.cleIdempotence);
+  const gardeMail = (faire: () => Promise<Response>): Promise<Response> => routeAvecGesteIdempotent({ cle: cleGeste, action: `location:${action}`, auteur }, faire);
   /** 🔴 Arno (18/11/2026) — l'heure de début ou de fin d'un rendez-vous hors des minutes du réglage : refus (400), rien n'est écrit. */
   const refusMinutes = async (c: Record<string, unknown>): Promise<Response | null> => {
     // préavis de TEST : le bouton existant « Dans 2 minutes » pose une minute quelconque — accepté pour un test, et pour lui seul
@@ -649,9 +658,16 @@ async function postLocation(request: Request): Promise<Response> {
       const r = await refuserRattachement(corps, auteur);
       return Response.json(r.ok ? { etat: 'ok', data: { memorise: r.memorise } } : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
     }
-    if (action === 'digicode-apercu-envoi' || action === 'digicode-planifier-envoyer') {
-      const r = action === 'digicode-apercu-envoi' ? await apercuChangement(corps) : await planifierEtPrevenir(corps, auteur);
+    if (action === 'digicode-apercu-envoi') {
+      const r = await apercuChangement(corps);
       return Response.json(r.ok ? { etat: 'ok', data: r.data } : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
+    }
+    // 🔴🔴 (17/12/2026) le changement de digicode PRÉVIENT les locataires et les propriétaires : une clé par clic
+    if (action === 'digicode-planifier-envoyer') {
+      return await gardeMail(async () => {
+        const r = await planifierEtPrevenir(corps, auteur);
+        return Response.json(r.ok ? { etat: 'ok', data: r.data } : { etat: 'refus', motif: r.motif }, { headers: ENTETES });
+      });
     }
     const geste = gesteDeLAction(action);
     if (geste !== null) return Response.json(reponseGesteDigicode(await gesteDigicodeCopro(corps, geste, auteur, 'fiche_bien')), { headers: ENTETES });
@@ -661,7 +677,8 @@ async function postLocation(request: Request): Promise<Response> {
       case 'creer-preavis-test': {
         const admin = await exigerAdministrateur(request);
         if ('refus' in admin) return admin.refus;
-        return repondre(await creerPreavisTest(auteur));
+        // 🔴🔴 (17/12/2026) le préavis de test envoie ses mails (au créateur) : une clé par clic — un clic n'en crée jamais deux
+        return await gardeMail(async () => repondre(await creerPreavisTest(auteur)));
       }
       case 'supprimer-preavis-test': {
         const admin = await exigerAdministrateur(request);
@@ -724,17 +741,17 @@ async function postLocation(request: Request): Promise<Response> {
         // « Détacher » / « Rattacher » une annexe (Arno, 18/10/2026) : une marque ; le lien parent n'est jamais touché.
         if (id === null) return incomplet();
         return repondre(await detacherAnnexe(id, corps.detacher === true, auteur));
-      case 'creer-bien': {
+      case 'creer-bien': return await gardeMail(async () => {
         const r = await creerBienVerifie(saisieBienDuCorps(corps), auteur);
         // Nouveau mandat de gestion : un mail SEULEMENT si un des propriétaires est « en gestion = Oui » (Arno, 18/10/2026).
         // Arno (21/10/2026, 404) : le dossier Drive du bien, créé dans l'arbre de son statut, APRÈS l'enregistrement.
         return repondre(await avecDossierDrive(await avecMail(r, r.etat !== 'ok' ? null : {
           sens: 'entree', proprietaireId: null, lotIds: [r.data.logementId, ...r.data.annexes], origine: null, exigerEnGestion: true, creation: true }, { auteur, tuile: 'Location' }),
           r.etat === 'ok' ? r.data.logementId : null, auteur.libelle));
-      }
+      });
       // 🔴🔴 Arno (18/11/2026, « Mandat par bien », 3) — « Souhaitez-vous créer un bien immédiatement ? » Oui : les fiches des cartes ET le bien, UN seul
       // enregistrement, tout ou rien ; les mêmes suites que « Nouveau bien » (le mail « nouveau mandat », le dossier Drive), après.
-      case 'creer-proprietaires-et-bien': {
+      case 'creer-proprietaires-et-bien': return await gardeMail(async () => {
         const pr = (corps.proprietaires ?? {}) as Record<string, unknown>;
         const r = await creerProprietairesEtBien({
           cartes: Array.isArray(pr.cartes) ? (pr.cartes as ContactSaisi[]).slice(0, 12) : [],
@@ -744,13 +761,13 @@ async function postLocation(request: Request): Promise<Response> {
         return repondre(await avecDossierDrive(await avecMail(r, r.etat !== 'ok' ? null : {
           sens: 'entree', proprietaireId: null, lotIds: [r.data.logementId, ...r.data.annexes], origine: null, exigerEnGestion: true, creation: true }, { auteur, tuile: 'Location' }),
           r.etat === 'ok' ? r.data.logementId : null, auteur.libelle));
-      }
+      });
       case 'ajouter-contact-syndic': {
         const syndicId = identifiant(corps.syndicId);
         if (syndicId === null || corps.contact === null || typeof corps.contact !== 'object') return incomplet();
         return repondre(await ajouterContactSyndic(syndicId, corps.contact as NouveauContactSyndic, auteur));
       }
-      case 'creer-locataires': {
+      case 'creer-locataires': return await gardeMail(async () => {
         const r = await creerLocatairesSurBien({
           cartes: Array.isArray(corps.cartes) ? (corps.cartes as ContactSaisi[]).slice(0, 12) : [],
           existants: Array.isArray(corps.existants) ? (corps.existants as unknown[]).map(identifiant).filter((x): x is number => x !== null).slice(0, 12) : [],
@@ -776,7 +793,7 @@ async function postLocation(request: Request): Promise<Response> {
         const m = await mailApresPremierLocataire([...(lot === null ? [] : [lot]), ...(Array.isArray(corps.lotIds) ? (corps.lotIds as unknown[]).map(identifiant).filter((x): x is number => x !== null).slice(0, 30) : [])],
           { auteur, tuile: 'Location' });
         return repondre(m.ignore === true ? r : { ...r, mail: { envoye: m.envoye, ignore: false, motif: m.motif, destinataires: m.destinataires, objet: m.objet } });
-      }
+      });
       case 'marquer-bail-en-place': {
         // 🔴 Arno (26/10/2026, 430) — le bail créé est celui du LOCATAIRE EN PLACE à la prise en gestion (jamais un bail signé par l'agence).
         const bail = identifiant(corps.bailId);
@@ -801,23 +818,28 @@ async function postLocation(request: Request): Promise<Response> {
         if (quoi === null || id === null) return incomplet();
         // Arno (18/10/2026) : un mail de confirmation à chaque sortie / retour d'un propriétaire ou d'un bien (jamais bloquant).
         const ctx = { auteur, tuile: 'Location' as const };
-        if (action === 'sortir') {
-          const r = await sortirDuPortefeuille(quoi, id, auteur, { confirmeOccupation: corps.confirmeOccupation === true, origine: corps.origine });
+        const idQuoi = id;
+        return await gardeMail(async () => {
+          if (action === 'sortir') {
+            const r = await sortirDuPortefeuille(quoi, idQuoi, auteur, { confirmeOccupation: corps.confirmeOccupation === true, origine: corps.origine });
+            return repondre(await avecMail(r, quoi === 'locataire' || r.etat !== 'ok' ? null : {
+              sens: 'sortie', proprietaireId: quoi === 'proprietaire' ? idQuoi : null, lotIds: r.data.lots ?? [],
+              origine: quoi === 'proprietaire' ? verifierOrigine(corps.origine) : null }, ctx));
+          }
+          const r = await reactiverDansPortefeuille(quoi, idQuoi, auteur);
           return repondre(await avecMail(r, quoi === 'locataire' || r.etat !== 'ok' ? null : {
-            sens: 'sortie', proprietaireId: quoi === 'proprietaire' ? id : null, lotIds: r.data.lots ?? [],
-            origine: quoi === 'proprietaire' ? verifierOrigine(corps.origine) : null }, ctx));
-        }
-        const r = await reactiverDansPortefeuille(quoi, id, auteur);
-        return repondre(await avecMail(r, quoi === 'locataire' || r.etat !== 'ok' ? null : {
-          sens: 'entree', reactivation: true, proprietaireId: quoi === 'proprietaire' ? id : null, lotIds: r.data.lots ?? [], origine: null }, ctx));
+            sens: 'entree', reactivation: true, proprietaireId: quoi === 'proprietaire' ? idQuoi : null, lotIds: r.data.lots ?? [], origine: null }, ctx));
+        });
       }
       case 'sortir-biens': {
         const proprietaire = identifiant(corps.proprietaireId);
         if (proprietaire === null) return incomplet();
         const lots = Array.isArray(corps.lotIds) ? (corps.lotIds as unknown[]).map(identifiant).filter((x): x is number => x !== null).slice(0, 200) : [];
-        const r = await sortirBiensDuPortefeuille(proprietaire, lots, auteur, { confirmeOccupation: corps.confirmeOccupation === true, origine: corps.origine });
-        return repondre(await avecMail(r, r.etat !== 'ok' ? null : {
-          sens: 'sortie', proprietaireId: proprietaire, lotIds: r.data.lots ?? [], origine: verifierOrigine(corps.origine) }, { auteur, tuile: 'Location' }));
+        return await gardeMail(async () => {
+          const r = await sortirBiensDuPortefeuille(proprietaire, lots, auteur, { confirmeOccupation: corps.confirmeOccupation === true, origine: corps.origine });
+          return repondre(await avecMail(r, r.etat !== 'ok' ? null : {
+            sens: 'sortie', proprietaireId: proprietaire, lotIds: r.data.lots ?? [], origine: verifierOrigine(corps.origine) }, { auteur, tuile: 'Location' }));
+        });
       }
       case 'sortie-locataires': {
         // 🔴 DÉCISION D'ARNO DU 18/10/2026 : la sortie OFFICIELLE est validée par un utilisateur de la GESTION — droit RELU EN BASE
@@ -837,24 +859,26 @@ async function postLocation(request: Request): Promise<Response> {
           const a = await apercuMailsSortie(occ, auteur, { sortants, date: corps.date, retouches: rtS.retouches });
           if (a.etat === 'refus') return Response.json(a, { status: 400, headers: ENTETES });
         }
-        const r = await enregistrerSortie({ occupationId: occ, sortants, date: corps.date }, auteur);
-        if (r.etat !== 'ok') return repondre(r);
-        // 🔴 Arno (06/11/2026) — « Enregistrer » seul (`envoyerMails: false`) : la sortie, et AUCUN mail (ni compte rendu interne, ni partenaires).
-        //    Absent : comme avant (les mails partent).
-        if (corps.envoyerMails === false) {
+        return await gardeMail(async () => {
+          const r = await enregistrerSortie({ occupationId: occ, sortants, date: corps.date }, auteur);
+          if (r.etat !== 'ok') return repondre(r);
+          // 🔴 Arno (06/11/2026) — « Enregistrer » seul (`envoyerMails: false`) : la sortie, et AUCUN mail (ni compte rendu interne, ni partenaires).
+          //    Absent : comme avant (les mails partent).
+          if (corps.envoyerMails === false) {
+            return repondre({ etat: 'ok', data: { date: r.data.date, vacant: r.data.vacant, restants: r.data.restants,
+              ...((r.data.reintegrations ?? []).length > 0 ? { reintegrations: r.data.reintegrations } : {}) }, sansMail: true });
+          }
+          const m = await notifierSortie(r.data, auteur);
+          // Arno (05/11/2026) — PUIS le mail d'information à ADHOC (bien en gestion seulement) ; le compte rendu ci-dessus reste tel quel.
+          // 🔴 Arno (05/11/2026, 460) — la liste « Sorties » ; la case « Informer nos partenaires » décochée : aucun mail partenaire.
+          // 🔴 Arno (06/11/2026) — « Enregistrer et envoyer les mails » (`envoyerMails: true`) : le mail de départ aux locataires, PUIS le mail aux
+          //    partenaires qui en porte la copie complète. Sans `envoyerMails` (comme avant) : le mail aux partenaires seul.
+          const adhoc = corps.envoyerMails === true ? await envoyerMailsSortie(r.data, auteur, {}, corps.informerPartenaires !== false, rtS.retouches)
+            : await envoyerMailSortieAdhoc(r.data, auteur, {}, corps.informerPartenaires !== false);
           return repondre({ etat: 'ok', data: { date: r.data.date, vacant: r.data.vacant, restants: r.data.restants,
-            ...((r.data.reintegrations ?? []).length > 0 ? { reintegrations: r.data.reintegrations } : {}) }, sansMail: true });
-        }
-        const m = await notifierSortie(r.data, auteur);
-        // Arno (05/11/2026) — PUIS le mail d'information à ADHOC (bien en gestion seulement) ; le compte rendu ci-dessus reste tel quel.
-        // 🔴 Arno (05/11/2026, 460) — la liste « Sorties » ; la case « Informer nos partenaires » décochée : aucun mail partenaire.
-        // 🔴 Arno (06/11/2026) — « Enregistrer et envoyer les mails » (`envoyerMails: true`) : le mail de départ aux locataires, PUIS le mail aux
-        //    partenaires qui en porte la copie complète. Sans `envoyerMails` (comme avant) : le mail aux partenaires seul.
-        const adhoc = corps.envoyerMails === true ? await envoyerMailsSortie(r.data, auteur, {}, corps.informerPartenaires !== false, rtS.retouches)
-          : await envoyerMailSortieAdhoc(r.data, auteur, {}, corps.informerPartenaires !== false);
-        return repondre({ etat: 'ok', data: { date: r.data.date, vacant: r.data.vacant, restants: r.data.restants,
-          ...((r.data.reintegrations ?? []).length > 0 ? { reintegrations: r.data.reintegrations } : {}) }, mail: { envoye: m.envoye, ignore: false, motif: m.motif, destinataires: m.destinataires, objet: m.objet, ...(m.texte !== undefined ? { texte: m.texte } : {}) },
-          adhoc: adhoc.etat === 'ok' ? { etat: 'ok', envois: adhoc.envois } : { etat: adhoc.etat, motif: adhoc.motif } });
+            ...((r.data.reintegrations ?? []).length > 0 ? { reintegrations: r.data.reintegrations } : {}) }, mail: { envoye: m.envoye, ignore: false, motif: m.motif, destinataires: m.destinataires, objet: m.objet, ...(m.texte !== undefined ? { texte: m.texte } : {}) },
+            adhoc: adhoc.etat === 'ok' ? { etat: 'ok', envois: adhoc.envois } : { etat: adhoc.etat, motif: adhoc.motif } });
+        });
       }
       // 🔴 Arno (11/11/2026, lot 4) — « Valider l'état des lieux de sortie » (ligne de préavis) : l'aperçu (LECTURE : rien n'est écrit, rien ne
       //    part) puis la validation. Comme `sortie-locataires` : réservée à un utilisateur de la GESTION, droit RELU EN BASE.
@@ -868,7 +892,9 @@ async function postLocation(request: Request): Promise<Response> {
         // 🔴🔴 (Arno, 25/11/2026, 23h12) la demande est construite par le dépôt (chaque champ de la fenêtre transmis, épreuve à l'appui) : avant, le
         //    montant des 20 % et le texte modifié des propriétaires étaient perdus ici
         const demande = demandeValidationDuCorps(corps as Record<string, unknown>, occ, idsOccupations);
-        return repondre(action === 'apercu-validation-sortie' ? await apercuValidationSortie(demande, auteur) : await validerSortieEdls(demande, auteur));
+        if (action === 'apercu-validation-sortie') return repondre(await apercuValidationSortie(demande, auteur));
+        // 🔴🔴 (17/12/2026) la validation ÉCRIT et ENVOIE (locataires, propriétaires, partenaires) : une clé par clic
+        return await gardeMail(async () => repondre(await validerSortieEdls(demande, auteur)));
       }
       case 'corriger-sortie-locataires':
       case 'annuler-sortie-locataires': {
@@ -886,8 +912,8 @@ async function postLocation(request: Request): Promise<Response> {
         // 🔴 Arno (10/11/2026) — le texte modifié dans le récapitulatif : parties modifiables seulement, sinon REFUS (rien n'est enregistré).
         const rt = lireRetouches(corps.retouches, SORTES_MODIFIABLES_PREAVIS);
         if (!rt.ok) return Response.json({ etat: 'refus', motif: rt.motif }, { status: 400, headers: ENTETES });
-        return repondre(await enregistrerPreavisAvecMails({ occupationIds: occs, recuLe: corps.recuLe, choix: lireChoix(corps.choix), motif: corps.motif, retouches: rt.retouches },
-          auteur, corps.envoyerMails === true, {}, corps.informerPartenaires !== false));
+        return await gardeMail(async () => repondre(await enregistrerPreavisAvecMails({ occupationIds: occs, recuLe: corps.recuLe, choix: lireChoix(corps.choix), motif: corps.motif, retouches: rt.retouches },
+          auteur, corps.envoyerMails === true, {}, corps.informerPartenaires !== false)));
       }
       // 🔴 Arno (06/11/2026) — l'aperçu des mails d'une sortie (LECTURE : rien n'est écrit, rien ne part), pour le récapitulatif avant « Confirmer ».
       case 'apercu-sortie': {
@@ -965,29 +991,31 @@ async function postLocation(request: Request): Promise<Response> {
         // 🔴 Arno (18/11/2026, 2e lot) — « Envoyer l'invitation aux locataires : Oui / Non » : obligatoire pour fixer ou déplacer (aucun défaut).
         const choixEdls = lireChoixLocataires(corps.locataires);
         if (action !== 'reattribuer-edls' && choixEdls === null) return Response.json({ etat: 'refus', motif: MOTIF_CHOIX_LOCATAIRES, champ: 'locataires' }, { status: 400, headers: ENTETES });
-        const r = action === 'planifier-edls'
-          ? await planifierEdls({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin), confieA, commentaire: typeof corps.commentaire === 'string' ? corps.commentaire : null }, auteur)
-          : action === 'deplacer-edls'
-            ? await deplacerEdls({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin), confieA,
-              // 🔴 Arno (27/11/2026, 21h19) — « Modifier le RDV » : le commentaire (absent : inchangé)
-              ...(typeof corps.commentaire === 'string' ? { commentaire: corps.commentaire } : {}) }, auteur)
-            : await reattribuerEdls({ occupationIds: occs, confieA }, auteur);
-        if (r.etat !== 'ok') return repondre(r);
-        // 🔴 Arno (04/12/2026) — les invitations entre collègues partent TOUJOURS (droit d'envoi de la personne qui valide non exigé)
-        const mails: { destinataire: string; etat: string; objet?: string }[] = await envoyerInvitationsCollegues(r.demandes ?? (r.demande ? [r.demande] : []));
-        // 🔴 Arno (04/12/2026) — un collaborateur gardé dont l'invitation n'est jamais partie la reçoit maintenant (planifier : déjà envoyée ci-dessus)
-        if (action !== 'planifier-edls') mails.push(...await renvoyerInvitationsNonParties(r.tacheId, auteur, r.demandes ?? (r.demande ? [r.demande] : [])));
-        const agenda = await synchroniserApresGeste(r.tacheId);
-        // 🔴 Arno (19/11/2026, règle D) — le collaborateur initial retiré par quelqu'un d'autre : prévenu (ancien / nouveau créneau et collaborateur)
-        if (tacheAvantE !== null) await prevenirCollaborateurInitial(tacheAvantE, etatAvantE, auteur);
-        // Le statut de la demande posée (« en attente », ou « acceptée » d'office quand on se la confie) : la ligne change aussitôt.
-        const statut = r.demandes?.[0]?.statut ?? r.demande?.statut ?? null;
-        // 🔴 Arno (18/11/2026, 495) — l'invitation des LOCATAIRES (ou sa modification), avec leurs boutons, si le réglage est allumé ; un échec
-        //    n'annule jamais le geste. « Confier à quelqu'un d'autre » ne change pas la date : aucun nouvel envoi.
-        //    🔴 Arno (18/11/2026) « Non » : aucun mail aux locataires — le rendez-vous est CONFIRMÉ côté locataires (validation à la main, auteur journalisé).
-        if (choixEdls === 'non') await confirmerSansDemande('edl', r.tacheId, occs, auteur);
-        const locataires = action === 'reattribuer-edls' || choixEdls === 'non' ? { envois: [], sansEmail: [] } : await envoyerMailLocatairesEdls(r.tacheId, occs, auteur);
-        return repondre({ etat: 'ok', data: { ...r.data, statut, mails, agenda: agenda.trim(), locataires: locataires.envois, sansEmail: locataires.sansEmail, choixLocataires: choixEdls } });
+        return await gardeMail(async () => {
+          const r = action === 'planifier-edls'
+            ? await planifierEdls({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin), confieA, commentaire: typeof corps.commentaire === 'string' ? corps.commentaire : null }, auteur)
+            : action === 'deplacer-edls'
+              ? await deplacerEdls({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin), confieA,
+                // 🔴 Arno (27/11/2026, 21h19) — « Modifier le RDV » : le commentaire (absent : inchangé)
+                ...(typeof corps.commentaire === 'string' ? { commentaire: corps.commentaire } : {}) }, auteur)
+              : await reattribuerEdls({ occupationIds: occs, confieA }, auteur);
+          if (r.etat !== 'ok') return repondre(r);
+          // 🔴 Arno (04/12/2026) — les invitations entre collègues partent TOUJOURS (droit d'envoi de la personne qui valide non exigé)
+          const mails: { destinataire: string; etat: string; objet?: string }[] = await envoyerInvitationsCollegues(r.demandes ?? (r.demande ? [r.demande] : []));
+          // 🔴 Arno (04/12/2026) — un collaborateur gardé dont l'invitation n'est jamais partie la reçoit maintenant (planifier : déjà envoyée ci-dessus)
+          if (action !== 'planifier-edls') mails.push(...await renvoyerInvitationsNonParties(r.tacheId, auteur, r.demandes ?? (r.demande ? [r.demande] : [])));
+          const agenda = await synchroniserApresGeste(r.tacheId);
+          // 🔴 Arno (19/11/2026, règle D) — le collaborateur initial retiré par quelqu'un d'autre : prévenu (ancien / nouveau créneau et collaborateur)
+          if (tacheAvantE !== null) await prevenirCollaborateurInitial(tacheAvantE, etatAvantE, auteur);
+          // Le statut de la demande posée (« en attente », ou « acceptée » d'office quand on se la confie) : la ligne change aussitôt.
+          const statut = r.demandes?.[0]?.statut ?? r.demande?.statut ?? null;
+          // 🔴 Arno (18/11/2026, 495) — l'invitation des LOCATAIRES (ou sa modification), avec leurs boutons, si le réglage est allumé ; un échec
+          //    n'annule jamais le geste. « Confier à quelqu'un d'autre » ne change pas la date : aucun nouvel envoi.
+          //    🔴 Arno (18/11/2026) « Non » : aucun mail aux locataires — le rendez-vous est CONFIRMÉ côté locataires (validation à la main, auteur journalisé).
+          if (choixEdls === 'non') await confirmerSansDemande('edl', r.tacheId, occs, auteur);
+          const locataires = action === 'reattribuer-edls' || choixEdls === 'non' ? { envois: [], sansEmail: [] } : await envoyerMailLocatairesEdls(r.tacheId, occs, auteur);
+          return repondre({ etat: 'ok', data: { ...r.data, statut, mails, agenda: agenda.trim(), locataires: locataires.envois, sansEmail: locataires.sansEmail, choixLocataires: choixEdls } });
+        });
       }
       // 🔴🔴 Arno (04/12/2026, 552) — la taxe foncière d'un bien : une année saisie, ajoutée ou corrigée (fiche du bien) ; une année existante : confirmation.
       case 'taxe-fonciere-enregistrer': {
@@ -1003,7 +1031,8 @@ async function postLocation(request: Request): Promise<Response> {
         const tacheRdv = identifiant(corps.tacheId);
         const occs = idsOccupations(corps.occupationIds);
         if (sorteRdv === null || tacheRdv === null || occs.length === 0) return incomplet();
-        return repondre(await validerRdvALaMain({ sorte: sorteRdv, tacheId: tacheRdv, occupationIds: occs, annuler: action === 'annuler-validation-rdv-main' }, auteur));
+        // 🔴🔴 (17/12/2026) aucun mail aux locataires, mais le mail INTERNE (rendez-vous confirmé / refusé) part : une clé par clic
+        return await gardeMail(async () => repondre(await validerRdvALaMain({ sorte: sorteRdv, tacheId: tacheRdv, occupationIds: occs, annuler: action === 'annuler-validation-rdv-main' }, auteur)));
       }
       /* ══ 🔴🔴 Arno (06/12/2026) — « RELANCER L'INVITATION » d'un collègue « En attente » ou « Refusé » (l'enveloppe des lignes « confié à … ») :
          LA MÊME invitation renvoyée (même rendez-vous, même invité, même demande), mail « Rappel : … », nouveau lien — l'ancien reste valable.
@@ -1022,8 +1051,9 @@ async function postLocation(request: Request): Promise<Response> {
         /* ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC : « gardée par la même garde d'idempotence que le composeur » ═══════════════════════════════
            L'écran fabrique une clé à CHAQUE clic « Renvoyer » et la renvoie telle quelle à chaque tentative de sa reprise (5 s, 15 s, 30 s… quand le
            serveur n'a pas répondu). Ici la clé est posée AVANT la relance (`gestion_geste_idempotent`, 573) : une clé déjà reçue ne relance RIEN et
-           rend la réponse de la première fois (`deja: true`). Sans clé (un écran d'avant) : exactement le geste d'avant. */
-        return routeAvecGesteIdempotent({ cle: cleGesteRecue(corps.cleIdempotence), action: 'location:relancer-invitation', auteur }, async () => {
+           rend la réponse de la première fois (`deja: true`). Sans clé (un écran d'avant) : exactement le geste d'avant. (La même `garde` que les
+           autres gestes de mail de cette route depuis le 2e lot du 17/12/2026 : action `location:relancer-invitation`, inchangée.) */
+        return await gardeMail(async () => {
           const r = await relancerInvitation({ demandeId: demandeIdR, auteur, rdv: rdvR });
           if (!r.ok) {
             return Response.json({ etat: 'refus', motif: r.motif, data: { cause: r.cause, ...(r.possibleLe !== undefined ? { possibleLe: r.possibleLe } : {}) } }, { status: r.statut, headers: ENTETES });
@@ -1045,12 +1075,12 @@ async function postLocation(request: Request): Promise<Response> {
         return repondre(await apercuRdvPrevisite({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin),
           destinataires: idsOccupations(corps.destinataires), deplacer: corps.deplacer === true, retouches: rt.retouches, locataires: lireChoixLocataires(corps.locataires) }, auteur));
       }
-      case 'envoyer-lien-compte-rendu': {
+      case 'envoyer-lien-compte-rendu': return await gardeMail(async () => {
         // 🔴 Arno (19/11/2026) — « Envoyer maintenant le lien du compte rendu » : le mail de l'heure de début, tout de suite (préavis de test : au
         // créateur seul ; vrai préavis : aux collègues destinataires — l'écran a posé la question)
         const r = await envoyerLienCompteRenduMaintenant(idsOccupations(corps.occupationIds), auteur);
         return r.etat === 'ok' ? repondre({ etat: 'ok', data: { envois: r.envois } }) : Response.json(r, { status: 400, headers: ENTETES });
-      }
+      });
       case 'programmer-previsite':
       case 'deplacer-previsite':
       case 'reaffecter-previsite': {
@@ -1073,25 +1103,27 @@ async function postLocation(request: Request): Promise<Response> {
         // 🔴 Arno (19/11/2026, règle D) — l'état AVANT (pour prévenir le collaborateur initial qu'on lui retire le rendez-vous)
         const tacheAvantP = action === 'programmer-previsite' ? null : await tacheDuRdvPreavis('previsite', occs);
         const etatAvantP = tacheAvantP === null ? null : await etatDuRdv(tacheAvantP);
-        const r = action === 'programmer-previsite'
-          ? await programmerPrevisite({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin), destinataires: idsOccupations(corps.destinataires) }, auteur)
-          : action === 'deplacer-previsite'
-            ? await deplacerPrevisite({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin),
-              ...(corps.destinataires !== undefined ? { destinataires: idsOccupations(corps.destinataires) } : {}) }, auteur)
-            : await reaffecterPrevisite({ occupationIds: occs, destinataires: idsOccupations(corps.destinataires) }, auteur);
-        if (r.etat !== 'ok') return repondre(r);
-        // 🔴 Arno (04/12/2026) — les invitations entre collègues partent TOUJOURS (droit d'envoi de la personne qui valide non exigé)
-        const collegues = await envoyerInvitationsCollegues(r.demandes);
-        // 🔴 Arno (04/12/2026) — un collaborateur gardé dont l'invitation n'est jamais partie la reçoit maintenant (création : déjà envoyée ci-dessus)
-        if (action !== 'programmer-previsite') collegues.push(...await renvoyerInvitationsNonParties(r.data.tacheId, auteur, r.demandes));
-        if (tacheAvantP !== null) await prevenirCollaborateurInitial(tacheAvantP, etatAvantP, auteur);
-        const agenda = await synchroniserApresGeste(r.data.tacheId);
-        // 🔴 Arno (18/11/2026) « Non » : aucun mail aux locataires — le rendez-vous est CONFIRMÉ côté locataires (validation à la main, auteur journalisé).
-        if (choixP === 'non') await confirmerSansDemande('previsite', r.data.tacheId, occs, auteur);
-        const locataires = action === 'reaffecter-previsite' || choixP === 'non' ? { envois: [], sansEmail: [] } : await envoyerMailLocatairesPrevisite(r.data, auteur, {}, rtP.retouches);
-        // 🔴 Arno (14/11/2026, 473) — préavis de TEST : l'invitation de début de pré-visite part À L'HEURE DE DÉBUT (sans attendre la minuterie).
-        if (test !== null && action !== 'reaffecter-previsite' && r.data.rdv) planifierInvitationTest(r.data.rdv);
-        return repondre({ etat: 'ok', data: { rdv: r.data.rdv, ancien: r.data.ancien, collegues, locataires: locataires.envois, sansEmail: locataires.sansEmail, agenda: agenda.trim(), choixLocataires: choixP } });
+        return await gardeMail(async () => {
+          const r = action === 'programmer-previsite'
+            ? await programmerPrevisite({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin), destinataires: idsOccupations(corps.destinataires) }, auteur)
+            : action === 'deplacer-previsite'
+              ? await deplacerPrevisite({ occupationIds: occs, jour: texte(corps.jour), debut: texte(corps.debut), fin: texte(corps.fin),
+                ...(corps.destinataires !== undefined ? { destinataires: idsOccupations(corps.destinataires) } : {}) }, auteur)
+              : await reaffecterPrevisite({ occupationIds: occs, destinataires: idsOccupations(corps.destinataires) }, auteur);
+          if (r.etat !== 'ok') return repondre(r);
+          // 🔴 Arno (04/12/2026) — les invitations entre collègues partent TOUJOURS (droit d'envoi de la personne qui valide non exigé)
+          const collegues = await envoyerInvitationsCollegues(r.demandes);
+          // 🔴 Arno (04/12/2026) — un collaborateur gardé dont l'invitation n'est jamais partie la reçoit maintenant (création : déjà envoyée ci-dessus)
+          if (action !== 'programmer-previsite') collegues.push(...await renvoyerInvitationsNonParties(r.data.tacheId, auteur, r.demandes));
+          if (tacheAvantP !== null) await prevenirCollaborateurInitial(tacheAvantP, etatAvantP, auteur);
+          const agenda = await synchroniserApresGeste(r.data.tacheId);
+          // 🔴 Arno (18/11/2026) « Non » : aucun mail aux locataires — le rendez-vous est CONFIRMÉ côté locataires (validation à la main, auteur journalisé).
+          if (choixP === 'non') await confirmerSansDemande('previsite', r.data.tacheId, occs, auteur);
+          const locataires = action === 'reaffecter-previsite' || choixP === 'non' ? { envois: [], sansEmail: [] } : await envoyerMailLocatairesPrevisite(r.data, auteur, {}, rtP.retouches);
+          // 🔴 Arno (14/11/2026, 473) — préavis de TEST : l'invitation de début de pré-visite part À L'HEURE DE DÉBUT (sans attendre la minuterie).
+          if (test !== null && action !== 'reaffecter-previsite' && r.data.rdv) planifierInvitationTest(r.data.rdv);
+          return repondre({ etat: 'ok', data: { rdv: r.data.rdv, ancien: r.data.ancien, collegues, locataires: locataires.envois, sansEmail: locataires.sansEmail, agenda: agenda.trim(), choixLocataires: choixP } });
+        });
       }
       case 'apercu-compte-rendu-previsite': {
         // 🔴 (16/11/2026) le texte modifié du mail aux propriétaires (seule sorte modifiable de ce récapitulatif)
@@ -1110,9 +1142,9 @@ async function postLocation(request: Request): Promise<Response> {
       case 'compte-rendu-previsite': {
         const rtE = lireRetouches(corps.retouches, [CLE_EDITION_CR_PROPRIETAIRE]);
         if (!rtE.ok) return Response.json({ etat: 'refus', motif: rtE.motif }, { status: 400, headers: ENTETES });
-        return repondre(await envoyerCompteRendu({ occupationIds: idsOccupations(corps.occupationIds), corps: texte(corps.corps), aussiLocataires: corps.aussiLocataires === true, photos: photosDuCorps(corps.photos), vocaux: idsPrises(corps.vocaux),
+        return await gardeMail(async () => repondre(await envoyerCompteRendu({ occupationIds: idsOccupations(corps.occupationIds), corps: texte(corps.corps), aussiLocataires: corps.aussiLocataires === true, photos: photosDuCorps(corps.photos), vocaux: idsPrises(corps.vocaux),
           fichiersVocaux: Array.isArray(corps.fichiersVocaux) ? (corps.fichiersVocaux as unknown[]).slice(0, 40) : undefined, presences: presencesDuCorps(corps.presences),
-          proprietaires: proprietairesDuCorps(corps.proprietaires), retouches: rtE.retouches }, auteur));
+          proprietaires: proprietairesDuCorps(corps.proprietaires), retouches: rtE.retouches }, auteur)));
       }
       // 🔴 Arno (13/11/2026, lot B) — UNE photo du compte rendu : préparée au serveur (format lu dans les octets, réduite, métadonnées et GPS retirés),
       // puis déposée comme les pièces de « Valider la sortie » (stockage objet, jamais le Drive). Rien n'est envoyé.
@@ -1131,12 +1163,12 @@ async function postLocation(request: Request): Promise<Response> {
       }
       case 'apercu-refus-previsite':
         return repondre(await apercuRefus({ occupationIds: idsOccupations(corps.occupationIds), texte: texte(corps.texte) }, auteur));
-      case 'refus-previsite': {
+      case 'refus-previsite': return await gardeMail(async () => {
         // 🔴 Arno (10/11/2026) — un rendez-vous programmé : sa tâche est annulée ; l'agenda Google suit, comme après tout geste sur une tâche.
         const r = await envoyerRefus({ occupationIds: idsOccupations(corps.occupationIds), texte: texte(corps.texte) }, auteur);
         if (r.etat === 'ok' && r.data.tacheAnnulee !== null) await synchroniserApresGeste(r.data.tacheAnnulee);
         return repondre(r);
-      }
+      });
       case 'etat-des-lieux': {
         // La date d'état des lieux de sortie prévu (accueil, 18/10/2026) : saisie, modifiée ou effacée, journalisée.
         const occs = Array.isArray(corps.occupationIds) ? (corps.occupationIds as unknown[]).map(identifiant).filter((x): x is number => x !== null).slice(0, 20) : [];
