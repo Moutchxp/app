@@ -38,7 +38,9 @@
 > § 5.6 et § 6 ; puis à 22h41, la fiche du bien : les compléments du propriétaire dans le bloc « Caractéristiques » (Location et Gestion, recette) —
 > § 3 et § 6 ; puis les 16 et 17/12, les lots consignés au § 3 (compléments, cadre du 20 %, annexes, champs à 16 px, relève et envois, clé par geste,
 > jeton Drive) ; puis le 17/12 à 10h42, la MISE EN PRODUCTION de `11f4a57e` (migrations 570 à 573, lancée par Arno) — § 5.6 et § 6 ; puis le soir
-du 17/12, le lien du « Complément propriétaire » sans durée de vie et fermé après l'envoi, ses deux pages (migration 574, recette) — § 2, § 3 et § 6.
+du 17/12, le lien du « Complément propriétaire » sans durée de vie et fermé après l'envoi, ses deux pages (migration 574, recette) — § 2, § 3 et § 6 ;
+puis, le même soir, les décisions d'Arno sur ce lien : liens des relances ouverts (migration 575), lien masqué dans la copie gardée, téléphone remis,
+deux itests alignés (recette) — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -2667,7 +2669,8 @@ production, pas de push, aucun secret lu ni affiché, aucune donnée existante m
   définitivement » → « n'est plus active », envoi non transmis ; une VRAIE relance pose un lien sans échéance et remplace l'ancien).
 - **Migration 574** : appliquée sur `svav_recette` seulement, après `current_database()`, deux passes (`.captures/complements-fenetres/appliquer-574-recette.txt` ;
   définitions d'avant gardées : `574-fonctions-avant-recette.sql`) ; diff mécanique des 7 fonctions avec leur dernière définition : seule l'échéance
-  diffère. **Répétition pour la production : `.captures/migrations-574/`** (`copier-prod.sh` — `pg_dump` par `sudo -n -u postgres`, aucun secret en
+  diffère. **Répétition pour la production : `.captures/migrations-574/`** — renommée `.captures/migrations-574-575/` au lot suivant, qui l'étend à
+  la 575 et en CORRIGE la vérification des droits (voir ce lot) — (`copier-prod.sh` — `pg_dump` par `sudo -n -u postgres`, aucun secret en
   argument, À ÉPROUVER : la seule différence avec 570-573 —, `epreuve.sh` — 7 fonctions exactement, droits et signatures identiques, aucune table, colonne,
   contrainte ni index touché, aucun lien ouvert dit « expiré », 2e passe, golden —, `effacer-copie-prod.sh`) ; `bash -n` des trois, lectures de l'épreuve
   rejouées sur la recette.
@@ -2689,7 +2692,61 @@ production, pas de push, aucun secret lu ni affiché, aucune donnée existante m
   première réponse) ? Recommandation : oui. ② **Le jeton en clair est gardé en base** dans le texte des mails de demande (`location_complement_mail.texte`,
   historique du bien, depuis la 558 : 3 sur 3 en recette) ; sans échéance, quiconque lit la base ou une sauvegarde peut ouvrir les liens encore ouverts —
   masquer le lien dans la copie gardée (et décider à part des copies déjà gardées) ? Recommandation : masquer. ③ Le téléphone de la gestion n'est plus
-  sur ces deux pages (les mots d'Arno ne le citent pas) : le remettre ?
+  sur ces deux pages (les mots d'Arno ne le citent pas) : le remettre ? → **Répondues par Arno le soir même et codées : lot suivant.**
+
+### 17/12/2026 (soir, 2) — LOT « Lien du complément : décisions d'Arno + deux itests périmés » (recette uniquement, FAIT — à mettre en production avec la 574 et la 575)
+
+Arno a répondu aux trois questions : **« il faudrait le rendre inopérant à partir du moment où il a été utilisé »**. Décisions : ① à une relance, les
+liens des mails précédents RESTENT OUVERTS (plus de page « lien remplacé ») ; la première réponse, par n'importe lequel, les ferme tous ; ② dans la
+copie gardée à l'historique du bien, le lien devient « [lien personnel masqué] » pour les mails envoyés désormais (le mail envoyé garde le vrai lien ;
+les copies déjà enregistrées ne sont PAS réécrites) ; ③ le téléphone de la gestion remis sur les pages « informations transmises » et « demande plus
+active » s'il est renseigné dans Location › Paramètres › Complément propriétaire, sinon l'adresse seule ; ④ les itests `reclassementSansReponse` et
+`envoiProprietaire` mis à jour (rubrique « exercice concerné » retirée le 15/12, `b430960e`), sans rien retirer du code. Règles tenues : recette
+uniquement, aucun ssh, aucune mise en production, pas de push, aucun secret lu ni affiché, aucune donnée existante modifiée (données d'essai nommées).
+- **① `4e5c37fe` feat(location): Garde ouverts les liens des relances (migration 575)** : la relance ne ferme plus le lien précédent. La **575**
+  (additive : aucune table, colonne ni ligne) pose la règle en un seul endroit, `complement_public_lien_ouvert(ferme_le, ferme_motif, demande)` — un lien
+  non fermé, ou « remplacé » par l'ancien code sans réponse arrivée depuis son remplacement — interne (ni PUBLIC ni `svav_complement`) ; les 7 fonctions
+  de la page sont redéfinies (6 appellent la règle ; `complement_public_statut` ne rend plus « remplace » : un remplacé répondu depuis = « déjà reçu », à
+  la date de cette réponse) ; UNE réponse par demande quel que soit le lien (le dépôt verrouille la demande, puis relit le lien). **Les liens déjà
+  « remplacés » redeviennent valables sans réécrire de ligne — en recette : 19 sans réponse depuis, dont 10 sur une demande qui attend encore** ;
+  l'épreuve donnera le chiffre de la production. La page « lien remplacé », son message et `echec_remplace` quittent le code (une base d'avant qui dirait
+  « remplace » : page neutre). Épreuves `liensRelancesOuverts.test.ts` et `.itest.ts` (4, recette, transaction annulée) ; `lienSansDuree.itest.ts`,
+  `reclassementSansReponse.itest.ts`, `identificationBien.itest.ts` alignés.
+- **② `4223e800` feat(location): Masque le lien personnel dans la copie gardée du mail** : `masquerLiensPersonnels` (`historiqueBien.ts` : le lien du
+  formulaire et celui de l'arrêt des rappels, quelle que soit l'adresse ; les liens de l'agence intacts), appelé par `garderMailComplement` ; le mail
+  envoyé n'est pas modifié. Garde : aucun code ni migration postérieure à la 558 ne modifie ni n'efface `location_complement_mail`.
+  `lienMasqueHistorique.test.ts`.
+- **③ `f57b69ef` feat(location): Remet le téléphone de la gestion sur les pages du lien** : `coordonneesGestion` — « … écrivez à gestion@criterimmo.fr
+  ou appelez le 01 23 45 67 89. », l'un et l'autre cliquables — sur « informations transmises », « demande plus active » et l'envoi non transmis (qui dit
+  la même phrase) ; vide : l'adresse seule. La note de l'onglet Paramètres › Complément propriétaire nomme ces pages (ajout, rien retiré).
+  `telephoneGestionPages.test.ts`. Puis **`b1e03ef4` fix(location): Garde le numéro de la gestion sur une seule ligne** : vu à l'écran, le numéro se
+  coupait (« 01 23 45 67 » / « 89 » à 1 280 px sur l'envoi non transmis, de même à 390 px) ; le lien du téléphone ne se coupe plus ; le contrôle à
+  l'écran, rouge sur l'ancien rendu (4 affichages), est vert après.
+- **④ `2aca770e` test(location): Aligne deux itests sur l'exercice retiré le 15/12** : une demande d'avant garde la rubrique mais ne la redemande plus
+  (`['decompteAgo']`) ; le formulaire rendu après un refus ne pose plus l'exercice (la date de l'AGO revient). Verts : 6/6 et 5/5. Dette soldée.
+- **Migration 575** : appliquée sur `svav_recette` seulement, après `current_database()`, deux passes (`.captures/complements-fenetres/appliquer-575-recette.txt` ;
+  définitions d'avant : `575-fonctions-avant-recette.sql`). **Répétition pour la production : `.captures/migrations-574-575/`** (renommée ; rien n'y
+  avait été lancé) — 574 puis 575. **Correction au passage** : la copie est restaurée SANS les droits (`--no-privileges`) ; l'épreuve du lot précédent
+  exigeait « mêmes droits » pour les 7 fonctions que la 574 repose : elle aurait échoué À TORT. Désormais les droits des fonctions touchées sont
+  vérifiés sur l'état visé (les 7 : `svav_complement` seul, PUBLIC retiré ; la règle : personne), ceux des 3 autres fonctions de la page comparés ;
+  l'effet de la 575 est compté (remplacés, répondus, la règle = ouverts + remplacés sans réponse). `bash -n` des trois ; les requêtes nouvelles jouées en
+  lecture sur la recette, toutes justes. Ordre de mise en production : 574, 575, puis le code.
+- **À l'écran** (recette :3000) : propriétaire **500** « _TEST RELANCE LIENS OUVERTS » (courriel `example.invalid`). Un premier passage s'est arrêté à la
+  relance (hors serveur, la page sécurisée se dit « en service » par `DATABASE_URL_COMPLEMENT`) après avoir créé les demandes **454-456** sans en garder
+  les jetons : classées « Autre motif : essai _TEST interrompu, liens non gardés » (aucune relance automatique n'en partira). Puis **457** (créée, VRAIE
+  relance : 2 liens ouverts ; réponse par le PREMIER → les deux fermés, la demande complète), **458** (classée par l'agence), **459** (formulaire ouvert,
+  classée, puis envoi → non transmis). `L2-ecran.mjs` : **179 contrôles OK** (1 280 et 390 px, clair et sombre) ; banc du téléphone (vraies fonctions de
+  rendu, numéro fictif : la recette n'a AUCUN téléphone réglé, et ses réglages ne sont pas touchés) : **73 OK** après le correctif. Point ② vérifié EN
+  BASE (une demande sans bien n'a pas d'historique à l'écran) : 4 copies gardées, « [lien personnel masqué] » ×2 chacune, aucun jeton ; les mails partis
+  gardent le vrai lien. Captures `.captures/complements-fenetres/L2-*.png`. **3 mails** partis par la recette, vers @sansvisavis.com (redirigés) :
+  l'accusé et le récapitulatif de 457, l'alerte d'échec de 459.
+- **Contrôles** : `npm test` ENTIER vert avant chaque commit — au dernier, **2 272 fichiers, 32 733 tests, 21 ignorés** (130 s, `tsc` compris) ;
+  golden **11/11** (`pipeline.itest.ts`, base de développement) ; `npm run verif:build` ✅ (Turbopack 53 s, webpack 79 s ; migrations : 564 appliquées
+  sur une base vide, 573-574-575 rejouées ; `.captures/verif-build/2026-12-17-1918-*`) ; preuve de construction `/admin/login` 200 sans erreur ; itests
+  nommés : `liensRelancesOuverts` 4/4, `lienSansDuree` 5/5, `identificationBien` 4/4, `reclassementSansReponse` 6/6, `envoiProprietaire` 5/5 — comptes de
+  la recette identiques avant et après chaque passage. Le Mac est resté éveillé (`caffeinate -i`), sur secteur, capot ouvert.
+- **À dire à Arno** : la 575 rouvre en production les liens « remplacés » sans réponse depuis (le chiffre exact : `epreuve.sh`, § 2 « liens
+  « remplacés » ») — c'est la décision appliquée aux liens déjà envoyés ; les relancer ou les classer reste possible comme avant.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -3058,6 +3115,16 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 ---
 
 ## 6. État courant & prochaine action
+
+### Dépôt (17/12/2026, soir, 2)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit les 5 commits du lot « décisions d'Arno sur le lien du complément »
+  (§ 3, « 17/12/2026 (soir, 2) ») : `4e5c37fe`, `4223e800`, `f57b69ef`, `2aca770e`, `b1e03ef4` — eux-mêmes après le lot « lien sans durée de vie » et sa
+  passation (`f7f6d018`, `7889fe98`, `64f07882`, `22feb12d`, `237ab64b`). `origin/main` = **`7312700d`** (poussé par Arno) : **11 commits en avance,
+  NON poussés**. La **574 et la 575** sont appliquées en recette seulement ; la production est à la 573 ; **prochain numéro libre : 576**.
+- **À mettre en production ensemble** : 574, 575, puis le code. Répétition prête pour Arno : `.captures/migrations-574-575/` (`copier-prod.sh`,
+  `epreuve.sh`, `effacer-copie-prod.sh`).
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
 
 ### Dépôt (17/12/2026, soir)
 
