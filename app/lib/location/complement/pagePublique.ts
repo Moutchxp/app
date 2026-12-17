@@ -6,9 +6,10 @@
  *   · POST /complement/<jeton>         → contrôles (forme, taille, origine, CSRF, piège, liste blanche des champs, types), dépôt, merci ;
  *   · GET  /complement/<jeton>/arret   → « Ne plus recevoir ces rappels ? » : la CONFIRMATION (rien n'est arrêté par le lien du mail ; 🔴 Arno, 05/12/2026 :
  *     les antivirus de messagerie ouvrent les liens) — ce qui manque encore, « Compléter mon dossier maintenant » ; POST (CSRF) → l'arrêt déposé ;
- *     le lien de saisie reste valable jusqu'à son échéance.
- * Tout jeton invalide, expiré, fermé, inconnu ou modifié, toute limite atteinte : LA MÊME page neutre, le même code HTTP (404), la même
- * durée minimale — sans indice sur la cause. Chaque ouverture, chaque envoi et chaque refus sont journalisés (date, IP, agent, résultat).
+ *     le lien de saisie reste valable.
+ * 🔴🔴 (Arno, 17/12/2026) « il ne faudrait pas de durée limite de vie du lien » : un lien n'a plus d'échéance (574) — il sert jusqu'à l'envoi du propriétaire.
+ * Tout jeton invalide, inconnu ou modifié : LA MÊME page neutre, le même code HTTP (404), la même durée minimale — sans indice sur la cause (un lien
+ * qui a servi, une demande close, un lien remplacé : leur page). Chaque ouverture, chaque envoi et chaque refus sont journalisés (date, IP, agent, résultat).
  */
 import { sujetVisiteur } from '../../cadence/ip';
 import { descripteur, libelleComplet, validerCommentaire, validerReponse } from './catalogue';
@@ -85,19 +86,19 @@ export const DEPS_PAR_DEFAUT: DepsPage = {
 };
 
 /**
- * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI N'OUVRE PLUS LE FORMULAIRE : « Ce lien n'est plus valide » SEULEMENT pour un lien réellement expiré (ou inconnu) ;
- * un lien qui a servi (la réponse est en base) : la CONFIRMATION, avec sa date — même au rechargement, même rouvert depuis le mail ; trop de tentatives en
- * peu de temps : « réessayez dans quelques minutes » ; (563) la demande close par le service gestion, ou un lien remplacé par une relance : leur page.
- * `envoi` : l'appel vient d'un ENVOI (le propriétaire a validé ses informations) — sur un lien fermé autrement que par sa réponse (close, remplacé,
- * expiré), rien n'est enregistré : il le lit clairement (« Vos informations n'ont pas pu être transmises au service gestion »), l'échec est journalisé et
- * signalé à gestion@. Sans la 561 / la 563 : la page neutre, comme avant.
+ * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI N'OUVRE PLUS LE FORMULAIRE : « Ce lien n'est plus valide » SEULEMENT pour un lien inconnu (🔴🔴 17/12/2026 : un lien n'a
+ * plus d'échéance) ; un lien qui a servi (la réponse est en base) : la CONFIRMATION, avec sa date — même au rechargement, même rouvert depuis le mail ; trop de
+ * tentatives en peu de temps : « réessayez dans quelques minutes » ; (563) la demande close par le service gestion, ou un lien remplacé par une relance : leur page.
+ * `envoi` : l'appel vient d'un ENVOI (le propriétaire a validé ses informations) — sur un lien fermé autrement que par sa réponse (close, remplacé), rien
+ * n'est enregistré : il le lit clairement (« Vos informations n'ont pas pu être transmises au service gestion »), l'échec est journalisé et signalé à
+ * gestion@. Sans la 561 / la 563 : la page neutre, comme avant.
  */
 async function pageLienFerme(deps: DepsPage, empreinte: Buffer, ip: string, envoi?: { agent: string | null }): Promise<Response> {
   const s = deps.statut === undefined ? { etat: 'invalide' as const, recuLe: null } : await deps.statut(empreinte, ip).catch(() => ({ etat: 'invalide' as const, recuLe: null }));
   if (s.etat === 'deja_recu') return html(pageDejaRecu(s.recuLe, await contactDe(deps)), 200);
   if (s.etat === 'limite') return html(pageLimite(await contactDe(deps)), 429);
-  if (envoi !== undefined && (s.etat === 'close' || s.etat === 'remplace' || s.etat === 'expire')) {
-    const raison: EchecEnvoi = s.etat === 'close' ? 'echec_close' : s.etat === 'remplace' ? 'echec_remplace' : 'echec_expire';
+  if (envoi !== undefined && (s.etat === 'close' || s.etat === 'remplace')) {
+    const raison: EchecEnvoi = s.etat === 'close' ? 'echec_close' : 'echec_remplace';
     console.error(`[complement] envoi sur un lien fermé (${raison}) : la réponse n’est pas enregistrée`);
     await deps.journaliser(empreinte, 'envoi', raison, ip, envoi.agent).catch(() => undefined);
     void deps.apresEchec?.().catch(() => undefined);
@@ -111,10 +112,10 @@ const contactDe = async (deps: DepsPage): Promise<ContactGestion | null> => (dep
 
 /**
  * 🔴🔴 (Arno, 15/12/2026) les ÉCHECS d'un envoi (résultats admis par le journal public, 561) — chacun signalé à gestion@ ; (563) les envois sur un lien fermé
- * autrement que par la réponse : la demande close, le lien remplacé, le lien expiré.
+ * autrement que par la réponse : la demande close, le lien remplacé. (🔴🔴 17/12/2026 : plus de lien expiré — la 574 ; le journal public admet encore le mot.)
  */
 export type EchecEnvoi = 'echec_forme' | 'echec_origine' | 'echec_champ' | 'echec_piece' | 'echec_stockage' | 'echec_depot' | 'echec_inattendu'
-  | 'echec_close' | 'echec_remplace' | 'echec_expire';
+  | 'echec_close' | 'echec_remplace';
 
 function html(corps: string, status: number): Response {
   return new Response(corps, { status, headers: entetesPublics() });
@@ -266,7 +267,8 @@ export async function afficher(req: Request, jeton: string, deps: DepsPage = DEP
  * « Il faut un message de validation d'envoi et non un message d'erreur, sauf s'il s'agit d'une vraie erreur ; dans ce cas il faut le dire clairement,
  * indiquer que les informations n'ont pas pu être transmises au service gestion et de nous contacter ou demander un nouveau lien. » (production, demande n° 1,
  * 14/12 22h09 : rien d'enregistré, la page neutre, aucun mail).
- *   · le lien est relu d'ABORD : inconnu, expiré, fermé autrement → la page neutre ; déjà utilisé → la confirmation (avec sa date) ; limite → « réessayez » ;
+ *   · le lien est relu d'ABORD : inconnu → la page neutre ; déjà utilisé → la confirmation (avec sa date) ; demande close, lien remplacé → leur page ;
+ *     limite → « réessayez » ;
  *   · un lien valable et un incident (envoi illisible, origine, champ ou pièce inattendus, stockage, dépôt refusé ou en erreur, exception) → le formulaire
  *     REVIENT avec les saisies, sous le message d'échec et les coordonnées de la gestion ; l'échec est JOURNALISÉ et SIGNALÉ à gestion@ ; rien n'est
  *     consommé : le même lien resservira ;

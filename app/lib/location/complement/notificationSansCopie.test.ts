@@ -30,7 +30,7 @@ vi.mock('./demandeRepo', () => ({
   liensPublics: () => ({ lien: 'https://recette.test/complement/jeton', lienArret: 'https://recette.test/complement/jeton/arret' }),
   lireLot: vi.fn(async () => ({ id: 9, adresse: '3 rue du Port', etat: { famille: 'logement' } })),
   manquesEnBase: vi.fn(async () => new Set(['idFiscal'])),
-  completerIdentite: vi.fn(), VALIDITE_JOURS: 30,
+  completerIdentite: vi.fn(),
 }));
 vi.mock('./publicRepo', () => ({ complementDisponible: () => true }));
 vi.mock('../../gestion/config', () => ({ chargerConfigGestion: async () => ({ adresseGestion: 'gestion@criterimmo.fr' }) }));

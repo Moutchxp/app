@@ -25,12 +25,12 @@ import { DPE_NON_SOUMIS } from '../bienComplet';
 import { momentParis } from '../alerteVingt';
 import { coproprieteNon, descripteur, estRetiree, libelleComplet, lireCleAnnexe, SUFFIXE_AUCUN, validerCommentaire, validerReponse, VALEUR_AUCUN, type AdresseSaisie, type ValeurNormalisee } from './catalogue';
 import { sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
-import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase, VALIDITE_JOURS } from './demandeRepo';
+import { completerIdentite, journaliser, liensPublics, lireLot, manquesEnBase } from './demandeRepo';
 import type { IssueClassement, SorteClassement } from './boiteGestionRepo';
 import { identificationDuBien, noterBienPublic } from './identificationBienRepo';
 import { ecrireAnnexe } from './annexesRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
-import { genererJeton } from './jeton';
+import { genererJeton, SQL_SANS_ECHEANCE } from './jeton';
 import { destinatairesNotification, htmlDemande, mailAccuse, mailNotification, notificationRemplaceeParRecapitulatif, objetDemande, texteDemande,
   type DonneesNotification } from './mails';
 import { complementDisponible } from './publicRepo';
@@ -257,7 +257,7 @@ async function traiterUneReponse(reponseId: number, deps: DepsTraitement): Promi
     const d = dl[0]!;
     if (rep.sorte === 'arret') {
       // 🔴🔴 (Arno, 05/12/2026) l'arrêt CONFIRMÉ par le propriétaire : plus aucune relance (la date le dit, `rappels_refuses_le`) ; « Relances annulées par le
-      //    propriétaire » ; le lien de saisie RESTE valable jusqu'à son échéance (il peut encore compléter). Un second arrêt ne change rien (ni re-notification).
+      //    propriétaire » ; le lien de saisie RESTE valable (il peut encore compléter ; 17/12/2026 : sans échéance). Un second arrêt ne change rien (ni re-notification).
       const { rows: fait } = await q<{ id: string }>(`UPDATE location_complement_demande SET statut = 'arretee', motif_arret = 'refus_relances', relances_actives = false,
           prochaine_relance_le = NULL, clos_le = now(), rappels_refuses_le = coalesce(rappels_refuses_le, $2)
         WHERE id = $1 AND statut IN ('en_attente', 'retour_partiel') RETURNING id::text`, [d.id, rep.recu_le]);
@@ -500,8 +500,9 @@ export async function envoyerRelance(demandeId: number, auteur: Auteur, deps: De
   const jetonId = await withTransaction(async (q) => {
     // un NOUVEAU lien : l'ancien se ferme (un seul lien valable à la fois)
     await q(`UPDATE location_complement_jeton SET ferme_le = now(), ferme_motif = 'remplace' WHERE demande_id = $1 AND ferme_le IS NULL`, [d.id]);
-    const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
-      [d.id, empreinte, VALIDITE_JOURS]);
+    // 🔴🔴 (Arno, 17/12/2026) aucune durée de vie : le nouveau lien sert jusqu'à l'envoi du propriétaire (ou la clôture de la demande)
+    const { rows } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, ${SQL_SANS_ECHEANCE}) RETURNING id::text`,
+      [d.id, empreinte]);
     // la page ne montre plus que ce qui manque encore
     await q(`UPDATE location_complement_demande SET champs = $2::text[] WHERE id = $1`, [d.id, reste]);
     await noterPreRemplissage(q, d.id, preRempli);

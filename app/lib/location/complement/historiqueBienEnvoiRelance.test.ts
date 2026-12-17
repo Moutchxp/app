@@ -37,7 +37,7 @@ vi.mock('./demandeRepo', () => ({
   // 🔴 (15/12/2026) « Redemander » prend le calcul de la création (manques ET proposables) : ici, le seul manque
   demandablesEnBase: vi.fn(async () => new Set(['idFiscal'])),
   lireRythme: () => ({ ok: true, rythme: 2, max: 5 }),
-  completerIdentite: vi.fn(), identites: vi.fn(async () => []), VALIDITE_JOURS: 30,
+  completerIdentite: vi.fn(), identites: vi.fn(async () => []),
 }));
 vi.mock('./publicRepo', () => ({ complementDisponible: () => true }));
 vi.mock('../../gestion/config', () => ({ chargerConfigGestion: async () => ({ adresseGestion: 'gestion@criterimmo.fr' }) }));

@@ -63,8 +63,8 @@ describe('🔴 en recette : l’adresse publique (le tunnel), sinon ce Mac', () 
   });
 });
 
-describe('🔴🔴 un lien expiré, déjà utilisé, inconnu, ou une panne : la page claire en français, jamais une erreur technique', () => {
-  it.each([['expiré ou déjà utilisé (la base ne le rend plus)', { lecture: null }], ['une panne de la base', { panne: true }]] as const)('%s', async (_n, o) => {
+describe('🔴🔴 un lien inconnu, ou une panne : la page claire en français, jamais une erreur technique', () => {
+  it.each([['inconnu (la base ne le rend pas)', { lecture: null }], ['une panne de la base', { panne: true }]] as const)('%s', async (_n, o) => {
     const { jeton } = genererJeton();
     const r = await afficher(new Request(liensPublics(jeton, PROD).lien), jeton, deps(o));
     const html = await r.text();
@@ -78,9 +78,10 @@ describe('🔴🔴 un lien expiré, déjà utilisé, inconnu, ou une panne : la 
     const r = await afficher(new Request('https://authentification.sansvisavis.com/complement/pas-un-jeton'), 'pas-un-jeton', deps());
     expect([r.status, (await r.text()).includes(MESSAGE_NEUTRE)]).toEqual([404, true]);
   });
-  it('les mots : « Ce lien n’est plus valide. Contactez votre gestionnaire. », et pourquoi', () => {
+  it('les mots : « Ce lien n’est plus valide. Contactez votre gestionnaire. », et quoi faire — 🔴🔴 (Arno, 17/12/2026) jamais une durée ni « expiré »', () => {
     expect(MESSAGE_NEUTRE).toBe('Ce lien n’est plus valide. Contactez votre gestionnaire.');
-    expect(AIDE_NEUTRE).toContain('Il a expiré, ou il a déjà servi');
+    expect(AIDE_NEUTRE).toBe('Pour transmettre des informations, votre gestionnaire peut vous envoyer un nouveau lien.');
+    expect(`${MESSAGE_NEUTRE} ${AIDE_NEUTRE}`).not.toMatch(/expir|jours|durée|échéance/i);
   });
 });
 

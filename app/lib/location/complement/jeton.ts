@@ -12,6 +12,13 @@ import { lireCle } from '../../gestion/coffre';
 
 /** La forme exacte d'un jeton : 43 caractères base64url (32 octets). */
 export const FORME_JETON = /^[A-Za-z0-9_-]{43}$/;
+/**
+ * 🔴🔴 (Arno, 17/12/2026) « il ne faudrait pas de durée limite de vie du lien » : un lien n'a PLUS d'échéance. Il sert tant que le propriétaire n'a pas cliqué
+ * « Envoyer » (sa réponse ferme tous les liens de la demande : usage unique) et que la demande est en cours. La colonne `expire_le` (NOT NULL, plus lue depuis
+ * la migration 574) reçoit « infinity » : même les fonctions publiques d'avant la 574 ne refusent jamais un lien créé ainsi. CE QU'IL Y AVAIT : 30 jours après
+ * le mail (`VALIDITE_JOURS`).
+ */
+export const SQL_SANS_ECHEANCE = `'infinity'::timestamptz`;
 /** La validité d'une page affichée : au-delà, l'envoi est refusé (la page se recharge). */
 export const CSRF_DUREE_MS = 2 * 60 * 60 * 1000;
 

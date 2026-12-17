@@ -20,16 +20,15 @@ export const LIBELLE_ECHEC: Record<EchecEnvoi, string> = {
   // 🔴🔴 (563) un envoi sur un lien fermé autrement que par sa réponse : rien n'est enregistré, et CE lien ne resservira pas
   echec_close: 'la demande avait été close (arrêtée, classée ou complétée) avant son envoi',
   echec_remplace: 'son lien avait été remplacé par un lien plus récent (une relance) avant son envoi',
-  echec_expire: 'son lien avait expiré',
+  // 🔴🔴 (Arno, 17/12/2026) plus de lien expiré (aucune durée de vie, migration 574) : « echec_expire » ne s'écrit plus
 };
 export const estEchecEnvoi = (r: string): r is EchecEnvoi => Object.hasOwn(LIBELLE_ECHEC, r);
 /** 🔴🔴 (563) les échecs sur un lien FERMÉ : le propriétaire ne peut pas réessayer avec ce lien. */
-const LIEN_FERME: ReadonlySet<string> = new Set<EchecEnvoi>(['echec_close', 'echec_remplace', 'echec_expire']);
+const LIEN_FERME: ReadonlySet<string> = new Set<EchecEnvoi>(['echec_close', 'echec_remplace']);
 /** Ce que le propriétaire a lu, sur un lien fermé (les mots de `pageNonTransmise`), et ce qui reste à faire. */
 const VU_SUR_LIEN_FERME: Record<string, string> = {
   echec_close: 'Il a lu « Vos informations n’ont pas pu être transmises au service gestion : cette demande a été close, avant votre envoi », avec les coordonnées de la gestion. Rien n’a été enregistré, et ce lien ne resservira pas.',
   echec_remplace: 'Il a lu « Vos informations n’ont pas pu être transmises au service gestion : ce lien a été remplacé par un lien plus récent », et l’invitation à les renvoyer avec le lien de notre dernier message. Rien n’a été enregistré.',
-  echec_expire: 'Il a lu « Vos informations n’ont pas pu être transmises au service gestion : ce lien n’est plus valide, il a expiré », avec les coordonnées de la gestion. Rien n’a été enregistré, et ce lien ne resservira pas.',
 };
 
 export interface EchecASignaler { journalId: number; le: Date; raison: string }

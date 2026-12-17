@@ -258,10 +258,10 @@ describe('« Ne plus recevoir ces rappels »', () => {
 
 describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai échec se DIT ; « Ce lien n’est plus valide » : seulement un lien expiré ou déjà utilisé', () => {
   const RECU = new Date('2026-12-14T21:15:00Z');
-  function pret(o: { statut?: 'deja_recu' | 'limite' | 'invalide' | 'close' | 'remplace' | 'expire' } = {}) {
+  function pret(o: { statut?: 'deja_recu' | 'limite' | 'invalide' | 'close' | 'remplace' } = {}) {
     const { jeton, empreinte } = genererJeton();
     const f = fausses({ valide: new Set([empreinte.toString('hex')]) });
-    const statut = vi.fn(async () => ({ etat: o.statut ?? 'invalide' as const, recuLe: o.statut === 'deja_recu' || o.statut === 'close' || o.statut === 'remplace' || o.statut === 'expire' ? RECU : null }));
+    const statut = vi.fn(async () => ({ etat: o.statut ?? 'invalide' as const, recuLe: o.statut === 'deja_recu' || o.statut === 'close' || o.statut === 'remplace' ? RECU : null }));
     const contact = vi.fn(async () => ({ telephone: '01 23 45 67 89', email: 'gestion@exemple.test' }));
     const apresEchec = vi.fn(async () => {});
     return { jeton, empreinte, f, csrf: signerCsrf(empreinte, f.maintenant()), deps: { ...f.deps, statut, contact, apresEchec }, statut, apresEchec };
@@ -288,12 +288,10 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     const h = await r.text();
     expect([r.status, h.includes(MESSAGE_LIMITE), h.includes(MESSAGE_NEUTRE)]).toEqual([429, true, false]);
   });
-  it('lien inconnu ou expiré, OUVERT depuis le mail : la page neutre, comme avant (« Ce lien n’est plus valide » : un lien expiré)', async () => {
-    for (const s of ['invalide', 'expire'] as const) {
-      const { jeton, deps } = pret({ statut: s });
-      const r = await afficher(get(`/complement/${jeton}`), jeton, { ...deps, lire: vi.fn(async () => null) });
-      expect([r.status, (await r.text()).includes(MESSAGE_NEUTRE)]).toEqual([404, true]);
-    }
+  it('lien inconnu, OUVERT depuis le mail : la page neutre, comme avant (🔴🔴 17/12/2026 : plus aucun lien « expiré » — la 574)', async () => {
+    const { jeton, deps } = pret({ statut: 'invalide' });
+    const r = await afficher(get(`/complement/${jeton}`), jeton, { ...deps, lire: vi.fn(async () => null) });
+    expect([r.status, (await r.text()).includes(MESSAGE_NEUTRE)]).toEqual([404, true]);
   });
   it('🔴🔴 (563) la demande CLOSE par le service gestion, ou un lien REMPLACÉ par une relance : leur page, avec la date — jamais « Ce lien n’est plus valide »', async () => {
     const close = pret({ statut: 'close' });
@@ -311,16 +309,14 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     expect([close.f.journal, remplace.f.journal].flat().filter((e) => e.startsWith('envoi:'))).toEqual([]);
     expect(close.apresEchec).not.toHaveBeenCalled();
   });
-  it('🔴🔴 (563) LE CAS DU 14/12 : un ENVOI sur un lien fermé (demande close, lien remplacé, lien expiré) — « Vos informations n’ont pas pu être transmises », la raison, quoi faire ; journalisé, signalé ; rien de déposé', async () => {
+  it('🔴🔴 (563) LE CAS DU 14/12 : un ENVOI sur un lien fermé (demande close, lien remplacé) — « Vos informations n’ont pas pu être transmises », la raison, quoi faire ; journalisé, signalé ; rien de déposé', async () => {
     const attendus = {
       close: ['Vos informations n’ont pas pu être transmises au service gestion : cette demande a été close le 14/12/2026 à 22h15, avant votre envoi.',
         'ou demandez un nouveau lien.'],
       remplace: ['Vos informations n’ont pas pu être transmises au service gestion : ce lien a été remplacé le 14/12/2026 à 22h15 par un lien plus récent.',
         'Renvoyez-les avec le lien de notre dernier message, ou contactez'],
-      expire: ['Vos informations n’ont pas pu être transmises au service gestion : ce lien n’est plus valide, il a expiré le 14/12/2026 à 22h15.',
-        'ou demandez un nouveau lien.'],
     } as const;
-    for (const [s, textes] of Object.entries(attendus) as ['close' | 'remplace' | 'expire', readonly string[]][]) {
+    for (const [s, textes] of Object.entries(attendus) as ['close' | 'remplace', readonly string[]][]) {
       const { jeton, csrf, deps, f, apresEchec } = pret({ statut: s });
       const r = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille' }), jeton, { ...deps, lire: vi.fn(async () => null) });
       const h = await r.text();

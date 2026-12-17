@@ -102,7 +102,8 @@ export function texteDemande(d: DonneesMailDemande): string {
     ...p.apres.slice(1).flatMap((x) => [x, '']),
     'Service Gestion — CRITERIMMO', '',
     '—',
-    `Ce lien est personnel : merci de ne pas le transférer. Il reste valable 30 jours. Ne plus recevoir ces rappels : ${d.lienArret ?? '[lien désactivé dans cette copie]'}`,
+    // 🔴🔴 (Arno, 17/12/2026) « il ne faudrait pas de durée limite de vie du lien » : le mail ne mentionne AUCUNE durée (CE QU'IL Y AVAIT : « Il reste valable 30 jours. »)
+    `Ce lien est personnel : merci de ne pas le transférer. Ne plus recevoir ces rappels : ${d.lienArret ?? '[lien désactivé dans cette copie]'}`,
   ].join('\n');
 }
 
@@ -129,7 +130,7 @@ export function htmlDemande(d: DonneesMailDemande, signatureHtml: string): strin
     + bouton
     + p.apres.slice(1).map(para).join('')
     + (signatureHtml.trim() !== '' ? `<div>${signatureHtml}</div>` : para('Service Gestion — CRITERIMMO'))
-    + `<p style="margin:22px 0 0;${POLICE};font-size:12px;line-height:1.5;color:#5c6573">Ce lien est personnel : merci de ne pas le transférer. Il reste valable 30 jours. ${arret}</p>`
+    + `<p style="margin:22px 0 0;${POLICE};font-size:12px;line-height:1.5;color:#5c6573">Ce lien est personnel : merci de ne pas le transférer. ${arret}</p>`
     + '</div>';
 }
 
@@ -206,7 +207,7 @@ export function mailNotification(d: DonneesNotification): { objet: string; texte
   const lignes = [
     d.sorte === 'complete' ? `${d.proprietaire} a répondu à la demande de compléments : tout ce qui était demandé est maintenant rempli.`
       : d.sorte === 'partielle' ? `${d.proprietaire} a répondu à la demande de compléments, mais il manque encore des informations. Les relances sont arrêtées : décidez depuis le suivi s’il faut relancer.`
-        : d.sorte === 'arret' ? `${d.proprietaire} a confirmé l’arrêt des rappels (« Ne plus recevoir ces rappels »). Plus aucune relance ne lui sera envoyée pour cette demande ; son lien reste valable jusqu’à son échéance.`
+        : d.sorte === 'arret' ? `${d.proprietaire} a confirmé l’arrêt des rappels (« Ne plus recevoir ces rappels »). Plus aucune relance ne lui sera envoyée pour cette demande ; son lien reste valable tant qu’il n’a pas envoyé ses informations.`
           : d.sorte === 'refusee' ? `${d.proprietaire} a envoyé une réponse, mais elle n’a pas passé le contrôle interne : rien n’a été recopié dans la fiche. Reprenez contact avec lui (la demande reste ouverte).`
             : `Le mail de la demande de compléments n’a pas pu partir (${d.motif ?? 'adresse rejetée'}). Les relances sont arrêtées.`,
     ...(d.recus.length > 0 ? [`Reçu : ${libelles(d.recus)}.`] : []),

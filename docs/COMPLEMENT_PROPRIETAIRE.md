@@ -276,8 +276,9 @@ Code interne (connexion normale, jamais le rôle public) :
    mail au collaborateur (copie gestion@criterimmo.fr) avec ce qui manque encore et le lien vers le suivi.
 
 Relances : la minuterie du serveur (celle des suivis de la Location, toutes les 5 min), envoi seulement de 9 h à 19 h (heure
-de Paris), jamais le dimanche, au rythme choisi, dans la limite du nombre maximum. Chaque relance prolonge la validité du jeton (30 jours après le dernier mail). Une
-relance après une réponse partielle crée un NOUVEAU jeton. Une adresse rejetée arrête les relances et prévient le collaborateur.
+de Paris), jamais le dimanche, au rythme choisi, dans la limite du nombre maximum. Chaque relance porte un NOUVEAU jeton (l'ancien se
+ferme : « remplacé »). Un lien n'a AUCUNE durée de vie (Arno, 17/12/2026, migration 574 : jusque-là, 30 jours après son mail) : il sert
+jusqu'à l'envoi du propriétaire ou la clôture de la demande. Une adresse rejetée arrête les relances et prévient le collaborateur.
 ```
 
 ### 3.1 Les états d'une demande
@@ -311,7 +312,7 @@ chaque geste est au journal (`location_complement_journal`).
 | Ouvrir l'écran Compléments | `lireSuivi` → `classerDemandesTerminees()` (toutes les demandes) | `completee` sans plus rien à valider → `classee` | ceux encore ouverts : `classee` | `classer` automatique | « close » |
 | La minuterie de la Location (toutes les 5 minutes) | `passeRelancesComplement` → `reclasserDemandesOuvertes()` puis `classerDemandesTerminees()` | plus rien à demander (la fiche a tout) : `completee`, puis `classee` | `completee` | `completee_agence` au nom de « Relances automatiques », puis `classer` automatique | « close » |
 | La création, quand le mail au propriétaire est rejeté | `creerDemande` | `arretee` / `mail_en_erreur`, `clos_le` | `arretee` | `mail_proprietaire`/`echec` | « close » |
-| La durée : 30 jours après la création ou la relance | `VALIDITE_JOURS` (`demandeRepo.ts`), `expire_le` lu par les fonctions publiques (553, 560, 563, 565, 567) | rien n'est écrit | rien n'est écrit : le lien est refusé après la date | les ouvertures suivantes, `invalide` | « Ce lien n'est plus valide » (jamais « close ») |
+| La durée : 30 jours après la création ou la relance — **RETIRÉE le 17/12/2026 (migration 574, ci-dessous)** | `VALIDITE_JOURS` (`demandeRepo.ts`), `expire_le` lu par les fonctions publiques (553, 560, 563, 565, 567) | rien n'est écrit | rien n'est écrit : le lien est refusé après la date | les ouvertures suivantes, `invalide` | « Ce lien n'est plus valide » (jamais « close ») |
 
 Ne ferment rien : « Arrêter les relances » (les relances s'arrêtent, le lien reste valable), « Reprendre les relances », « Modifier les
 informations demandées ». La page « close » vient donc d'un lien fermé `classee`, `completee`, `arretee` (ou `arret`, avant le
@@ -319,6 +320,11 @@ informations demandées ». La page « close » vient donc d'un lien fermé `cla
 Le 17/12/2026 à 12h10, aucun lien de la production n'avait 30 jours (la première demande date du 14/12) : la durée n'y est pour rien. Le
 relevé en lecture seule `.captures/complements-fenetres/0-demande-close-lecture-seule.sh` (à lancer par Arno) dit lequel de ces gestes a
 fermé la demande.
+
+**Décision d'Arno du 17/12/2026 : AUCUNE durée de vie.** Le lien reste valable tant que le propriétaire n'a pas cliqué « Envoyer » ; dès
+l'envoi, il ne permet plus aucune modification (le jeton reste fort et à usage unique). Migration 574 : les sept fonctions publiques ne lisent
+plus `expire_le` (les liens déjà envoyés en profitent, sans qu'aucune ligne soit réécrite) ; le code pose `expire_le = 'infinity'`
+(`SQL_SANS_ECHEANCE`, `jeton.ts`) ; le mail au propriétaire ne mentionne plus aucune durée.
 
 ---
 
@@ -339,7 +345,8 @@ Toutes les tables sont nouvelles ; aucune table existante n'est modifiée.
   - Auteur : `cree_le`, `cree_par`, `cree_par_libelle`, `cree_par_email`, `clos_le`.
 - **`location_complement_jeton`** :
   - `demande_id`, `empreinte bytea` (SHA-256, UNIQUE, jamais le jeton en clair) ;
-  - `cree_le`, `expire_le` (dernier mail + 30 jours) ;
+  - `cree_le`, `expire_le` (plus lue depuis la migration 574 : aucune durée de vie ; « infinity » pour les liens créés depuis le 17/12/2026,
+    30 jours après leur mail avant) ;
   - `ferme_le`, `ferme_motif`.
 - **`location_complement_reponse`** : les réponses EN ATTENTE, déposées par le rôle public.
   - Contenu : `demande_id`, `jeton_id`, `recu_le`, `valeurs jsonb`, `commentaire`, `ip`, `agent`.
@@ -402,7 +409,7 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 | M8 | Rejeu après réponse | Le jeton est fermé à la première réponse, dans la même transaction que le dépôt. Un rejeu reçoit la page neutre. |
 | M9 | CSRF | Champ caché signé (HMAC-SHA-256 du jeton et de l'heure, valable 2 h), contrôle de l'en-tête `Origin` et de `Sec-Fetch-Site`. Aucun cookie de session sur la page publique. |
 | M10 | Robots | Champ piège invisible : rempli, la réponse est ignorée et journalisée. Limite de débit. |
-| M11 | Distinguer « inconnu », « expiré » et « fermé » | Une page unique et neutre (« Ce lien n'est plus valide. Contactez votre gestionnaire. »), avec le même code HTTP (404) et une durée minimale identique, quelle que soit la cause. |
+| M11 | Distinguer « inconnu » et « fermé » | Un lien inconnu ou modifié : une page unique et neutre (« Ce lien n'est plus valide. Contactez votre gestionnaire. »), avec le même code HTTP (404) et une durée minimale identique. Un lien qui a servi, une demande close, un lien remplacé ont leur page (561, 563), sans aucune donnée de la demande. Aucun lien n'expire (574). |
 | M12 | Accès à l'admin depuis la page | Aucun lien vers /admin. Route hors de /admin, sans session. |
 | M13 | Le mail contient des données | Le mail ne liste que les RUBRIQUES à compléter, sans aucune valeur connue. Aucun commentaire interne. La copie au collaborateur porte un lien désactivé. |
 | M14 | Mails réels en recette | En recette, tous les mails partent vers a.jorel@sansvisavis.com (garde de recette existante). L'épreuve vérifie qu'aucune autre adresse n'est servie. |
@@ -417,14 +424,16 @@ Le journal est protégé par un déclencheur : ni UPDATE ni DELETE.
 
 - Il est valide si toutes ces conditions sont vraies :
   - il n'est pas fermé ;
-  - la date du jour est avant `expire_le` ;
-  - la demande est `en_attente` ou `retour_partiel`.
-- Il se ferme :
+  - la demande est `en_attente` ou `retour_partiel` (ou arrêtée par le propriétaire lui-même : « Ne plus recevoir ces rappels »).
+- **Il n'a aucune durée de vie** (Arno, 17/12/2026 : « il ne faudrait pas de durée limite de vie du lien » ; migration 574). Jusque-là, il
+  expirait 30 jours après son mail (`expire_le`, plus lue).
+- Il se ferme (détail, geste par geste : § 3.2) :
   - à la première réponse ;
-  - si la demande est arrêtée, classée ou complétée (y compris quand l'agence a tout rempli elle-même).
-- Le jeton en clair n'étant jamais gardé, **chaque relance porte un NOUVEAU lien**, valable 30 jours après son mail. Les liens
-  des mails précédents restent valables jusqu'à leur propre échéance. La première réponse (ou l'arrêt des rappels) les ferme
-  **tous** dans la même transaction : un ancien mail ne permet jamais un second envoi.
+  - quand une relance en envoie un plus récent (« remplacé ») ;
+  - si la demande est arrêtée (mail rejeté), classée ou complétée (y compris quand l'agence a tout rempli elle-même).
+- Le jeton en clair n'étant jamais gardé, **chaque relance porte un NOUVEAU lien** ; celui du mail précédent se ferme (« remplacé » : sa
+  page renvoie au dernier message). La première réponse ferme **tous** les liens encore ouverts dans la même transaction : un ancien mail
+  ne permet jamais un second envoi.
 - Une relance ne demande que ce qui manque encore : la liste des clés de la demande est réduite à ce qui est vide en base.
 
 ### 6.2 Le recopiage d'une réponse
@@ -568,7 +577,7 @@ Il y a aussi un **raccourci** sur l'accueil de la Location (ligne de raccourcis,
   la salutation et l'adresse du bien) ; rien n'est arrêté par le lien (les antivirus de messagerie ouvrent les liens). S'il manque encore des informations :
   leurs intitulés (fonction `complement_public_manquants`, rôle dédié), la phrase « Un dossier complet nous permet de gérer votre bien plus vite et plus
   sereinement. », « Compléter mon dossier maintenant » (la page de saisie) et « Confirmer l'arrêt des rappels » ; sinon ce seul bouton. L'arrêt : un POST
-  avec CSRF, journalisé (date, IP). Le lien de saisie reste valable jusqu'à son échéance normale.
+  avec CSRF, journalisé (date, IP). Le lien de saisie reste valable (sans échéance depuis le 17/12/2026, migration 574).
 - **Côté agence** : la demande passe « Arrêtée » (motif `refus_relances`) avec la date `rappels_refuses_le` (migration 553, colonne ajoutée ; posée aussi sur les
   arrêts déjà enregistrés). Plus AUCUNE relance ne peut partir vers ce propriétaire pour cette demande (automatique, « Relancer maintenant », « Reprendre »,
   rythme rallumé, « Continuer à demander » : refusés par le serveur, la raison dite) ; les boutons sont grisés, la raison écrite. Compléter, Modifier,

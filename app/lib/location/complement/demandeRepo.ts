@@ -16,7 +16,7 @@ import { emailDeLAuteur } from '../mailPortefeuilleRepo';
 import { clesDemandables, clesDigicodesManquants, descripteur, manquesBien, manquesProprietaire, proposablesDuBien, validerValeur, type AdresseSaisie, type EtatBien } from './catalogue';
 import { digicodesPourBien } from '../../gestion/digicodesBienRepo';
 import { envoyerMailComplement, signatureGestion, type IssueMail, type MailComplement } from './envoi';
-import { genererJeton } from './jeton';
+import { genererJeton, SQL_SANS_ECHEANCE } from './jeton';
 import { noterPreRemplissage, preRemplissageAgo } from './ecartAgoRepo';
 import type { IssueClassement, SorteClassement } from './boiteGestionRepo';
 import { identificationDuBien, noterBienPublic } from './identificationBienRepo';
@@ -34,7 +34,6 @@ import { historiqueTaxeFonciere } from '../taxeFonciereRepo';
 import { derniereTf } from '../taxeFonciere';
 
 export const MOTIF_INDISPONIBLE = 'La page sécurisée des compléments n’est pas en service sur ce serveur (rôle PostgreSQL « svav_complement » à poser, docs/COMPLEMENT_PROPRIETAIRE.md § 9) : aucune demande ne peut être envoyée.';
-export const VALIDITE_JOURS = 30;
 
 export interface IdentiteProprietaire { id: number; nom: string; prenom: string | null; civilite?: string | null; adresse: string | null; telephones: number; emails: string[] }
 
@@ -375,8 +374,9 @@ export async function creerDemande(s: SaisieDemande, auteur: Auteur, deps: DepsD
     for (const c of champs) await q('INSERT INTO location_complement_champ (demande_id, cle) VALUES ($1, $2)', [id, c]);
     await noterPreRemplissage(q, id, preRempli);
     await noterBienPublic(q, id, bien);
-    const { rows: j } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, now() + make_interval(days => $3)) RETURNING id::text`,
-      [id, empreinte, VALIDITE_JOURS]);
+    // 🔴🔴 (Arno, 17/12/2026) aucune durée de vie : le lien sert jusqu'à l'envoi du propriétaire (ou la clôture de la demande)
+    const { rows: j } = await q<{ id: string }>(`INSERT INTO location_complement_jeton (demande_id, empreinte, expire_le) VALUES ($1, $2, ${SQL_SANS_ECHEANCE}) RETURNING id::text`,
+      [id, empreinte]);
     // 🔴 (Arno, 14/12/2026) la provenance : notée seulement pour les deux nouvelles portes (la fin d'une saisie garde son journal d'avant)
     const origine = origineDemande(s.origine);
     await journaliser(q, { demandeId: id, jetonId: Number(j[0]!.id), evenement: 'creation', resultat: 'ok', auteur,

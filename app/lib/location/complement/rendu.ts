@@ -20,13 +20,15 @@ import { ETAGE_MAX, ETAGE_MIN } from '../pasChamp';
 import { ETAGE_RDC, caseJeConfirme, motifConfirmationPage, MOTS_CONFIRMATION, questionConfirmation, sorteConfirmation, SUFFIXE_CONFIRME } from '../saisiesAConfirmer';
 export { CSS_CHAMPS_COMPLEMENT, echapper };
 
-/** Le message de la page neutre — le même pour un jeton inconnu, expiré, fermé, modifié, ou une limite atteinte. */
+/** Le message de la page neutre — le même pour un jeton inconnu ou modifié, une page publique hors service (rien n'est révélé du jeton). */
 export const MESSAGE_NEUTRE = 'Ce lien n’est plus valide. Contactez votre gestionnaire.';
 /**
  * 🔴 (Arno, 14/12/2026, (B)) « lien expiré ou déjà utilisé : page claire en français (« Ce lien n'est plus valide… contactez votre gestionnaire »), jamais
  * une erreur technique » — la même page pour tous les cas (rien n'est révélé du jeton), avec ce qu'il faut savoir.
+ * 🔴🔴 (Arno, 17/12/2026) « il ne faudrait pas de durée limite de vie du lien » : plus aucun lien n'expire (574), et un lien qui a servi a sa page — l'aide ne
+ * dit plus « Il a expiré, ou il a déjà servi » (CE QU'IL Y AVAIT, en tête de cette phrase).
  */
-export const AIDE_NEUTRE = 'Il a expiré, ou il a déjà servi. Pour transmettre des informations, votre gestionnaire peut vous envoyer un nouveau lien.';
+export const AIDE_NEUTRE = 'Pour transmettre des informations, votre gestionnaire peut vous envoyer un nouveau lien.';
 /**
  * 🔴🔴 (Arno, 15/12/2026) « Il faut un message de validation d'envoi et non un message d'erreur, sauf s'il s'agit d'une vraie erreur ; dans ce cas il faut le
  * dire clairement, indiquer que les informations n'ont pas pu être transmises au service gestion et de nous contacter ou demander un nouveau lien. »
@@ -41,7 +43,7 @@ export const MESSAGE_FICHIERS_A_REJOINDRE = 'Joignez de nouveau vos fichiers ava
 export const MESSAGE_LIMITE = 'Trop de tentatives sur ce lien en peu de temps : réessayez dans quelques minutes.';
 export const MESSAGE_LIEN_DEJA_SERVI = 'Ce lien a déjà servi : il n’est plus valide pour un nouvel envoi.';
 /**
- * 🔴🔴 (Arno, 15/12/2026) UN LIEN FERMÉ AUTREMENT QUE PAR LA RÉPONSE DU PROPRIÉTAIRE n'est ni expiré ni « déjà utilisé » : il a SA page, qui dit pourquoi —
+ * 🔴🔴 (Arno, 15/12/2026) UN LIEN FERMÉ AUTREMENT QUE PAR LA RÉPONSE DU PROPRIÉTAIRE n'est pas « déjà utilisé » : il a SA page, qui dit pourquoi —
  * la demande close par le service gestion, ou un lien plus récent envoyé (une relance). Le 14/12 à 22h11:20, un envoi sur un lien que la minuterie venait de
  * fermer a reçu « Ce lien n'est plus valide », et personne n'a été prévenu.
  */
@@ -524,7 +526,7 @@ export function pageDejaRecu(recuLe: Date | null, contact: { telephone: string |
     + `<p>${echapper(MESSAGE_LIEN_DEJA_SERVI)} Pour transmettre d’autres informations, contactez ${contactHtml(contact)}.</p></section>`);
 }
 
-/** 🔴🔴 (Arno, 15/12/2026) trop de tentatives en peu de temps : ce n'est ni une erreur du lien, ni un lien expiré — réessayer. PUR. */
+/** 🔴🔴 (Arno, 15/12/2026) trop de tentatives en peu de temps : ce n'est pas une erreur du lien — réessayer. PUR. */
 export function pageLimite(contact: { telephone: string | null; email: string | null } | null): string {
   return page('Réessayez dans quelques minutes', `<section class="cpl-accueil" data-limite><p class="cpl-neutre">${echapper(MESSAGE_LIMITE)}</p>`
     + `<p>Si cela continue, contactez ${contactHtml(contact)}.</p></section>`);
@@ -545,14 +547,13 @@ export function pageLienRemplace(le: Date | null, contact: { telephone: string |
 }
 
 /**
- * 🔴🔴 (Arno, 15/12/2026) UN ENVOI SUR UN LIEN FERMÉ — la demande close, le lien remplacé ou expiré : la réponse N'EST PAS enregistrée. Le dire clairement,
- * avec la raison et quoi faire (« nous contacter ou demander un nouveau lien ») ; un lien expiré garde ses mots (« Ce lien n'est plus valide »). L'échec est
- * journalisé et signalé à gestion@ (`pagePublique`). PUR.
+ * 🔴🔴 (Arno, 15/12/2026) UN ENVOI SUR UN LIEN FERMÉ — la demande close, le lien remplacé : la réponse N'EST PAS enregistrée. Le dire clairement, avec la
+ * raison et quoi faire (« nous contacter ou demander un nouveau lien »). L'échec est journalisé et signalé à gestion@ (`pagePublique`). (🔴🔴 17/12/2026 : plus
+ * de lien expiré, la 574.) PUR.
  */
-export function pageNonTransmise(cause: 'close' | 'remplace' | 'expire', le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
+export function pageNonTransmise(cause: 'close' | 'remplace', le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
   const raison = cause === 'close' ? `cette demande a été close${depuis(le)}, avant votre envoi`
-    : cause === 'remplace' ? `ce lien a été remplacé${depuis(le)} par un lien plus récent`
-    : `ce lien n’est plus valide, il a expiré${depuis(le)}`;
+    : `ce lien a été remplacé${depuis(le)} par un lien plus récent`;
   const suite = cause === 'remplace' ? `Renvoyez-les avec le lien de notre dernier message, ou contactez ${contactHtml(contact)}.`
     : `Contactez ${contactHtml(contact)}, ou demandez un nouveau lien.`;
   return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="${cause}"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : ${raison}.`)}</p>`
