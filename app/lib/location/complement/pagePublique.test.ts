@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { genererJeton, signerCsrf } from './jeton';
 import { afficher, afficherArret, arreter, DUREE_MINIMALE_MS, envoyer, type DepsPage } from './pagePublique';
 import type { LecturePublique } from './publicRepo';
-import { MESSAGE_DEMANDE_CLOSE, MESSAGE_ECHEC_ENVOI, MESSAGE_LIEN_DEJA_SERVI, MESSAGE_LIEN_REMPLACE, MESSAGE_LIMITE, MESSAGE_MERCI, MESSAGE_NEUTRE,
+import { MESSAGE_DEJA_TRANSMIS, MESSAGE_DEMANDE_INACTIVE, MESSAGE_ECHEC_ENVOI, MESSAGE_LIEN_REMPLACE, MESSAGE_LIMITE, MESSAGE_MERCI, MESSAGE_NEUTRE,
   PHRASE_DOSSIER_COMPLET } from './rendu';
 
 /**
@@ -274,9 +274,10 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     for (const r of [await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille' }), jeton, deps), await afficher(get(`/complement/${jeton}`), jeton, deps)]) {
       const h = await r.text();
       expect(r.status).toBe(200);
-      expect(h).toContain(MESSAGE_MERCI);
-      expect(h).toContain('Elles nous sont parvenues le 14/12/2026 à 22h15.');
-      expect(h).toContain(MESSAGE_LIEN_DEJA_SERVI);
+      // 🔴🔴 (Arno, 17/12/2026) mot pour mot : la date de l'envoi (Paris), l'adresse de la gestion — ni heure, ni téléphone
+      expect(h).toContain(`${MESSAGE_DEJA_TRANSMIS} le 14/12/2026.`);
+      expect(h).toContain('Pour toute modification, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.');
+      expect(h).not.toContain('tel:');
       expect(h).not.toContain(MESSAGE_NEUTRE);
     }
     expect(f.depots).toHaveLength(1); // rien n'est déposé deux fois
@@ -293,13 +294,14 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     const r = await afficher(get(`/complement/${jeton}`), jeton, { ...deps, lire: vi.fn(async () => null) });
     expect([r.status, (await r.text()).includes(MESSAGE_NEUTRE)]).toEqual([404, true]);
   });
-  it('🔴🔴 (563) la demande CLOSE par le service gestion, ou un lien REMPLACÉ par une relance : leur page, avec la date — jamais « Ce lien n’est plus valide »', async () => {
+  it('🔴🔴 (563) la demande FERMÉE par le service gestion, ou un lien REMPLACÉ par une relance : leur page — jamais « Ce lien n’est plus valide »', async () => {
     const close = pret({ statut: 'close' });
     const rc = await afficher(get(`/complement/${close.jeton}`), close.jeton, { ...close.deps, lire: vi.fn(async () => null) });
     const hc = await rc.text();
-    expect([rc.status, hc.includes(MESSAGE_DEMANDE_CLOSE), hc.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
-    expect(hc).toContain('Elle a été close le 14/12/2026 à 22h15.');
-    expect(hc).toContain('<a href="tel:0123456789" data-contact-telephone>01 23 45 67 89</a>');
+    expect([rc.status, hc.includes(MESSAGE_DEMANDE_INACTIVE), hc.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
+    // 🔴🔴 (Arno, 17/12/2026) « … Pour nous transmettre des informations, écrivez à … » — sans date, sans téléphone, sans le mot « close »
+    expect(hc).toContain('Pour nous transmettre des informations, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.');
+    expect(hc.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/14\/12\/2026|tel:|\bclose\b/i); // (le CSS commun porte des dates dans ses commentaires)
     const remplace = pret({ statut: 'remplace' });
     const rr = await afficher(get(`/complement/${remplace.jeton}`), remplace.jeton, { ...remplace.deps, lire: vi.fn(async () => null) });
     const hr = await rr.text();
@@ -311,8 +313,8 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
   });
   it('🔴🔴 (563) LE CAS DU 14/12 : un ENVOI sur un lien fermé (demande close, lien remplacé) — « Vos informations n’ont pas pu être transmises », la raison, quoi faire ; journalisé, signalé ; rien de déposé', async () => {
     const attendus = {
-      close: ['Vos informations n’ont pas pu être transmises au service gestion : cette demande a été close le 14/12/2026 à 22h15, avant votre envoi.',
-        'ou demandez un nouveau lien.'],
+      close: ['Vos informations n’ont pas pu être transmises au service gestion : cette demande n’est plus active.',
+        'Pour nous transmettre des informations, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.'],
       remplace: ['Vos informations n’ont pas pu être transmises au service gestion : ce lien a été remplacé le 14/12/2026 à 22h15 par un lien plus récent.',
         'Renvoyez-les avec le lien de notre dernier message, ou contactez'],
     } as const;
@@ -322,7 +324,8 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
       const h = await r.text();
       expect(r.status).toBe(410);
       for (const t of textes) expect(h).toContain(t);
-      expect(h).toContain(`data-non-transmise="${s}"`);
+      expect(h).toContain(`data-non-transmise="${s === 'close' ? 'demande-inactive' : s}"`);
+      expect(h.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/\bclose\b/i);
       expect(h).not.toContain(MESSAGE_MERCI);
       expect(f.journal).toContain(`envoi:echec_${s}`);
       expect(apresEchec).toHaveBeenCalledTimes(1);
@@ -333,7 +336,7 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     const { jeton, csrf, deps, f, apresEchec } = pret({ statut: 'close' });
     const r = await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille' }), jeton, { ...deps, deposer: vi.fn(async () => 'invalide' as const) });
     const h = await r.text();
-    expect([r.status, h.includes('cette demande a été close le 14/12/2026 à 22h15, avant votre envoi.')]).toEqual([410, true]);
+    expect([r.status, h.includes('Vos informations n’ont pas pu être transmises au service gestion : cette demande n’est plus active.')]).toEqual([410, true]);
     expect(f.journal).toContain('envoi:echec_close');
     expect(apresEchec).toHaveBeenCalledTimes(1);
   });
@@ -363,7 +366,9 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
   it('double clic : le second envoi trouve le lien fermé par le premier — la confirmation, rien de déposé deux fois', async () => {
     const { jeton, csrf, deps, f } = pret({ statut: 'deja_recu' });
     const [a, b] = await Promise.all([envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'A' }), jeton, deps), envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'A' }), jeton, deps)]);
-    expect([(await a.text()).includes(MESSAGE_MERCI), (await b.text()).includes(MESSAGE_MERCI)]).toEqual([true, true]);
+    // le premier : « Merci » ; le second trouve le lien fermé : la page du lien qui a servi (🔴🔴 17/12/2026 : ses mots à elle)
+    const merci = (h: string): boolean => h.includes(MESSAGE_MERCI) || h.includes(MESSAGE_DEJA_TRANSMIS);
+    expect([merci(await a.text()), merci(await b.text())]).toEqual([true, true]);
     expect(f.depots).toHaveLength(1);
   });
 });

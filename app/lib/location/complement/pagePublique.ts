@@ -19,7 +19,7 @@ import { empreinteDe, signerAdresse, signerCsrf, verifierAdresse, verifierCsrf }
 import { bienPublic, contactPublic, deposerPublic, deposerPublicAvecPieces, journaliserPublic, lirePublic, manquantsPublic, piecesDisponibles, statutPublic, valeursPublic, type ContactGestion,
   type LecturePublique, type PieceDeposee } from './publicRepo';
 import { decompteLaisseTelQuel } from './ecartAgo';
-import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageDemandeClose, pageEchec, pageFormulaire, pageLienRemplace, pageLimite, pageMerci, pageNeutre,
+import { entetesPublics, pageArret, pageArretFait, pageDejaRecu, pageDemandeInactive, pageEchec, pageFormulaire, pageLienRemplace, pageLimite, pageMerci, pageNeutre,
   pageNonTransmise } from './rendu';
 import { CLE_PIECE_DECOMPTE, controlerPieces, ENVOI_MAX_OCTETS, PIECE_MAX_OCTETS, PREFIXE_CHAMP_PIECE, type FichierRecu, type PieceControlee, type TypePiece } from './pieces';
 
@@ -104,7 +104,8 @@ async function pageLienFerme(deps: DepsPage, empreinte: Buffer, ip: string, envo
     void deps.apresEchec?.().catch(() => undefined);
     return html(pageNonTransmise(s.etat, s.recuLe, await contactDe(deps)), 410);
   }
-  if (s.etat === 'close') return html(pageDemandeClose(s.recuLe, await contactDe(deps)), 410);
+  // 🔴🔴 (Arno, 17/12/2026) fermée par l'agence sans envoi du propriétaire : « Cette demande n'est plus active » (plus jamais « close », sans date)
+  if (s.etat === 'close') return html(pageDemandeInactive(await contactDe(deps)), 410);
   if (s.etat === 'remplace') return html(pageLienRemplace(s.recuLe, await contactDe(deps)), 410);
   return neutre();
 }

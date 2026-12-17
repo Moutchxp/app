@@ -41,13 +41,26 @@ export const MESSAGE_ECHEC_ENVOI = 'Vos informations n’ont pas pu être transm
 export const MESSAGE_SAISIES_CONSERVEES = 'Vos saisies sont conservées ci-dessous.';
 export const MESSAGE_FICHIERS_A_REJOINDRE = 'Joignez de nouveau vos fichiers avant de renvoyer (un navigateur ne les garde pas).';
 export const MESSAGE_LIMITE = 'Trop de tentatives sur ce lien en peu de temps : réessayez dans quelques minutes.';
-export const MESSAGE_LIEN_DEJA_SERVI = 'Ce lien a déjà servi : il n’est plus valide pour un nouvel envoi.';
+/**
+ * 🔴🔴 (Arno, 17/12/2026) LE LIEN QUI A SERVI, mot pour mot : « Merci, vos informations nous ont bien été transmises le JJ/MM/AAAA. Pour toute modification,
+ * écrivez à gestion@criterimmo.fr. » — la date de l'envoi (heure de Paris) ; l'adresse : celle des coordonnées de la gestion (Location › Paramètres
+ * « Complément propriétaire », 561), à défaut celle de la gestion. Aucune donnée du bien. CE QU'IL Y AVAIT : « Merci, vos informations ont bien été transmises
+ * au service gestion. », « Elles nous sont parvenues le … à … », « Ce lien a déjà servi : il n’est plus valide pour un nouvel envoi. »
+ */
+export const MESSAGE_DEJA_TRANSMIS = 'Merci, vos informations nous ont bien été transmises';
+export const PHRASE_MODIFICATION = 'Pour toute modification, écrivez à';
 /**
  * 🔴🔴 (Arno, 15/12/2026) UN LIEN FERMÉ AUTREMENT QUE PAR LA RÉPONSE DU PROPRIÉTAIRE n'est pas « déjà utilisé » : il a SA page, qui dit pourquoi —
- * la demande close par le service gestion, ou un lien plus récent envoyé (une relance). Le 14/12 à 22h11:20, un envoi sur un lien que la minuterie venait de
+ * la demande fermée par le service gestion, ou un lien plus récent envoyé (une relance). Le 14/12 à 22h11:20, un envoi sur un lien que la minuterie venait de
  * fermer a reçu « Ce lien n'est plus valide », et personne n'a été prévenu.
+ * 🔴🔴 (Arno, 17/12/2026) la demande fermée par l'agence sans envoi du propriétaire, mot pour mot : « Cette demande n'est plus active. Pour nous transmettre
+ * des informations, écrivez à gestion@criterimmo.fr. » — plus jamais le mot « close », plus de date, aucune donnée du bien. CE QU'IL Y AVAIT : « Cette demande
+ * est close : il n’y a plus d’informations à transmettre avec ce lien. Elle a été close le … »
  */
-export const MESSAGE_DEMANDE_CLOSE = 'Cette demande est close : il n’y a plus d’informations à transmettre avec ce lien.';
+export const MESSAGE_DEMANDE_INACTIVE = 'Cette demande n’est plus active.';
+export const PHRASE_TRANSMETTRE = 'Pour nous transmettre des informations, écrivez à';
+/** L'adresse dite au propriétaire quand la base n'en donne aucune : la boîte de la gestion. */
+export const ADRESSE_GESTION_DEFAUT = 'gestion@criterimmo.fr';
 export const MESSAGE_LIEN_REMPLACE = 'Ce lien a été remplacé par un lien plus récent : utilisez celui de notre dernier message.';
 /** 🔴🔴 (Arno, 15/12/2026) « indiquer que les informations n'ont pas pu être transmises au service gestion » — un envoi sur un lien fermé. */
 export const MESSAGE_NON_TRANSMISES = 'Vos informations n’ont pas pu être transmises au service gestion';
@@ -516,14 +529,27 @@ export function contactHtml(c: { telephone: string | null; email: string | null 
   return morceaux.length === 0 ? 'votre gestionnaire' : morceaux.join(' — ');
 }
 
+/** Le jour d'une date, à Paris : « 17/12/2026 » (JJ/MM/AAAA). PUR. */
+export function jourParis(d: Date): string {
+  const p: Record<string, string> = {};
+  for (const x of new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(d)) p[x.type] = x.value;
+  return `${p.day}/${p.month}/${p.year}`;
+}
+
+/** 🔴🔴 (Arno, 17/12/2026) l'adresse où écrire, cliquable : celle des coordonnées de la gestion (561), à défaut la boîte de la gestion — jamais le téléphone. PUR. */
+export function lienEmailGestion(c: { telephone: string | null; email: string | null } | null): string {
+  const e = c?.email?.trim() || ADRESSE_GESTION_DEFAUT;
+  return `<a href="mailto:${echapper(e)}" data-contact-email>${echapper(e)}</a>`;
+}
+
 /**
  * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI A DÉJÀ SERVI — la confirmation, même quand le propriétaire recharge la page ou rouvre le lien du mail : la réponse est
- * en base (le jeton ne se ferme qu'avec elle), et sa date. Le lien n'est plus valide pour un nouvel envoi. PUR.
+ * en base (le jeton ne se ferme qu'avec elle), et sa date. 🔴🔴 (Arno, 17/12/2026) ses mots : « Merci, vos informations nous ont bien été transmises le
+ * JJ/MM/AAAA. Pour toute modification, écrivez à gestion@criterimmo.fr. » — dès l'envoi, le lien ne permet plus aucune modification. PUR.
  */
 export function pageDejaRecu(recuLe: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
-  return page('Merci', `<section class="cpl-accueil" data-deja-recu><p class="cpl-neutre">${echapper(MESSAGE_MERCI)}</p>`
-    + (recuLe !== null ? `<p>Elles nous sont parvenues ${echapper(dateReception(recuLe))}.</p>` : '')
-    + `<p>${echapper(MESSAGE_LIEN_DEJA_SERVI)} Pour transmettre d’autres informations, contactez ${contactHtml(contact)}.</p></section>`);
+  return page('Merci', `<section class="cpl-accueil" data-deja-recu><p class="cpl-neutre">${echapper(`${MESSAGE_DEJA_TRANSMIS}${recuLe !== null ? ` le ${jourParis(recuLe)}` : ''}.`)}</p>`
+    + `<p>${echapper(PHRASE_MODIFICATION)} ${lienEmailGestion(contact)}.</p></section>`);
 }
 
 /** 🔴🔴 (Arno, 15/12/2026) trop de tentatives en peu de temps : ce n'est pas une erreur du lien — réessayer. PUR. */
@@ -534,10 +560,13 @@ export function pageLimite(contact: { telephone: string | null; email: string | 
 
 const depuis = (le: Date | null): string => (le === null ? '' : ` ${dateReception(le)}`);
 
-/** 🔴🔴 (Arno, 15/12/2026) la demande a été close (arrêtée, classée ou complétée par le service gestion) : le lien ne reçoit plus rien. PUR. */
-export function pageDemandeClose(le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
-  return page('Demande close', `<section class="cpl-accueil" data-lien-ferme="close"><p class="cpl-neutre">${echapper(MESSAGE_DEMANDE_CLOSE)}</p>`
-    + `<p>Elle a été close${echapper(depuis(le))}. Pour nous transmettre des informations, contactez ${contactHtml(contact)} : un nouveau lien vous sera envoyé si besoin.</p></section>`);
+/**
+ * 🔴🔴 (Arno, 15/12/2026) la demande fermée (arrêtée, classée ou complétée par le service gestion) : le lien ne reçoit plus rien. 🔴🔴 (Arno, 17/12/2026) ses
+ * mots : « Cette demande n'est plus active. Pour nous transmettre des informations, écrivez à gestion@criterimmo.fr. » — sans date, sans le mot « close ». PUR.
+ */
+export function pageDemandeInactive(contact: { telephone: string | null; email: string | null } | null): string {
+  return page('Demande inactive', `<section class="cpl-accueil" data-demande-inactive><p class="cpl-neutre">${echapper(MESSAGE_DEMANDE_INACTIVE)}</p>`
+    + `<p>${echapper(PHRASE_TRANSMETTRE)} ${lienEmailGestion(contact)}.</p></section>`);
 }
 
 /** 🔴🔴 (Arno, 15/12/2026) un lien plus récent a été envoyé (une relance) : c'est lui qui sert. PUR. */
@@ -552,12 +581,13 @@ export function pageLienRemplace(le: Date | null, contact: { telephone: string |
  * de lien expiré, la 574.) PUR.
  */
 export function pageNonTransmise(cause: 'close' | 'remplace', le: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
-  const raison = cause === 'close' ? `cette demande a été close${depuis(le)}, avant votre envoi`
-    : `ce lien a été remplacé${depuis(le)} par un lien plus récent`;
-  const suite = cause === 'remplace' ? `Renvoyez-les avec le lien de notre dernier message, ou contactez ${contactHtml(contact)}.`
-    : `Contactez ${contactHtml(contact)}, ou demandez un nouveau lien.`;
-  return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="${cause}"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : ${raison}.`)}</p>`
-    + `<p>${suite}</p></div>`);
+  // 🔴🔴 (Arno, 17/12/2026) la demande fermée par l'agence : « cette demande n’est plus active », et l'adresse où écrire — plus jamais « close », sans date
+  if (cause === 'close') {
+    return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="demande-inactive"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : cette demande n’est plus active.`)}</p>`
+      + `<p>${echapper(PHRASE_TRANSMETTRE)} ${lienEmailGestion(contact)}.</p></div>`);
+  }
+  return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="remplace"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : ce lien a été remplacé${depuis(le)} par un lien plus récent.`)}</p>`
+    + `<p>Renvoyez-les avec le lien de notre dernier message, ou contactez ${contactHtml(contact)}.</p></div>`);
 }
 
 /** Le bloc d'un VRAI échec d'envoi, en tête du formulaire rendu avec les saisies (ou seul, quand le formulaire ne peut pas être rendu). PUR. */

@@ -49,7 +49,7 @@ const { Client } = await import('pg');
 const { genererJeton, signerCsrf } = await import('./jeton');
 const { afficher, envoyer } = await import('./pagePublique');
 const { fonctionsPubliques } = await import('./publicRepo');
-const { MESSAGE_DEMANDE_CLOSE, MESSAGE_LIEN_REMPLACE, MESSAGE_MERCI, MESSAGE_NEUTRE, MESSAGE_NON_TRANSMISES } = await import('./rendu');
+const { MESSAGE_DEMANDE_INACTIVE, MESSAGE_LIEN_REMPLACE, MESSAGE_MERCI, MESSAGE_NEUTRE, MESSAGE_NON_TRANSMISES } = await import('./rendu');
 const { reclasserDemandesOuvertes, aDemanderEncore } = await import('./traitementRepo');
 const { classerDemandesTerminees } = await import('./validationRepo');
 const { classerDemande } = await import('./suiviRepo');
@@ -186,10 +186,11 @@ describe('🔴🔴 la minuterie ne clôt plus une demande dont le propriétaire 
     await c.query('SET LOCAL ROLE svav_complement');
     const g = await afficher(new Request(`https://${HOTE}/complement/${jeton}`, { headers: { host: HOTE } }), jeton, depsReelles());
     const hg = await g.text();
-    expect([g.status, hg.includes(MESSAGE_DEMANDE_CLOSE), hg.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
+    expect([g.status, hg.includes(MESSAGE_DEMANDE_INACTIVE), hg.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
     const r = await envoyer(await envoiDecompte(jeton, empreinte), jeton, depsReelles());
     const h = await r.text();
-    expect([r.status, h.includes(`${MESSAGE_NON_TRANSMISES} : cette demande a été close le `), h.includes(MESSAGE_MERCI), h.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false, false]);
+    // 🔴🔴 (Arno, 17/12/2026) « … : cette demande n’est plus active. » — plus jamais « close »
+    expect([r.status, h.includes(`${MESSAGE_NON_TRANSMISES} : cette demande n’est plus active.`), h.includes(MESSAGE_MERCI), h.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false, false]);
     expect(await etat(demande, jetonId)).toMatchObject({ statut: 'classee', ferme: 'classee', reponses: 0, pieces: 0 });
     const journal = (await c.query<{ e: string }>(`SELECT evenement || ':' || coalesce(resultat, '') AS e FROM location_complement_journal WHERE demande_id = $1 ORDER BY id`, [demande])).rows.map((x) => x.e);
     expect(journal).toEqual(['classer:ok', 'ouverture:invalide', 'lecture_envoi:invalide', 'envoi:echec_close']);

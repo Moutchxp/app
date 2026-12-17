@@ -27,7 +27,8 @@ export const estEchecEnvoi = (r: string): r is EchecEnvoi => Object.hasOwn(LIBEL
 const LIEN_FERME: ReadonlySet<string> = new Set<EchecEnvoi>(['echec_close', 'echec_remplace']);
 /** Ce que le propriétaire a lu, sur un lien fermé (les mots de `pageNonTransmise`), et ce qui reste à faire. */
 const VU_SUR_LIEN_FERME: Record<string, string> = {
-  echec_close: 'Il a lu « Vos informations n’ont pas pu être transmises au service gestion : cette demande a été close, avant votre envoi », avec les coordonnées de la gestion. Rien n’a été enregistré, et ce lien ne resservira pas.',
+  // 🔴🔴 (Arno, 17/12/2026) la page qu'il a lue : « … n’est plus active », et l'adresse où écrire (plus jamais « close »)
+  echec_close: 'Il a lu « Vos informations n’ont pas pu être transmises au service gestion : cette demande n’est plus active », avec l’adresse de la gestion où écrire. Rien n’a été enregistré, et ce lien ne resservira pas.',
   echec_remplace: 'Il a lu « Vos informations n’ont pas pu être transmises au service gestion : ce lien a été remplacé par un lien plus récent », et l’invitation à les renvoyer avec le lien de notre dernier message. Rien n’a été enregistré.',
 };
 

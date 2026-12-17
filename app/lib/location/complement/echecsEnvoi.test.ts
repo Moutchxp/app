@@ -48,7 +48,7 @@ describe('le mail à gestion@ (pur)', () => {
   it('🔴🔴 (563) un envoi sur un lien FERMÉ (la demande close, le cas du 14/12) : la cause, ce qu’il a lu, « ce lien ne resservira pas » — jamais « son lien reste valable »', () => {
     const m = mailEchecEnvoi({ demandeId: 1, adresse: '7 avenue _TEST', proprietaire: 'Camille _TEST', lienSuivi: null, echecs: [{ journalId: 11, le: LE, raison: 'echec_close' }] });
     expect(m.texte).toContain(`mais elle n’a pas pu être enregistrée : ${LIBELLE_ECHEC.echec_close}.`);
-    expect(m.texte).toContain('Il a lu « Vos informations n’ont pas pu être transmises au service gestion : cette demande a été close, avant votre envoi »');
+    expect(m.texte).toContain('Il a lu « Vos informations n’ont pas pu être transmises au service gestion : cette demande n’est plus active »');
     expect(m.texte).toContain('Rien n’a été enregistré, et ce lien ne resservira pas.');
     expect(m.texte).toContain('Contactez-le, ou envoyez-lui un nouveau lien (une nouvelle demande de complément). Le détail est dans le journal de la demande n° 1.');
     expect(m.texte).not.toContain('son lien reste valable');

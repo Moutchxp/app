@@ -326,6 +326,15 @@ l'envoi, il ne permet plus aucune modification (le jeton reste fort et à usage 
 plus `expire_le` (les liens déjà envoyés en profitent, sans qu'aucune ligne soit réécrite) ; le code pose `expire_le = 'infinity'`
 (`SQL_SANS_ECHEANCE`, `jeton.ts`) ; le mail au propriétaire ne mentionne plus aucune durée.
 
+**Les deux pages, mot pour mot (Arno, 17/12/2026)** — plus jamais le mot « close », aucune donnée du bien (`rendu.ts`) :
+- le lien qui a servi (`pageDejaRecu`) : « Merci, vos informations nous ont bien été transmises le JJ/MM/AAAA. Pour toute modification,
+  écrivez à gestion@criterimmo.fr. » (la date de l'envoi, heure de Paris) ;
+- la demande fermée par l'agence sans envoi du propriétaire (`pageDemandeInactive`, la page « close » du tableau ci-dessus) : « Cette
+  demande n'est plus active. Pour nous transmettre des informations, écrivez à gestion@criterimmo.fr. » ; un ENVOI sur un tel lien :
+  « Vos informations n'ont pas pu être transmises au service gestion : cette demande n'est plus active. » suivi de la même phrase.
+L'adresse est celle des coordonnées de la gestion (Location › Paramètres « Complément propriétaire », migration 561), à défaut celle de la
+gestion (`gestion@criterimmo.fr`). Le lien remplacé par une relance garde sa page.
+
 ---
 
 ## 4. Le schéma de données (migration 553, additive)

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { genererJeton, signerCsrf } from './jeton';
 import { afficher, envoyer, type DepsPage } from './pagePublique';
 import { fonctionsPubliques, type RequetePublique } from './publicRepo';
-import { MESSAGE_ECHEC_ENVOI, MESSAGE_LIEN_DEJA_SERVI, MESSAGE_MERCI, MESSAGE_NEUTRE } from './rendu';
+import { MESSAGE_DEJA_TRANSMIS, MESSAGE_ECHEC_ENVOI, MESSAGE_MERCI, MESSAGE_NEUTRE, PHRASE_MODIFICATION } from './rendu';
 
 /**
  * ══ 🔴🔴 (Arno, 15/12/2026) LE CAS EXACT DE LA PRODUCTION, DE BOUT EN BOUT, EN BASE RÉELLE ═══════════════════════════════════════════════════════════════
@@ -119,8 +119,9 @@ describe('🔴🔴 le cas exact : bloc décompte + PDF, rôle svav_complement, f
     // rechargement / lien du mail : la confirmation (la 561 lit le jeton fermé par la réponse)
     const g = await afficher(new Request(`https://${HOTE}/complement/${jeton}`, { headers: { host: HOTE } }), jeton, deps);
     const hg = await g.text();
-    expect([g.status, hg.includes(MESSAGE_MERCI), hg.includes(MESSAGE_LIEN_DEJA_SERVI), hg.includes(MESSAGE_NEUTRE)]).toEqual([200, true, true, false]);
-    expect(hg).toMatch(/Elles nous sont parvenues le \d\d\/\d\d\/\d{4} à \d\dh\d\d\./);
+    // 🔴🔴 (Arno, 17/12/2026) « Merci, vos informations nous ont bien été transmises le JJ/MM/AAAA. Pour toute modification, écrivez à … »
+    expect([g.status, hg.includes(MESSAGE_DEJA_TRANSMIS), hg.includes(PHRASE_MODIFICATION), hg.includes(MESSAGE_NEUTRE)]).toEqual([200, true, true, false]);
+    expect(hg).toMatch(/Merci, vos informations nous ont bien été transmises le \d\d\/\d\d\/\d{4}\./);
   });
 
   it('un envoi SANS taille annoncée (relais par morceaux) : lu et enregistré de même', async () => {
