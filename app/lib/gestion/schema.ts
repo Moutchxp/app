@@ -1072,6 +1072,14 @@ export function nouveautesColleguesDisponibles(): Promise<boolean> {
 }
 
 /**
+ * 🔴🔴 (Arno, 17/12/2026) la migration 576 est-elle appliquée ? Elle tient `gestion_etape_vu` (un « Vu » du créateur par élément et par version) et
+ * `gestion_etape_vu_depart` (sa mise en service). Sans elle : le « vu » reste celui de la 556 (la visite de la fiche), et « Vu » n'est pas proposé.
+ */
+export function vusParElementDisponibles(): Promise<boolean> {
+  return memoiser('table.gestion_etape_vu', async () => (await tableExiste('gestion_etape_vu')) && (await tableExiste('gestion_etape_vu_depart')));
+}
+
+/**
  * 🔴 LOT NEW-EVENEMENT-PROPRE — la migration 456 est-elle appliquée ? Elle tient `gestion_evenement_nouveaute` :
  * jusqu'à quel mail reçu chaque événement a été VU (le « New » propre à l'événement). Tant qu'elle manque, le
  * « New » est celui d'avant (le non-lu Gmail), et aucune requête ne nomme la table absente.

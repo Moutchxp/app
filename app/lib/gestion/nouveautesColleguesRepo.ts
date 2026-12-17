@@ -1,7 +1,7 @@
 import { query, withTransaction } from '../db/client';
 import type { Auteur } from './gestes';
 import { REPERES } from './mongaEtape';
-import { nouveautesColleguesDisponibles } from './schema';
+import { nouveautesColleguesDisponibles, vusParElementDisponibles } from './schema';
 import { nomCollaborateur } from '../location/texteCompteRendu';
 import type { ActionTiers, GesteTiers, NouveautesFrise, ResumeNouveautes, VisiteEvenement } from './nouveautesCollegues';
 
@@ -58,6 +58,59 @@ export async function enregistrerVisite(evenementId: number, moi: Auteur): Promi
     if (r === undefined) return null;
     await q('INSERT INTO gestion_evenement_visite (evenement_id, utilisateur_id) VALUES ($1, $2)', [evenementId, moiId]);
     return { precedente: r.precedente, estCreateur: r.createur === String(moiId), depuis: r.depuis };
+  });
+}
+
+/** La version d'une action d'un collègue sur un élément : « ajout », ou « m<n° de la modification> » (migration 576). */
+export const RE_VERSION_VU = /^(ajout|m[1-9]\d{0,15})$/;
+export const ACTION_JOURNAL_VU = 'element_vu';
+export type IssueVu = { etat: 'ok'; etapeId: number; version: string; jusqua: string } | { etat: 'refus'; statut: number; motif: string };
+
+/**
+ * 🔴🔴 « VU » (Arno, 17/12/2026, migration 576) : le créateur dit qu'il a vu, sur UN élément (note ou carré) de la frise de SON événement, la
+ * version ajoutée ou modifiée par un collègue. Enregistré par élément et par version (qui, quand), JOURNALISÉ (`gestion_journal`, `element_vu`),
+ * ajout seul ; une version déjà vue ne s'écrit pas deux fois (rien n'est refusé : c'est déjà fait). Refusé, sans rien écrire : un autre que le
+ * créateur, un élément hors de la frise ou retiré, une version qui n'est pas celle d'un collègue. Rend l'instant jusqu'où l'élément est vu.
+ */
+export async function marquerVu(evenementId: number, etapeId: number, version: string, moi: Auteur): Promise<IssueVu> {
+  const moiId = numero(moi.id);
+  if (moiId === null) return { etat: 'refus', statut: 403, motif: 'Compte inconnu : « Vu » n’est pas enregistré.' };
+  if (!Number.isSafeInteger(evenementId) || evenementId <= 0 || !Number.isSafeInteger(etapeId) || etapeId <= 0 || !RE_VERSION_VU.test(version)) {
+    return { etat: 'refus', statut: 400, motif: 'Demande incomplète : l’élément ou sa version manque.' };
+  }
+  if (!(await vusParElementDisponibles())) return { etat: 'refus', statut: 503, motif: 'La mise à jour de la base (576) n’est pas encore faite : « Vu » n’est pas enregistré.' };
+  return withTransaction(async (q): Promise<IssueVu> => {
+    const { rows: ev } = await q<{ createur: string | null }>(`SELECT (${sqlCreateur('e')})::text AS createur FROM gestion_evenement e WHERE e.id = $1`, [evenementId]);
+    if (ev[0] === undefined) return { etat: 'refus', statut: 404, motif: 'Événement introuvable.' };
+    if (ev[0].createur !== String(moiId)) return { etat: 'refus', statut: 403, motif: 'Seul le créateur de l’événement dit « Vu ».' };
+    // l'élément : vivant, dans la frise de l'événement (la sienne, ou celle d'une référence suivie — la règle des lignes cerclées)
+    /* ⚠️ L'INSTANT EXACT (à la microseconde, `::text`) : arrondi à la milliseconde, il laisserait l'action « après » son propre « Vu » */
+    const { rows: el } = await q<{ cree_par: string | null; cree_le: string }>(
+      `SELECT m.cree_par::text AS cree_par, m.cree_le::text AS cree_le FROM gestion_monga_etape m
+        WHERE m.id = $2 AND m.statut = 'vif'
+          AND (m.evenement_id = $1 OR m.reference IN (SELECT fl.reference FROM gestion_monga_lien fl WHERE fl.evenement_id = $1 AND fl.retire_le IS NULL))`,
+      [evenementId, etapeId]);
+    if (el[0] === undefined) return { etat: 'refus', statut: 404, motif: 'Cet élément n’est plus dans la frise de l’événement.' };
+    // la version : une action d'un COLLÈGUE (jamais du créateur, jamais de l'automatique)
+    let versionLe: string | null = null;
+    if (version === 'ajout') versionLe = el[0].cree_par !== null && el[0].cree_par !== String(moiId) ? el[0].cree_le : null;
+    else {
+      const { rows: g } = await q<{ le: string }>(`SELECT g.le::text AS le FROM gestion_etape_modification g WHERE g.id = $1 AND g.etape_id = $2 AND g.par <> $3`,
+        [Number(version.slice(1)), etapeId, moiId]);
+      versionLe = g[0]?.le ?? null;
+    }
+    if (versionLe === null) return { etat: 'refus', statut: 409, motif: 'Cette version n’est pas un ajout ou une modification d’un collègue.' };
+    const libelle = moi.libelle.trim() || 'inconnu';
+    const { rows: pose } = await q<{ id: string }>(
+      `INSERT INTO gestion_etape_vu (evenement_id, etape_id, version, version_le, par, par_libelle) VALUES ($1, $2, $3, $4::timestamptz, $5, $6)
+       ON CONFLICT (etape_id, version, par) DO NOTHING RETURNING id::text`, [evenementId, etapeId, version, versionLe, moiId, libelle]);
+    if (pose.length > 0) {
+      await q(`INSERT INTO gestion_journal (entite, entite_id, action, valeur_apres, commentaire, auteur_id, auteur_libelle) VALUES ('evenement', $1, $2, $3, $4, $5, $6)`,
+        [evenementId, ACTION_JOURNAL_VU, `${etapeId}:${version}`, `« Vu » sur l’élément ${etapeId} (version ${version === 'ajout' ? 'de son ajout' : `de la modification ${version.slice(1)}`}, du ${versionLe})`,
+          moiId, libelle]);
+    }
+    const { rows: j } = await q<{ jusqua: string }>(`SELECT ${iso('max(v.version_le)')} AS jusqua FROM gestion_etape_vu v WHERE v.etape_id = $1 AND v.par = $2`, [etapeId, moiId]);
+    return { etat: 'ok', etapeId, version, jusqua: j[0]?.jusqua ?? versionLe };
   });
 }
 

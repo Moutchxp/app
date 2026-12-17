@@ -15,7 +15,8 @@ vi.mock('../db/client', () => {
   const q = (sql: string, p: unknown[] = []) => { requetes.push({ sql: sql.replace(/\s+/g, ' '), p }); return Promise.resolve({ rows: reponses.shift() ?? [] }); };
   return { query: q, withTransaction: (f: (x: typeof q) => unknown) => f(q) };
 });
-vi.mock('./schema', () => ({ nouveautesColleguesDisponibles: async () => disponible.oui }));
+// 🔴 (17/12/2026) la 576 (« Vu » par élément) : absente ici — ces épreuves sont celles du « vu » par la visite (556), qui reste la règle sans elle
+vi.mock('./schema', () => ({ nouveautesColleguesDisponibles: async () => disponible.oui, vusParElementDisponibles: async () => false }));
 
 import { enregistrerVisite, noterModificationEtape, nouveautesDeLaFrise, resumesNouveautes } from './nouveautesColleguesRepo';
 
