@@ -15,6 +15,7 @@ import { CSS_AGO_CONNUES, EnteteAgoConnues } from './EnteteAgoConnues';
 // 🔴🔴 (Arno, 17/12/2026) une clé par clic, et la reprise automatique quand le serveur n'est pas atteint (même clé : jamais deux demandes, jamais deux mails)
 import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
 import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { ENTETES_CONFIRMATION_REPRISE } from '../../../../lib/location/confirmationEnregistrement';
 import { GesteNonAboutiLigne, LigneAttenteGeste, useGesteAvecReprise, type AvecReprise } from './GesteAvecReprise';
 
 /**
@@ -141,7 +142,8 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
       relancesMax: plafond === 'sans_limite' ? null : Number(plafond), message, civilite: dest.civiliteConnue ? null : civilite, origine });
     try {
       const i = await g.executer<AvecReprise & { res?: Response; d?: unknown }>({ cle, libelle: `Demande de complément à ${nomDe(dest)}` }, async (reprise) => {
-        const x = await requeteAvecReprise(() => fetch('/api/admin/location/complement', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+        // l'hôte des confirmations garde ses fenêtres (succès, refus) mais se tait sur une COUPURE : c'est la ligne « en attente » qui la dit (`reprise`)
+        const x = await requeteAvecReprise(() => fetch('/api/admin/location/complement', { method: 'POST', headers: { ...ENTETES_CONFIRMATION_REPRISE }, body }), reprise);
         return x.issue === 'reponse' ? { essais: x.essais, res: x.res, d: x.d } : { reprise: x.issue, essais: x.essais };
       });
       if (i.reprise === 'limite') return; // la ligne « non abouti » le dit, avec « Réessayer maintenant » (même clé)

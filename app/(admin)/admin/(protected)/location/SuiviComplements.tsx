@@ -29,6 +29,7 @@ import { AvecEcritureGestion, ColonneProprietaires, CSS_PROPRIETAIRES_DEMANDE } 
 // 🔴🔴 (Arno, 17/12/2026) une clé par clic pour les gestes qui envoient un mail, et leur reprise quand le serveur n'est pas atteint (même clé, jamais deux mails)
 import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
 import { MOTIF_ARRET_REPRISE, motifLimiteReprise, requeteAvecReprise, type RepriseGeste } from '../../../../lib/gestion/gesteReprise';
+import { ENTETES_CONFIRMATION_REPRISE } from '../../../../lib/location/confirmationEnregistrement';
 import { GesteNonAboutiLigne, LigneAttenteGeste, useGesteAvecReprise } from './GesteAvecReprise';
 
 /**
@@ -133,7 +134,9 @@ async function geste(corps: Record<string, unknown>, propre = false): Promise<st
  */
 async function gesteAvecReprise(corps: Record<string, unknown>, propre: boolean, reprise: RepriseGeste): Promise<{ motif: string | null; reprise?: 'limite' | 'arret'; essais?: number }> {
   const body = JSON.stringify(corps);
-  const i = await requeteAvecReprise(() => fetch(API_COMPLEMENT, { method: 'POST', headers: entetesGeste(propre), body }), reprise);
+  // l'hôte des confirmations garde ses fenêtres (succès, refus) mais se tait sur une COUPURE : c'est la ligne « en attente » qui la dit (`reprise`)
+  const headers: Record<string, string> = propre ? { ...ENTETES_CONFIRMATION_PROPRE } : { ...ENTETES_CONFIRMATION_REPRISE };
+  const i = await requeteAvecReprise(() => fetch(API_COMPLEMENT, { method: 'POST', headers, body }), reprise);
   if (i.issue === 'limite') return { motif: motifLimiteReprise(i.essais), reprise: 'limite', essais: i.essais };
   if (i.issue === 'arret') return { motif: MOTIF_ARRET_REPRISE, reprise: 'arret', essais: i.essais };
   return { motif: motifDeLaReponse(typeof i.d === 'object' && i.d !== null ? i.d as ReponseGesteSuivi : null) };

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ModaleIssue } from './ModaleIssue';
-import { annonceDeLaReponse, requeteAConfirmer, type Annonce } from '../../../../lib/location/confirmationEnregistrement';
+import { annonceDeLaReponse, coupureRepriseParLEcran, requeteAConfirmer, type Annonce } from '../../../../lib/location/confirmationEnregistrement';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — L'HÔTE DES CONFIRMATIONS D'ENREGISTREMENT (Arno, 21/10/2026) ═════════════════════════════════════════
@@ -62,9 +62,13 @@ export function installerConfirmations(w: FenetreAvecFetch = window as FenetreAv
     base.then(async () => {
       const c = await copie;
       const json = await c.clone().json().catch(() => null);
+      // 🔴🔴 (17/12/2026) un 502 / 503 / 504 d'un frontal sur une requête que l'écran REPREND lui-même : l'écran le dit, l'hôte se tait
+      if (coupureRepriseParLEcran(r, c.status, json)) return;
       const a = annonceDeLaReponse({ action: r.action, corps: r.corps, statut: c.status, json, fiche: ficheAffichee() });
       if (a !== null) w.dispatchEvent(new CustomEvent<Annonce>(EVENEMENT, { detail: a }));
     }, () => {
+      // 🔴🔴 (17/12/2026) le serveur n'a pas été atteint et l'écran reprend lui-même (« Envoi en attente — il partira automatiquement ») : l'hôte se tait
+      if (coupureRepriseParLEcran(r, null, null)) return;
       const a = annonceDeLaReponse({ action: r.action, corps: r.corps, statut: null, json: null, fiche: null });
       if (a !== null) w.dispatchEvent(new CustomEvent<Annonce>(EVENEMENT, { detail: a }));
     }).finally(fin);

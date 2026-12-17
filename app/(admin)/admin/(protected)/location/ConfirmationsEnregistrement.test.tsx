@@ -84,6 +84,45 @@ describe('🔴 les confirmations d’enregistrement de la tuile Location', () =>
     expect(modale()?.querySelector('[data-echec-pourquoi]')?.textContent).toBe('Le serveur n’a pas répondu ou a rencontré une erreur technique.');
   });
 
+  // 🔴🔴 (Arno, 17/12/2026) un écran qui REPREND lui-même une coupure (une clé par clic : « Relancer maintenant », le décompte, la demande de complément)
+  // le dit par l'en-tête « reprise » : l'hôte se tait sur la coupure (la ligne « Envoi en attente — il partira automatiquement » la dit), et garde ses
+  // fenêtres de succès et de refus
+  describe('« reprise » : l’écran reprend lui-même les coupures', () => {
+    const gesteReprise = (b: HTMLButtonElement, corps: Record<string, unknown>) => {
+      let p: Promise<Response> | null = null;
+      b.onclick = () => { p = fetch('/api/admin/location/complement', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-svav-confirmation': 'reprise' }, body: JSON.stringify(corps) }); };
+      b.click();
+      return p as unknown as Promise<Response>;
+    };
+    it('serveur muet : AUCUNE fenêtre (l’écran reprend et le dit) ; l’écran reçoit toujours l’erreur', async () => {
+      reponses = 'panne';
+      await monter();
+      await act(async () => { await expect(gesteReprise(bouton('Relancer maintenant'), { action: 'relancer', demandeId: 1, cleIdempotence: 'complement-relancer-k-1' })).rejects.toThrow(); });
+      await calmer();
+      expect(modale()).toBeNull();
+    });
+    it('503 d’un frontal sans notre JSON : aucune fenêtre non plus', async () => {
+      reponses = { statut: 503, corps: '<html>Service Unavailable</html>' };
+      await monter();
+      await gesteReprise(bouton('Relancer maintenant'), { action: 'relancer', demandeId: 1, cleIdempotence: 'complement-relancer-k-2' });
+      await calmer();
+      expect(modale()).toBeNull();
+    });
+    it('le serveur répond : la fenêtre verte au succès, la rouge au refus — comme avant', async () => {
+      await monter();
+      await gesteReprise(bouton('Relancer maintenant'), { action: 'relancer', demandeId: 1, cleIdempotence: 'complement-relancer-k-3' });
+      await calmer();
+      expect(modale()?.getAttribute('data-modale-issue')).toBe('succes');
+      expect(modale()?.querySelector('h2')?.textContent).toBe('✓ Modification enregistrée');
+      await act(async () => { (modale()!.querySelector('[data-fermer-confirmation]') as HTMLElement).click(); });
+      reponses = { statut: 409, corps: { etat: 'refus', motif: 'Une réponse du propriétaire est en attente de validation.' } };
+      await gesteReprise(bouton('Relancer maintenant'), { action: 'relancer', demandeId: 1, cleIdempotence: 'complement-relancer-k-4' });
+      await calmer();
+      expect(modale()?.getAttribute('data-modale-issue')).toBe('erreur');
+      expect(modale()?.textContent).toContain('Une réponse du propriétaire est en attente de validation.');
+    });
+  });
+
   it('le bouton passe à « Enregistrement… » pendant la requête, puis revient ; un DOUBLE CLIC n’envoie qu’UNE requête', async () => {
     retenir = true;
     await monter();

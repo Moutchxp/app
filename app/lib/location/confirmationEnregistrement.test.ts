@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIONS_SANS_ANNONCE, annonceDeLaReponse, libelleAction, requeteAConfirmer } from './confirmationEnregistrement';
+import {
+  ACTIONS_SANS_ANNONCE, annonceDeLaReponse, coupureRepriseParLEcran, ENTETES_CONFIRMATION_REPRISE, libelleAction, requeteAConfirmer, VALEUR_CONFIRMATION_REPRISE,
+} from './confirmationEnregistrement';
 
 /**
  * 🔴 Arno (21/10/2026) — TUILE LOCATION : chaque enregistrement se confirme (succès vert / erreur rouge, jamais de silence).
@@ -19,6 +21,25 @@ describe('🔴 quelles requêtes se confirment', () => {
     expect(requeteAConfirmer('/api/admin/gestion/taches', 'POST', POST({ action: 'creer' }), null)).toBeNull();
     for (const a of ACTIONS_SANS_ANNONCE) expect(requeteAConfirmer('/api/admin/location', 'POST', POST({ action: a }), null)).toBeNull();
     expect(requeteAConfirmer('/api/admin/location', 'POST', POST({ action: 'modifier-bien' }), new Headers({ 'x-svav-confirmation': 'propre' }))).toBeNull();
+  });
+
+  // 🔴🔴 (Arno, 17/12/2026) un écran qui REPREND lui-même une coupure (une clé par clic, même clé à chaque tentative) le dit à l'hôte : il garde ses fenêtres
+  // de succès et de refus, et se tait sur la coupure — la ligne « Envoi en attente — il partira automatiquement » la dit déjà
+  it('« reprise » : la requête se confirme (succès, refus), marquée reprise ; l’hôte se tait seulement sur une COUPURE (fetch jeté, 502 / 503 / 504 sans notre JSON)', () => {
+    const r = requeteAConfirmer('/api/admin/location/complement', 'POST', POST({ action: 'relancer', demandeId: 1, cleIdempotence: 'complement-relancer-k-1' }), new Headers(ENTETES_CONFIRMATION_REPRISE));
+    expect(r).toEqual({ action: 'complement:relancer', corps: { action: 'relancer', demandeId: 1, cleIdempotence: 'complement-relancer-k-1' }, reprise: true });
+    expect(ENTETES_CONFIRMATION_REPRISE).toEqual({ 'Content-Type': 'application/json', 'x-svav-confirmation': VALEUR_CONFIRMATION_REPRISE });
+    expect(coupureRepriseParLEcran(r, null, null)).toBe(true);                                // fetch jeté
+    expect(coupureRepriseParLEcran(r, 503, null)).toBe(true);                                 // page d'un frontal pendant un redémarrage
+    expect(coupureRepriseParLEcran(r, 502, '<html>Bad Gateway</html>')).toBe(true);
+    expect(coupureRepriseParLEcran(r, 503, { erreur: 'mise en file impossible' })).toBe(false); // NOTRE 503 : une réponse, annoncée
+    expect(coupureRepriseParLEcran(r, 200, { etat: 'ok' })).toBe(false);
+    expect(coupureRepriseParLEcran(r, 409, { etat: 'refus', motif: 'x' })).toBe(false);
+    // sans « reprise » : rien ne change — une coupure s'annonce comme avant
+    const sans = requeteAConfirmer('/api/admin/location/complement', 'POST', POST({ action: 'relancer', demandeId: 1 }), null);
+    expect(sans).toEqual({ action: 'complement:relancer', corps: { action: 'relancer', demandeId: 1 } });
+    expect(coupureRepriseParLEcran(sans, null, null)).toBe(false);
+    expect(coupureRepriseParLEcran(null, null, null)).toBe(false);
   });
 });
 

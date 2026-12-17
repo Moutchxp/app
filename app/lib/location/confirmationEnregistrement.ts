@@ -1,4 +1,6 @@
 import { causeDeLaReponse, explicationEchecDe, type CauseEchec, type ExplicationEchec } from './issueEnregistrement';
+// 🔴🔴 (Arno, 17/12/2026) « le serveur a-t-il été atteint ? » : la même règle que la reprise du composeur (module pur, sans import)
+import { reponseVientDuServeur } from '../gestion/repriseEnvoi';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — CHAQUE ENREGISTREMENT SE CONFIRME (Arno, 21/10/2026). PUR. ═══════════════════════════════════════════
@@ -33,8 +35,20 @@ export function estUneLecture(action: string, corps: Record<string, unknown>): b
 }
 /** L'échec s'affiche déjà DANS la fenêtre de confirmation du geste (on y corrige) : seul le succès s'annonce. */
 export const ECHEC_DANS_SA_FENETRE: ReadonlySet<string> = new Set(['statut-bien']);
-/** L'en-tête par lequel un écran dit « je confirme moi-même » (`propre`). */
+/** L'en-tête par lequel un écran dit « je confirme moi-même » (`propre`), ou « je reprends moi-même une coupure » (`reprise`). */
 export const ENTETE_CONFIRMATION = 'x-svav-confirmation';
+/**
+ * 🔴🔴 (Arno, 17/12/2026) `reprise` : l'écran REPREND lui-même une requête qui n'atteint pas le serveur (même clé, 5 s, 15 s, 30 s…) et le dit par sa
+ * ligne « Envoi en attente — il partira automatiquement ». L'hôte garde ses fenêtres (succès vert, refus rouge) mais se TAIT sur une coupure : une fenêtre
+ * « La modification n'a pas été enregistrée… vous pouvez réessayer » pendant que l'écran réessaie dirait le contraire de ce qui se passe.
+ */
+export const VALEUR_CONFIRMATION_REPRISE = 'reprise';
+export const ENTETES_CONFIRMATION_REPRISE: Readonly<Record<string, string>> = { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: VALEUR_CONFIRMATION_REPRISE };
+/** Une coupure (serveur non atteint : `fetch` jeté, ou 502 / 503 / 504 sans notre JSON) sur une requête que l'écran reprend lui-même : l'hôte se tait. PUR. */
+export function coupureRepriseParLEcran(r: { reprise?: true } | null, statut: number | null, json: unknown): boolean {
+  if (r === null || r.reprise !== true) return false;
+  return statut === null || !reponseVientDuServeur(statut, json);
+}
 
 /** Ce qu'on annonce pour une action : le titre du succès et la phrase de l'échec. */
 interface Libelle { succes: string; echec: string }
@@ -110,8 +124,11 @@ export function libelleAction(action: string, corps: Record<string, unknown>): L
   return LIBELLES[action] ?? L('Modification enregistrée', 'La modification n’a pas été enregistrée.');
 }
 
-/** La requête d'écriture à confirmer : son action et sa saisie ; `null` = rien à annoncer. PUR. */
-export function requeteAConfirmer(url: string, methode: string, corpsBrut: unknown, enTetes: Headers | null): { action: string; corps: Record<string, unknown> } | null {
+/**
+ * La requête d'écriture à confirmer : son action et sa saisie ; `null` = rien à annoncer. `reprise: true` (🔴 17/12/2026) : l'écran reprend lui-même les
+ * coupures — l'hôte annonce le succès et le refus, jamais une coupure. PUR.
+ */
+export function requeteAConfirmer(url: string, methode: string, corpsBrut: unknown, enTetes: Headers | null): { action: string; corps: Record<string, unknown>; reprise?: true } | null {
   const m = methode.toUpperCase();
   if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return null;
   let chemin: string;
@@ -124,7 +141,7 @@ export function requeteAConfirmer(url: string, methode: string, corpsBrut: unkno
   const action = typeof corps.action === 'string' ? corps.action : '';
   if (ACTIONS_SANS_ANNONCE.has(action) || estUneLecture(action, corps)) return null;
   // 🔴 (Arno, 05/12/2026) les gestes du suivi « Compléments propriétaires » s'annoncent « Modification enregistrée » (leur « modifier » n'est pas celui d'une fiche)
-  return { action: sansVoirLaFiche(url) ? `complement:${action}` : action, corps };
+  return { action: sansVoirLaFiche(url) ? `complement:${action}` : action, corps, ...(enTetes?.get(ENTETE_CONFIRMATION) === VALEUR_CONFIRMATION_REPRISE ? { reprise: true as const } : {}) };
 }
 
 /** 🔴 (Arno, 05/12/2026) les routes du suivi « Compléments propriétaires » : leurs gestes s'annoncent « Modification enregistrée ». PUR. */

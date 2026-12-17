@@ -22,15 +22,18 @@ let mode: Mode;
 let container: HTMLDivElement;
 let root: Root;
 let posts: string[];
+/** l'en-tête de confirmation de chaque POST : « reprise » = l'hôte des confirmations se tait sur une coupure, garde ses fenêtres de succès et de refus */
+let entetes: string[];
 let signaux: string[];
 
 beforeEach(() => {
   vi.useFakeTimers();
-  mode = 'coupure'; posts = []; signaux = [];
+  mode = 'coupure'; posts = []; entetes = []; signaux = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if ((init?.method ?? 'GET') === 'POST') {
       if (url.endsWith(CHEMIN_SIGNALER_NON_ABOUTI)) { signaux.push(String(init!.body)); return new Response(JSON.stringify({ etat: 'ok', resultat: 'sans_brouillon', alerte: true }), { status: 200 }); }
       posts.push(String(init!.body));
+      entetes.push((init!.headers as Record<string, string>)['x-svav-confirmation'] ?? '(aucun)');
       if (mode === 'coupure') throw new TypeError('Failed to fetch');
       const b = JSON.parse(String(init!.body)) as Record<string, unknown>;
       if (mode === 'echec_mail') return new Response(JSON.stringify({ etat: 'echec_mail', motif: 'refus du serveur de messagerie', demandeId: 78 }), { status: 502 });
@@ -57,6 +60,7 @@ describe('🔴🔴 le serveur n’est pas atteint : la demande REPREND, même cl
     await envoyer();
     expect(posts).toHaveLength(1);
     expect(cleDe(posts[0])).toMatch(/^complement-creer-/);
+    expect(entetes[0]).toBe('reprise');
     expect($('[data-geste-attente="1"]')).not.toBeNull();
     expect($('[data-fenetre-complement]')!.textContent).toContain('Envoi en attente — il partira automatiquement.');
     expect(($('[data-csel-envoyer]') as HTMLButtonElement).disabled).toBe(true); // un second clic n'est pas possible pendant la reprise
