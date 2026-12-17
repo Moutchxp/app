@@ -4,7 +4,8 @@ import { texteCreePar, texteOuvertureFrise, type OuvreurEvenement } from '../../
 import { fermerQuandLaPagePerdLeFocus } from './fermetureMenu';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
-  actionAMontrer, enteteActionTiers, libelleMode, mentionActionTiers, MODE_PAR_DEFAUT, MODES_NOUVEAUTES, nombreDElementsTiers, seuilNonVu,
+  actionAMontrer, derniereActionTiers, descriptionVu, enteteActionTiers, libelleMode, mentionActionTiers, MODE_PAR_DEFAUT, MODES_NOUVEAUTES, MOT_VU,
+  nombreDElementsTiers, plusTard, seuilDeLElement, seuilNonVu,
   type ActionTiers, type ModeNouveautes, type NouveautesFrise, type VisiteEvenement,
 } from '../../../../lib/gestion/nouveautesCollegues';
 import { ModaleIssue } from '../location/ModaleIssue';
@@ -73,7 +74,7 @@ import { useDrapeauGeste, useGlisserCarte } from './useGlisserCarte';
 /* 🔴 LOT FRISE-BULLE-ET-ENREGISTRER — la tolérance de trajet des bulles : le minuteur ici, la règle dans
    `app/lib/gestion/survolBulle.ts`. */
 import { useBulleSurvol } from './useBulleSurvol';
-import { visiterUneFois } from './visiteEvenement';
+import { signalerElementsVus, visiterUneFois } from './visiteEvenement';
 import { ChampNombre } from '../location/ChampNombre';
 import { ChampHeure } from '../_composants/ChampHeure';
 /* 🔴 LOT GESTION-TRADUCTION — le texte d'une étape, traduit s'il y a lieu ; sans traduction, rendu identique à avant. */
@@ -199,6 +200,14 @@ const FriseLectureSeule = createContext(false);
  * point, sa fenêtre et le carré la lisent ici ; hors du créateur (le serveur n'envoie rien), elle rend toujours `null` : rien ne change.
  */
 const ContexteNouveautes = createContext<(id: number) => ActionTiers | null>(() => null);
+
+/**
+ * 🔴🔴 (Arno, 17/12/2026, migration 576) — « un bouton « Vu » sur chacun de ces éléments ; un clic retire le cercle de cet élément et décrémente
+ * « Non vues (N) ». Pas de bouton « tout marquer vu ». » Pour un élément (son id) : l'action non vue qu'il marque (sa version), l'envoi en cours,
+ * l'erreur, le geste — `null` : pas de bouton (pas le créateur, rien de non vu, un autre mode que « Non vues », ou la base sans la 576).
+ */
+interface VuDeLElement { action: ActionTiers; enCours: boolean; erreur: string | null; dire: () => void }
+const ContexteVu = createContext<(id: number) => VuDeLElement | null>(() => null);
 
 /**
  * ══ 🔴🔴 (Arno, 11/12/2026) LA FICHE S'OUVRE SUR UN ÉVÉNEMENT : LES FRISES SE CALENT SANS FAIRE DÉFILER LA PAGE ══════════
@@ -521,17 +530,75 @@ export function FriseAvancement({
      choix ne vaut que pour la consultation en cours (aucune préférence enregistrée) et ne modifie aucune donnée. */
   const [mode, setMode] = useState<ModeNouveautes>(MODE_PAR_DEFAUT);
   const nouveautes = vue.v === 'ok' ? vue.d.nouveautes ?? null : null;
+  /* 🔴🔴 (Arno, 17/12/2026, 576) les « Vu » dits dans cette page (élément → jusqu'où il est vu) et l'envoi en cours (ou son erreur) */
+  const [vusDeLaPage, setVusDeLaPage] = useState<Readonly<Record<string, string>>>({});
+  const [envoiVu, setEnvoiVu] = useState<{ id: number; erreur: string | null } | null>(null);
   /* Un seul calcul, enfermé dans sa mémorisation : passer `nouveautes` ou le seuil à une fonction APRÈS elle empêche le compilateur React
      de la garder (react-hooks/preserve-manual-memoization). */
-  const { actionDe, nbNonVues, nbToutes } = useMemo<{ actionDe: (id: number) => ActionTiers | null; nbNonVues: number; nbToutes: number }>(() => {
-    if (nouveautes === null || visite === null) return { actionDe: () => null, nbNonVues: 0, nbToutes: 0 };
+  const { actionDe, aVoir, nbNonVues, nbToutes, vuJusqua } = useMemo<{
+    actionDe: (id: number) => ActionTiers | null; aVoir: (id: number) => ActionTiers | null; nbNonVues: number; nbToutes: number; vuJusqua: string | null;
+  }>(() => {
+    const rien = { actionDe: () => null, aVoir: () => null, nbNonVues: 0, nbToutes: 0, vuJusqua: null };
+    if (nouveautes === null) return rien;
+    /* 🔴🔴 (576) « non vue » = après ce que le créateur a vu de CET élément (son « Vu ») ; la visite de la fiche ne vaut plus « vu » */
+    const parVu = nouveautes.parVu;
+    if (parVu !== undefined) {
+      const seuilDe = (id: string): string => seuilDeLElement(parVu, id, vusDeLaPage);
+      const nonVues = nombreDElementsTiers(nouveautes, 'non_vues', seuilDe);
+      return {
+        actionDe: (id: number): ActionTiers | null => actionAMontrer(nouveautes.actions[String(id)], mode, seuilDe(String(id))),
+        aVoir: (id: number): ActionTiers | null => (mode === 'non_vues' ? actionAMontrer(nouveautes.actions[String(id)], 'non_vues', seuilDe(String(id))) : null),
+        nbNonVues: nonVues,
+        nbToutes: nombreDElementsTiers(nouveautes, 'toutes', seuilDe),
+        vuJusqua: nonVues === 0 ? derniereActionTiers(nouveautes) : null,
+      };
+    }
+    if (visite === null) return rien;
     const seuil = seuilNonVu(visite.precedente, nouveautes.depuis);
     return {
       actionDe: (id: number): ActionTiers | null => actionAMontrer(nouveautes.actions[String(id)], mode, seuil),
+      aVoir: () => null,
       nbNonVues: nombreDElementsTiers(nouveautes, 'non_vues', seuil),
       nbToutes: nombreDElementsTiers(nouveautes, 'toutes', seuil),
+      vuJusqua: null,
     };
-  }, [nouveautes, visite, mode]);
+  }, [nouveautes, visite, mode, vusDeLaPage]);
+  /* 🔴🔴 (576) LA LISTE APPREND CE QUI RESTE À VOIR : à chaque compte (au chargement, puis après chaque « Vu »), et, quand il ne reste rien,
+     jusqu'où tout est vu — le cadre rouge, le message et la remontée en tête s'éteignent ; une relecture plus récente les rallume. */
+  const regleDuVu = nouveautes?.parVu !== undefined;
+  useEffect(() => {
+    if (!regleDuVu) return;
+    signalerElementsVus({ evenementId, nonVues: nbNonVues, vuJusqua });
+  }, [regleDuVu, evenementId, nbNonVues, vuJusqua]);
+  /* 🔴🔴 (576) « Vu » sur un élément : la version montrée (la plus récente non vue), enregistrée par le serveur — qui, quand, journalisé. Réussi :
+     le cercle de l'élément s'éteint et « Non vues (N) » décompte ; refusé ou sans réponse : le cercle reste, et l'erreur est dite sous le bouton. */
+  const direVu = (id: number, a: ActionTiers): void => {
+    if (a.version === undefined) return;
+    setEnvoiVu({ id, erreur: null });
+    void (async () => {
+      try {
+        const res = await fetch(`/api/admin/gestion/evenements/${evenementId}/vu`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ etapeId: id, version: a.version }), cache: 'no-store',
+        });
+        const d = (await res.json().catch(() => ({}))) as { etat?: string; jusqua?: unknown; motif?: unknown };
+        if (!res.ok || d.etat !== 'ok' || typeof d.jusqua !== 'string') {
+          setEnvoiVu({ id, erreur: typeof d.motif === 'string' && d.motif !== '' ? d.motif : '« Vu » n’a pas été enregistré.' });
+          return;
+        }
+        const jusqua = d.jusqua;
+        setVusDeLaPage((v) => ({ ...v, [String(id)]: plusTard(v[String(id)], jusqua) ?? jusqua }));
+        setEnvoiVu(null);
+      } catch {
+        setEnvoiVu({ id, erreur: '« Vu » n’a pas été enregistré : le serveur n’a pas répondu.' });
+      }
+    })();
+  };
+  const vuDe = (id: number): VuDeLElement | null => {
+    const a = aVoir(id);
+    if (a === null || a.version === undefined) return null;
+    const ici = envoiVu !== null && envoiVu.id === id;
+    return { action: a, enCours: ici && envoiVu.erreur === null, erreur: ici ? envoiVu.erreur : null, dire: () => direVu(id, a) };
+  };
   /* visible pour le créateur (lui seul reçoit des nouveautés), et seulement s'il existe au moins une modification tiers sur l'événement */
   const selecteurNouveautes = nbToutes > 0
     ? <SelecteurNouveautes mode={mode} onMode={setMode} nonVues={nbNonVues} toutes={nbToutes} /> : null;
@@ -874,6 +941,7 @@ export function FriseAvancement({
   return (
     <FriseLectureSeule.Provider value={lectureSeule}>
     <ContexteNouveautes.Provider value={actionDe}>
+    <ContexteVu.Provider value={vuDe}>
     <section ref={moi} className={`fav${compact ? ' fav--compact' : ''}${lectureSeule ? ' fav--lecture' : ''}`}
       aria-label={lectureSeule ? 'Avancement de l’événement (lecture seule)' : 'Avancement de l’événement'}
       data-lecture-seule={lectureSeule ? 'oui' : undefined}>
@@ -1320,6 +1388,7 @@ export function FriseAvancement({
           }} />,
         hotePanneaux)}
     </section>
+    </ContexteVu.Provider>
     </ContexteNouveautes.Provider>
     </FriseLectureSeule.Provider>
   );
@@ -1522,6 +1591,25 @@ function Point({
 }
 
 /**
+ * 🔴🔴 (Arno, 17/12/2026, migration 576) — LE BOUTON « VU » D'UN ÉLÉMENT. Sous le carré (après « ajouté par … ») et dans la fenêtre épinglée d'un
+ * point ou d'un carré. Il marque vue la version montrée ; il ne modifie rien de l'élément. La descente du pointeur ne démarre pas le glisser de la
+ * carte. Au lecteur d'écran : ce qu'il marque (« Marquer comme vu : ajouté par … le … »).
+ */
+function BoutonVu({ id, place }: { id: number; place: 'carre' | 'bulle' }) {
+  const vu = useContext(ContexteVu)(id);
+  if (vu === null) return null;
+  return (
+    <span className={`fav-vu fav-vu--${place}`} data-vu-place={place}>
+      <button type="button" className="fav-vu-btn" data-vu-element={id} disabled={vu.enCours} aria-busy={vu.enCours || undefined}
+        onPointerDown={(ev) => ev.stopPropagation()} onClick={(ev) => { ev.stopPropagation(); vu.dire(); }}>
+        {MOT_VU}<span className="fav-sr"> — {descriptionVu(vu.action)}</span>
+      </button>
+      {vu.erreur !== null && <span className="fav-vu-erreur" role="alert" data-vu-erreur="">{vu.erreur}</span>}
+    </span>
+  );
+}
+
+/**
  * 🔴🔴 (Arno, 13/12/2026) — LE BOUTON FIN À 3 ÉTATS : « Non vues (N) » (par défaut), « Toutes les modifications tiers (N) », « Désactivé ».
  * « En “Désactivé”, toutes les couleurs sont normales, comme si toutes les modifications avaient été faites par le créateur de l'événement. »
  * Un groupe de boutons radio : un clic choisit ; au clavier, Tab entre sur le choix, les flèches (et Début / Fin) en changent. Il ne modifie
@@ -1548,7 +1636,7 @@ function SelecteurNouveautes({ mode, onMode, nonVues, toutes }: {
     <span className="fav-nouv" role="radiogroup" aria-label="Modifications faites par vos collègues" data-selecteur-nouveautes="">
       {MODES_NOUVEAUTES.map((m) => (
         <button key={m} type="button" role="radio" aria-checked={mode === m} tabIndex={mode === m ? 0 : -1} data-mode-nouveautes={m}
-          className={`fav-nouv-btn${mode === m ? ' fav-nouv-btn--choisi' : ''}`}
+          className={`fav-nouv-btn${mode === m ? ' fav-nouv-btn--choisi' : ''}${m === 'non_vues' && nonVues === 0 ? ' fav-nouv-btn--zero' : ''}`}
           onClick={(ev) => choisir(m, ev.currentTarget.parentElement)} onKeyDown={(ev) => auClavier(ev, m)}>
           {libelleMode(m, m === 'non_vues' ? nonVues : toutes)}
         </button>
@@ -1993,6 +2081,8 @@ function Carre({
       <LigneCreation creation={creation} deplacee={horsChronologie} />
       {/* 🔴🔴 (Arno, 13/12/2026) la mention discrète sous le carré : « ajouté par Prénom NOM » (ou « modifié par … ») */}
       {tiers !== null && <span className="fav-tiers-mention" data-mention-tiers={tiers.geste}>{mentionActionTiers(tiers)}</span>}
+      {/* 🔴🔴 (Arno, 17/12/2026, 576) et, dessous, « Vu » : un clic retire le cercle de cet élément */}
+      <BoutonVu id={e.id} place="carre" />
     </li>
   );
 }
@@ -2040,7 +2130,11 @@ function LigneCreation({ creation, deplacee = false }: {
  * 🔴 SON TITRE EST CE QUE DISAIT LA PETITE BULLE NOIRE DU POINT (l'attribut `title`, retiré le 10/12/2026) : le nom du
  * point, puis sa date — « pas de doublon » (Arno).
  */
-function ContenuBulle({ e, mot }: { e: EtapeAAfficher; mot: string }) {
+function ContenuBulle({ e, mot, avecVu = false }: {
+  e: EtapeAAfficher; mot: string;
+  /** 🔴🔴 (576) la bulle ÉPINGLÉE porte « Vu » sous son en-tête ; la fenêtre de survol, qui ne se clique pas, jamais. */
+  avecVu?: boolean;
+}) {
   /* 🔴 R2 — l'expéditeur réel du mail d'origine et l'auteur réel du message ; `null` : élément sans mail (bulle d'avant). */
   const expediteur = lignesExpediteur(e);
   /* 🔴🔴 (Arno, 13/12/2026) EN TÊTE de la fenêtre : « Ajouté par Prénom NOM le JJ/MM à HHhMM » (ou « Modifié par … ») — un collègue, pour le créateur */
@@ -2048,6 +2142,7 @@ function ContenuBulle({ e, mot }: { e: EtapeAAfficher; mot: string }) {
   return (
     <>
       {tiers !== null && <p className="fav-bulle-tiers" data-bulle-tiers={tiers.geste}>{enteteActionTiers(tiers)}</p>}
+      {avecVu && <BoutonVu id={e.id} place="bulle" />}
       <p className="fav-bulle-tete">
         {/* 🔴 LOT FRISE-DATE-VIDE-PAR-DEFAUT — même règle que le carré : pas de date saisie, pas de date écrite. */}
         {mot}{dateAffichee(e) !== null && <> · {dateAffichee(e)}</>} · {motSource(e)}
@@ -2222,7 +2317,7 @@ function BulleDetail({
   const estPoint = familleCorrection(e.type) === 'point';
   return (
     <div className="fav-bulle" role="status">
-      <ContenuBulle e={e} mot={mot} />
+      <ContenuBulle e={e} mot={mot} avecVu />
       <p className="fav-bulle-gestes">
         {ouvrable && (
           <button type="button" className="fav-lien"
@@ -3650,7 +3745,22 @@ ${CSS_ZONES_POINTS}
   background:var(--color-svv-surface);color:var(--color-svv-ink);font:inherit;font-size:.72rem;font-weight:600;line-height:1.2;cursor:pointer;white-space:nowrap}
 .fav-nouv-btn::before{content:'';position:absolute;left:0;right:0;top:-8px;bottom:-8px}
 .fav-nouv-btn--choisi{background:var(--color-svv-red);border-color:var(--color-svv-red);color:var(--color-svv-blanc)}
+/* (Arno, 17/12/2026) "Non vues (0)" repasse en trame blanche : la trame des boutons non choisis ; un bord d'encre garde le choix visible */
+.fav-nouv-btn--choisi.fav-nouv-btn--zero{background:var(--color-svv-surface);border-color:var(--color-svv-ink);color:var(--color-svv-ink)}
 .fav-nouv-btn:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:2px}
 @media (min-width:601px){ .fav-tete-frise .fav-nouv{margin-block:-2px} }
 @media (max-width:600px){ .fav-nouv-btn{min-height:28px;white-space:normal;text-align:left} }
+/* (Arno, 17/12/2026, 576) "Vu" : petit, rouge sur la trame de la carte, centre sous le carre, a gauche dans la fenetre epinglee ; une cible
+   agrandie (le pseudo-element) ; au telephone, 28 px visibles. L'erreur, en rouge, dessous. */
+.fav-vu{display:flex;flex-direction:column;align-items:center;gap:2px;margin:3px 0 0}
+.fav-vu--bulle{align-items:flex-start;margin:2px 0 6px}
+.fav-vu-btn{position:relative;min-height:22px;padding:1px 12px;border-radius:999px;border:1px solid var(--color-svv-red);background:var(--color-svv-surface);
+  color:var(--color-svv-red);font:inherit;font-size:.72rem;font-weight:700;line-height:1.2;cursor:pointer}
+.fav-vu-btn::before{content:'';position:absolute;left:-6px;right:-6px;top:-6px;bottom:-6px}
+.fav-vu-btn:hover{background:var(--color-svv-red);color:var(--color-svv-blanc)}
+.fav-vu-btn:focus-visible{outline:2px solid var(--color-svv-ink);outline-offset:2px}
+.fav-vu-btn:disabled{opacity:.6;cursor:progress}
+.fav-vu-erreur{font-size:.66rem;line-height:1.25;font-weight:600;color:var(--color-svv-red);text-align:center;overflow-wrap:anywhere}
+.fav-vu--bulle .fav-vu-erreur{text-align:left}
+@media (max-width:600px){ .fav-vu-btn{min-height:28px} }
 `;

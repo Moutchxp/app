@@ -16,7 +16,22 @@ import type { ActionTiers, GesteTiers, NouveautesFrise, ResumeNouveautes, Visite
  *     notées depuis la 556 (`gestion_etape_modification`), d'un autre compte que le créateur ; les éléments RETIRÉS ne comptent pas ;
  *   · LA VISITE — une ligne par ouverture de la fiche (`gestion_evenement_visite`, ajout seul) ; elle rend la visite PRÉCÉDENTE.
  * Sans la 556 : rien n'est lu (aucune ligne cerclée), rien n'est écrit.
+ *
+ * 🔴🔴 « VU », ÉLÉMENT PAR ÉLÉMENT (Arno, 17/12/2026, migration 576) — l'alerte du créateur ne s'éteint plus à la visite : un élément est vu quand
+ * le créateur a dit « Vu » sur sa dernière version (`gestion_etape_vu`, `marquerVu`). Ce que ses visites d'AVANT la mise en service de la 576
+ * (`gestion_etape_vu_depart`) avaient montré reste vu (`sqlSeuilVisites`). Sans la 576 : la règle de la visite, au caractère près.
  */
+
+/**
+ * (576) LE SEUIL COMMUN DU « VU » d'un événement `alias`, pour le compte `$par` : la mise en service de la 556, ou la dernière visite de la fiche
+ * — avec la 576, seulement les visites faites AVANT sa mise en service (après, seule « Vu » éteint). Un instant SQL.
+ */
+function sqlSeuilVisites(alias: string, par: string, parVu: boolean): string {
+  return `greatest((SELECT d.depuis FROM gestion_nouveautes_depart d WHERE d.id = 1),
+                   coalesce((SELECT max(v.visite_le) FROM gestion_evenement_visite v WHERE v.evenement_id = ${alias}.id AND v.utilisateur_id = ${par}${
+                     parVu ? ' AND v.visite_le < (SELECT x.depuis FROM gestion_etape_vu_depart x WHERE x.id = 1)' : ''}),
+                            '-infinity'::timestamptz))`;
+}
 
 /** Un instant SQL en ISO UTC, lisible par `Date.parse` (millisecondes). */
 const iso = (expr: string): string => `to_char((${expr}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
@@ -127,31 +142,44 @@ export async function noterModificationEtape(etapeId: number, auteur: Auteur, ge
 
 /**
  * CE QUE LA FRISE MONTRE AU CRÉATEUR : par élément (`etapeIds`, ceux de la frise), les actions des collègues — ajouts et modifications, avec
- * leur auteur et leur instant. `null` : la session n'est pas le créateur (personne d'autre ne voit rien), ou sans la 556.
+ * leur auteur, leur instant et leur version. `null` : la session n'est pas le créateur (personne d'autre ne voit rien), ou sans la 556.
+ * (576) `parVu` : le seuil commun (mise en service, visites d'avant la 576) et, par élément, la dernière version dite « Vu » par la session.
  */
 export async function nouveautesDeLaFrise(evenementId: number, moi: Auteur, etapeIds: readonly number[]): Promise<NouveautesFrise | null> {
   const moiId = numero(moi.id);
   if (moiId === null || !(await nouveautesColleguesDisponibles())) return null;
-  const { rows: ev } = await query<{ createur: string | null; depuis: string }>(
-    `SELECT (${sqlCreateur('e')})::text AS createur, (SELECT ${iso('d.depuis')} FROM gestion_nouveautes_depart d WHERE d.id = 1) AS depuis
-       FROM gestion_evenement e WHERE e.id = $1`, [evenementId]);
+  const parVu = await vusParElementDisponibles();
+  const { rows: ev } = await query<{ createur: string | null; depuis: string; seuil_vu?: string }>(
+    `SELECT (${sqlCreateur('e')})::text AS createur, (SELECT ${iso('d.depuis')} FROM gestion_nouveautes_depart d WHERE d.id = 1) AS depuis${
+      parVu ? `, ${iso(sqlSeuilVisites('e', '$2', true))} AS seuil_vu` : ''}
+       FROM gestion_evenement e WHERE e.id = $1`, parVu ? [evenementId, moiId] : [evenementId]);
   if (ev[0] === undefined || ev[0].createur !== String(moiId)) return null;
   const ids = etapeIds.filter((x) => Number.isInteger(x) && x > 0);
-  if (ids.length === 0) return { depuis: ev[0].depuis, actions: {} };
-  const { rows } = await query<{ etape: string; geste: GesteTiers; prenom: string | null; nom: string | null; libelle: string | null; le: string }>(
-    `SELECT a.etape::text AS etape, a.geste, u.prenom, u.nom, a.libelle, ${iso('a.le')} AS le
-       FROM (SELECT m.id AS etape, 'ajout'::text AS geste, m.cree_par AS par, m.cree_par_libelle AS libelle, m.cree_le AS le
+  const vus: Record<string, string> = {};
+  const avecVu = (n: NouveautesFrise): NouveautesFrise => (parVu ? { ...n, parVu: { seuil: ev[0].seuil_vu ?? ev[0].depuis, vus } } : n);
+  if (ids.length === 0) return avecVu({ depuis: ev[0].depuis, actions: {} });
+  const { rows } = await query<{ etape: string; geste: GesteTiers; prenom: string | null; nom: string | null; libelle: string | null; le: string; version?: string }>(
+    `SELECT a.etape::text AS etape, a.geste, u.prenom, u.nom, a.libelle, ${iso('a.le')} AS le, a.version
+       FROM (SELECT m.id AS etape, 'ajout'::text AS geste, m.cree_par AS par, m.cree_par_libelle AS libelle, m.cree_le AS le, 'ajout'::text AS version
                FROM gestion_monga_etape m
               WHERE m.id = ANY($1::bigint[]) AND m.cree_par IS NOT NULL AND m.cree_par <> $2
              UNION ALL
-             SELECT g.etape_id, 'modification', g.par, g.par_libelle, g.le
+             SELECT g.etape_id, 'modification', g.par, g.par_libelle, g.le, 'm' || g.id::text
                FROM gestion_etape_modification g
               WHERE g.etape_id = ANY($1::bigint[]) AND g.par <> $2) a
        LEFT JOIN admin_utilisateur u ON u.id = a.par
       ORDER BY a.etape, a.le`, [ids, moiId]);
   const actions: Record<string, ActionTiers[]> = {};
-  for (const r of rows) (actions[r.etape] ??= []).push({ geste: r.geste, par: nomDe(r), le: r.le });
-  return { depuis: ev[0].depuis, actions };
+  for (const r of rows) {
+    (actions[r.etape] ??= []).push({ geste: r.geste, par: nomDe(r), le: r.le, ...(typeof r.version === 'string' ? { version: r.version } : {}) });
+  }
+  if (parVu) {
+    const { rows: v } = await query<{ etape: string; jusqua: string }>(
+      `SELECT v.etape_id::text AS etape, ${iso('max(v.version_le)')} AS jusqua FROM gestion_etape_vu v
+        WHERE v.etape_id = ANY($1::bigint[]) AND v.par = $2 GROUP BY v.etape_id`, [ids, moiId]);
+    for (const r of v) vus[r.etape] = r.jusqua;
+  }
+  return avecVu({ depuis: ev[0].depuis, actions });
 }
 
 /**

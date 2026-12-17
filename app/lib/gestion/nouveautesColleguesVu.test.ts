@@ -14,7 +14,8 @@ vi.mock('../db/client', () => {
 });
 vi.mock('./schema', () => ({ nouveautesColleguesDisponibles: async () => true, vusParElementDisponibles: async () => vus.oui }));
 
-import { ACTION_JOURNAL_VU, marquerVu } from './nouveautesColleguesRepo';
+import { ACTION_JOURNAL_VU, marquerVu, nouveautesDeLaFrise } from './nouveautesColleguesRepo';
+import { derniereActionTiers, descriptionVu, nombreDElementsTiers, plusTard, seuilDeLElement, type NouveautesFrise } from './nouveautesCollegues';
 
 const CREATEUR = { id: 11, libelle: 'essai.createur@exemple.test' };
 const ecritures = () => requetes.filter((r) => /^\s*INSERT /.test(r.sql));
@@ -89,3 +90,69 @@ describe('🔴🔴 « Vu » : enregistré par élément et par version, journali
   });
 });
 
+describe('🔴🔴 (576) la frise du créateur : chaque action porte sa version ; le seuil commun et, par élément, la dernière version vue', () => {
+  it('rend `parVu` (seuil : mise en service ou visites d’AVANT la 576 ; vus : par élément) et la version de chaque action', async () => {
+    reponses.push(
+      [{ createur: '11', depuis: '2026-12-13T18:17:00.000Z', seuil_vu: '2026-12-14T08:00:00.000Z' }],
+      [{ etape: '566', geste: 'ajout', prenom: 'Essai', nom: '_TEST Collègue', libelle: 'x', le: '2026-12-17T21:00:00.000Z', version: 'ajout' },
+        { etape: '567', geste: 'modification', prenom: 'Essai', nom: '_TEST Collègue', libelle: 'x', le: '2026-12-17T22:00:00.000Z', version: 'm42' }],
+      [{ etape: '566', jusqua: '2026-12-17T21:00:00.000Z' }],
+    );
+    const f = await nouveautesDeLaFrise(53, CREATEUR, [566, 567]);
+    expect(f).toEqual({
+      depuis: '2026-12-13T18:17:00.000Z',
+      actions: {
+        566: [{ geste: 'ajout', par: 'Essai _TEST COLLÈGUE', le: '2026-12-17T21:00:00.000Z', version: 'ajout' }],
+        567: [{ geste: 'modification', par: 'Essai _TEST COLLÈGUE', le: '2026-12-17T22:00:00.000Z', version: 'm42' }],
+      },
+      parVu: { seuil: '2026-12-14T08:00:00.000Z', vus: { 566: '2026-12-17T21:00:00.000Z' } },
+    });
+    expect(requetes[0].p).toEqual([53, 11]);
+    expect(requetes[0].sql).toContain('v.visite_le < (SELECT x.depuis FROM gestion_etape_vu_depart x WHERE x.id = 1)');
+    expect(requetes[2].sql).toContain('FROM gestion_etape_vu v');
+    expect(requetes[2].p).toEqual([[566, 567], 11]);
+  });
+
+  it('pas le créateur : rien (personne d’autre ne voit rien) ; sans la 576 : la frise d’avant, sans `parVu`', async () => {
+    reponses.push([{ createur: '11', depuis: '2026-12-13T18:17:00.000Z', seuil_vu: '2026-12-14T08:00:00.000Z' }]);
+    expect(await nouveautesDeLaFrise(53, { id: 12, libelle: 'collegue@exemple.test' }, [566])).toBeNull();
+    vus.oui = false;
+    reponses.push([{ createur: '11', depuis: '2026-12-13T18:17:00.000Z' }], []);
+    expect(await nouveautesDeLaFrise(53, CREATEUR, [566])).toEqual({ depuis: '2026-12-13T18:17:00.000Z', actions: {} });
+  });
+});
+
+describe('🔴🔴 (576) les règles pures : seuil d’un élément, compte', () => {
+  const N: NouveautesFrise = {
+    depuis: '2026-12-13T18:00:00.000Z',
+    actions: {
+      101: [{ geste: 'ajout', par: 'A', le: '2026-12-17T20:00:00.000Z', version: 'ajout' }],
+      102: [{ geste: 'ajout', par: 'A', le: '2026-12-16T10:00:00.000Z', version: 'ajout' }],
+      201: [{ geste: 'ajout', par: 'A', le: '2026-12-15T10:00:00.000Z', version: 'ajout' }, { geste: 'modification', par: 'B', le: '2026-12-17T21:00:00.000Z', version: 'm77' }],
+    },
+    parVu: { seuil: '2026-12-14T00:00:00.000Z', vus: { 102: '2026-12-16T10:00:00.000Z', 201: '2026-12-15T10:00:00.000Z' } },
+  };
+  const v = N.parVu as NonNullable<NouveautesFrise['parVu']>;
+  it('le seuil d’un élément : sa dernière version vue (au serveur, ou dans la page), jamais avant le seuil commun', () => {
+    expect(seuilDeLElement(v, '101')).toBe('2026-12-14T00:00:00.000Z');
+    expect(seuilDeLElement(v, '102')).toBe('2026-12-16T10:00:00.000Z');
+    expect(seuilDeLElement(v, '101', { 101: '2026-12-17T20:00:00.000Z' })).toBe('2026-12-17T20:00:00.000Z');
+    expect(seuilDeLElement({ seuil: '2026-12-14T00:00:00.000Z', vus: { 1: '2026-12-01T00:00:00.000Z' } }, '1')).toBe('2026-12-14T00:00:00.000Z');
+    expect(plusTard(null, undefined)).toBeNull();
+    expect(plusTard('2026-12-17T20:00:00.000Z', '2026-12-17T19:00:00.000Z')).toBe('2026-12-17T20:00:00.000Z');
+  });
+  it('« Non vues (N) » : l’élément vu puis MODIFIÉ par un collègue redevient non vu ; « Vu » dans la page le décompte', () => {
+    const seuil = (vusPage: Record<string, string>) => (id: string) => seuilDeLElement(v, id, vusPage);
+    expect(nombreDElementsTiers(N, 'non_vues', seuil({}))).toBe(2);                               // 101, et 201 (modifié après son « Vu »)
+    expect(nombreDElementsTiers(N, 'toutes', seuil({}))).toBe(3);
+    expect(nombreDElementsTiers(N, 'non_vues', seuil({ 201: '2026-12-17T21:00:00.000Z' }))).toBe(1);
+    expect(nombreDElementsTiers(N, 'non_vues', seuil({ 201: '2026-12-17T21:00:00.000Z', 101: '2026-12-17T20:00:00.000Z' }))).toBe(0);
+    expect(nombreDElementsTiers(N, 'non_vues', '2026-12-17T20:30:00.000Z')).toBe(1);             // un seuil commun : la règle d'avant
+    expect(derniereActionTiers(N)).toBe('2026-12-17T21:00:00.000Z');
+    expect(derniereActionTiers({ depuis: 'x', actions: {} })).toBeNull();
+  });
+  it('« Vu » au lecteur d’écran : ce qu’il marque', () => {
+    expect(descriptionVu({ geste: 'modification', par: 'Essai _TEST COLLÈGUE', le: '2026-12-17T21:00:00.000Z', version: 'm77' }))
+      .toBe('Marquer comme vu : modifié par Essai _TEST COLLÈGUE le 17/12 à 22h00');
+  });
+});

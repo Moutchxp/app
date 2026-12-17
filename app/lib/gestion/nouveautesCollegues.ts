@@ -14,15 +14,31 @@
  *     visite PRÉCÉDENTE (les nouveautés restent rouges tant qu'il est sur la page) ; jamais avant la mise en service (rien n'est deviné).
  * Trois modes, pour la consultation en cours seulement : « Non vues » (par défaut), « Toutes les modifications tiers », « Désactivé ».
  * Les dates arrivent du serveur en ISO (UTC) ; l'affichage est en heure de Paris.
+ *
+ * 🔴🔴 « VU », ÉLÉMENT PAR ÉLÉMENT (Arno, 17/12/2026, migration 576) : « lorsqu'un collègue apporte des informations ou des modifications dans un
+ * événement qui n'a pas été créé par lui, alors le créateur de l'événement reçoit une alerte ». Avec la 576, ouvrir la fiche ne vaut plus « vu » :
+ *   · « non vue » = une action d'un collègue faite APRÈS ce que le créateur a vu de CET élément — son « Vu » (par élément, par version) — et après
+ *     ce que ses visites d'avant la 576 avaient déjà montré (personne ne retrouve d'alerte sur ce qu'il avait vu) ; jamais avant la mise en service ;
+ *   · un élément vu, de nouveau ajouté / modifié par un collègue, redevient non vu ; « Vu » se dit élément par élément (pas de « tout marquer vu ») ;
+ * Sans la 576, tout est comme avant (le « vu » par la visite).
  */
 
 export type GesteTiers = 'ajout' | 'modification';
 
-/** Une action d'un collègue sur un élément de la frise : ajout ou modification, par qui (« Prénom NOM »), quand (ISO). */
-export interface ActionTiers { geste: GesteTiers; par: string; le: string }
+/**
+ * Une action d'un collègue sur un élément de la frise : ajout ou modification, par qui (« Prénom NOM »), quand (ISO) ; et (576) sa VERSION —
+ * « ajout », ou « m<n° de la modification> » — celle que « Vu » enregistre.
+ */
+export interface ActionTiers { geste: GesteTiers; par: string; le: string; version?: string }
 
-/** Ce que la frise reçoit, pour le créateur seulement : la mise en service et, par élément (id), les actions des collègues. */
-export interface NouveautesFrise { depuis: string; actions: Record<string, ActionTiers[]> }
+/**
+ * 🔴🔴 (576) le « vu » par élément : `seuil` — ce qui était déjà vu pour tout l'événement (la mise en service, les visites d'avant la 576) ;
+ * `vus` — par élément (id), l'instant de la dernière version que le créateur a dite « Vu ».
+ */
+export interface VusParElement { seuil: string; vus: Record<string, string> }
+
+/** Ce que la frise reçoit, pour le créateur seulement : la mise en service et, par élément (id), les actions des collègues ; (576) le « vu » par élément. */
+export interface NouveautesFrise { depuis: string; actions: Record<string, ActionTiers[]>; parVu?: VusParElement }
 
 /** Le résumé d'une ligne d'événement (non vues seulement) : combien de commentaires et d'étapes, par qui, ajoutés ou modifiés. */
 export interface ResumeNouveautes { commentaires: number; etapes: number; auteurs: string[]; gestes: GesteTiers[] }
@@ -49,9 +65,28 @@ export function actionAMontrer(actions: readonly ActionTiers[] | undefined, mode
   return retenues.reduce<ActionTiers | null>((m, a) => (m === null || instant(a.le) >= instant(m.le) ? a : m), null);
 }
 
-/** Le nombre d'éléments en rouge dans un mode (le compte du bouton). */
-export function nombreDElementsTiers(n: NouveautesFrise, mode: ModeNouveautes, seuil: string): number {
-  return Object.values(n.actions).filter((a) => actionAMontrer(a, mode, seuil) !== null).length;
+/** Le nombre d'éléments en rouge dans un mode (le compte du bouton) ; le seuil est commun, ou (576) propre à chaque élément (son id). */
+export function nombreDElementsTiers(n: NouveautesFrise, mode: ModeNouveautes, seuil: string | ((id: string) => string)): number {
+  return Object.entries(n.actions).filter(([id, a]) => actionAMontrer(a, mode, typeof seuil === 'string' ? seuil : seuil(id)) !== null).length;
+}
+
+/** Le plus tardif de deux instants ISO (un absent ne compte pas). */
+export function plusTard(a: string | null | undefined, b: string | null | undefined): string | null {
+  if (typeof a !== 'string') return typeof b === 'string' ? b : null;
+  return typeof b === 'string' && instant(b) > instant(a) ? b : a;
+}
+
+/**
+ * 🔴🔴 (576) LE SEUIL DU « NON VU » D'UN ÉLÉMENT : ce qui était déjà vu pour tout l'événement, sinon la dernière version de CET élément que le
+ * créateur a dite « Vu » — au serveur (`vus`) ou dans la page, depuis le chargement (`vusDeLaPage`).
+ */
+export function seuilDeLElement(v: VusParElement, id: string, vusDeLaPage: Readonly<Record<string, string>> = {}): string {
+  return plusTard(plusTard(v.seuil, v.vus[id]), vusDeLaPage[id]) ?? v.seuil;
+}
+
+/** L'instant de la plus récente action d'un collègue de la frise — tout est vu jusque-là quand il ne reste aucune « non vue ». */
+export function derniereActionTiers(n: NouveautesFrise): string | null {
+  return Object.values(n.actions).flat().reduce<string | null>((m, a) => plusTard(m, a.le), null);
 }
 
 const JOUR_HEURE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -98,6 +133,12 @@ export function phraseNouveautes(r: ResumeNouveautes): string {
 /** Les noms, pour le survol de « … par 2 collègues ». */
 export function nomsDesAuteurs(r: ResumeNouveautes): string {
   return [...new Set(r.auteurs)].join(', ');
+}
+
+/** 🔴🔴 (576) le bouton « Vu » d'un élément : son mot, et ce qu'il dit au lecteur d'écran (quelle version il marque vue). */
+export const MOT_VU = 'Vu';
+export function descriptionVu(a: ActionTiers): string {
+  return `Marquer comme vu : ${enteteActionTiers(a).replace(/^./, (c) => c.toLowerCase())}`;
 }
 
 /** Le libellé de chaque mode du bouton (« Non vues (2) », « Toutes les modifications tiers (5) », « Désactivé »). */

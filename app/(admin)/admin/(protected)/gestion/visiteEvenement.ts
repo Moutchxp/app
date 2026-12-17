@@ -48,3 +48,28 @@ export function ecouterVisites(f: (evenementId: number) => void): () => void {
 export function oublierLesVisites(): void {
   visites.clear();
 }
+
+/**
+ * ══ 🔴🔴 « VU », ÉLÉMENT PAR ÉLÉMENT (Arno, 17/12/2026, migration 576) ═══════════════════════════════════════════════════════════════════
+ *
+ * Avec la 576, la visite ne vaut plus « vu » : la frise du créateur dit à la page, à chaque compte (au chargement, puis après chaque « Vu »), combien
+ * d'éléments restent non vus, et, à zéro, jusqu'où tout est vu (`vuJusqua`, l'instant de la plus récente action d'un collègue). La liste des
+ * événements et celle du bien éteignent alors le cadre rouge, le message et la remontée en tête ; une relecture plus récente les rallume.
+ */
+export const EVENEMENT_ELEMENTS_VUS = 'svv:evenement-elements-vus';
+export interface ElementsVus { evenementId: number; nonVues: number; vuJusqua: string | null }
+
+export function signalerElementsVus(d: ElementsVus): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(EVENEMENT_ELEMENTS_VUS, { detail: d }));
+}
+
+/** Écouter les comptes des frises de la page. Rend la fonction qui cesse d'écouter. */
+export function ecouterElementsVus(f: (d: ElementsVus) => void): () => void {
+  const surVus = (e: Event): void => {
+    const d = (e as CustomEvent<Partial<ElementsVus> | undefined>).detail;
+    if (d === undefined || typeof d.evenementId !== 'number' || typeof d.nonVues !== 'number') return;
+    f({ evenementId: d.evenementId, nonVues: d.nonVues, vuJusqua: typeof d.vuJusqua === 'string' ? d.vuJusqua : null });
+  };
+  window.addEventListener(EVENEMENT_ELEMENTS_VUS, surVus);
+  return () => window.removeEventListener(EVENEMENT_ELEMENTS_VUS, surVus);
+}
