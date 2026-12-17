@@ -2332,6 +2332,76 @@ avoir des petits trous sur les relèves que sur les envois mails » :
   - **Reste à Arno** : lancer `2-envois-historique-lecture-seule.sh` (envois depuis l'origine) ; relancer `1-journaux-prod-lecture-seule.sh` (section D4) ;
     demain soir, la ligne avant/après Mail coupé (16/12 23h45) ; mise en production (570-572) après épreuve.
 
+### 17/12/2026 (nuit, 2) — LOT « Une clé par geste pour les mails de service » (recette uniquement, FAIT — à mettre en production avec 570-572)
+
+Décision d'Arno (17/12, après le lot précédent, dont le « Choix à connaître » le lui demandait) : les écrans qui déclenchent un mail de service
+(complément propriétaire, relance d'invitation, décompte) « reçoivent une clé unique PAR CLIC, transmise au serveur et gardée par la même garde
+d'idempotence que le composeur. Ils reprennent alors automatiquement comme le composeur (5 s, 15 s, 30 s, puis toutes les 30 s pendant 10 min,
+« Envoi en attente — il partira automatiquement », « Réessayer maintenant »). Un nouveau clic volontaire = une nouvelle clé. » Message de commit citant
+« je préfère avoir des petits trous sur les relèves que sur les envois mails ». Rien poussé, rien en production.
+- **FAIT (17/12, 01h40) — trois commits, un par point, PASSATION à part (hash recopiés de `git log`) :**
+  - **`b26b481e` feat(gestion): Garde les gestes de mail par clé** (le serveur) : **migration 573** `gestion_geste_idempotent` (clé primaire
+    `cle_idempotence` 8-100 caractères, `action`, auteur, `cree_le`, `fini_le`, `statut`, `reponse` jsonb ; additive, appliquée sur **svav_recette** après
+    `current_database()`, deux passes ; NON inscrite au registre de la recette, comme 570-572). Module PUR `gesteIdempotent.ts` (`cleGesteRecue` — la règle
+    de la route d'envoi —, `nouvelleCleGeste` « préfixe-instant-aléa », `decisionGesteExistant` : fini → rejouer ; en cours < 5 min → attendre ; sinon
+    abandonné ; les trois réponses 409/503). Dépôt `gesteIdempotentRepo.ts` : `avecGesteIdempotent` — la clé POSÉE AVANT le geste (`INSERT … ON CONFLICT
+    DO NOTHING RETURNING`), la réponse ÉCRITE à la fin ; une clé déjà reçue ne refait RIEN : réponse rejouée (`deja: true`), ou attente ≤ 12 s par pas de
+    250 ms si le geste court encore, ou 409 « déjà en cours » / « interrompu (serveur redémarré ?) : vérifiez l'historique » ; un geste qui JETTE finit sa
+    ligne « interrompu » (503) puis relance l'erreur ; `routeAvecGesteIdempotent` pour une `Response`. Branchée sur `location/route.ts`
+    (`relancer-invitation`, après le droit et la validation) et `complement/route.ts` (`creer` et TOUS les gestes du suivi quand une clé est là). Sans clé ou
+    sans la table : le geste d'avant (avertissement au journal, une fois). Sonde `gesteIdempotentDisponible` (schema.ts) ; `migrationsEnAttente.test.ts`
+    étendu à la 573. Épreuves : `gesteIdempotent.test.ts`, `gesteIdempotentRepo.test.ts` (base simulée : une fois, rejoué, en vol, 12 s, abandonné, jette,
+    sans clé, sans table, Response), `relanceInvitation.cle.route.test.ts` et `complement/route.cle.test.ts` (vraies routes, vraie garde, dépôts comptés),
+    **`gesteIdempotent.itest.ts` sur svav_recette en transaction annulée** (trois requêtes de la même clé : UN envoi ; la reprise qui arrive PENDANT la
+    première attend puis rejoue ; deux clics = deux envois ; une clé de 7 caractères refusée par la table ; 0 ligne après l'essai) — lancé seul.
+  - **`241c6ea9` feat(location): Reprend la relance sans serveur** (l'écran, module partagé) : `gesteReprise.ts` (client, pur : `requeteAvecReprise` =
+    `envoyerAvecReprise` du composeur sur un `fetch` dont le corps est construit UNE fois avec sa clé ; lit `res.json()` une fois — jamais `clone()` ;
+    `motifLimiteReprise`, `MOTIF_ARRET_REPRISE` ; `signalerGesteNonAbouti` = la route `envois/non-abouti` du composeur, `brouillonId: null`, le libellé du
+    geste), `GesteAvecReprise.tsx` (`useGesteAvecReprise` : la commande — « Réessayer maintenant », « Arrêter » —, l'attente, le signal `limite` à dix
+    minutes et `onglet_ferme` par `sendBeacon` au `pagehide` / démontage ; `LigneAttenteGeste` et `GesteNonAboutiLigne`, les mots du composeur, jetons du
+    thème), `envoyer` de `location/commun.tsx` avec `reprise` (rend `reprise: 'limite' | 'arret'` + `essais`), `ModaleQuestion` avec un `complement`
+    optionnel (rien d'autre ne change). `RelanceInvitation.tsx` : « Renvoyer » → clé neuve ; la fenêtre dit « Relance en attente — il partira
+    automatiquement … nouvelle tentative dans N s », les deux boutons restent inactifs (« Envoi… »), « Réessayer maintenant » / « Arrêter » dans la fenêtre ;
+    dix minutes → fenêtre « Invitation non renvoyée — serveur sans réponse » (action « Réessayer maintenant », MÊME clé) ; « Arrêter » → « Relance
+    arrêtée » (une tentative déjà reçue part quand même). Épreuves : `GesteAvecReprise.test.tsx` (coupure, 503 frontal, 409 sans reprise, arrêt, nouvelle
+    clé au clic, dix minutes + signal, pagehide + démontage, sans coupure rien), `RelanceInvitation.reprise.test.tsx` (le vrai bloc des préavis monté : 3
+    tentatives 1 clé, refus après coupure, arrêt puis nouvelle clé, dix minutes + signal + même clé). `RelanceInvitation.test.tsx` : les corps attendus
+    portent la clé (seule retouche).
+  - **`a6a038c6` feat(location): Reprend le complément sans serveur** : `SelecteurComplement.tsx` (« Envoyer la demande au propriétaire » : clé neuve, la
+    ligne d'attente sous le refus, bouton inactif pendant la reprise, dix minutes → ligne « non abouti » avec « Réessayer maintenant » même clé, « Arrêter »
+    → motif) ; `SuiviComplements.tsx` : les gestes qui ENVOIENT un mail — `relancer`, `continuer` (Redemander), `envoi_decompte` (« Envoyer le décompte
+    aux destinataires », « Renvoyer à … ») — portent la clé et reprennent (`gesteAvecReprise`, `GESTES_MAIL`, `libelleGesteMail` pour l'alerte), la ligne
+    d'attente et la ligne « non abouti » sous le refus de la ligne dépliée ; les autres gestes (valider, refuser, rythme, arrêter, classer, reprendre,
+    ranger, vu…) : comme avant, sans clé. Le dernier geste de mail est gardé en ÉTAT React, pas en ref (règle ESLint `react-hooks/refs` : une ref écrite
+    dans une fonction passée dans un objet de props est tenue pour lue au rendu). Épreuves : `SelecteurComplement.reprise.test.tsx`,
+    `SuiviComplements.reprise.test.tsx` (relancer, refus, arrêt, dix minutes, décompte, un geste sans mail ne reprend pas) ; les tests existants : les corps
+    attendus portent la clé (seule retouche).
+- **Contrôles** : `npm test` ENTIER vert (tsc + vitest : **2 246 fichiers, 32 582 tests, 21 ignorés**) ; `npm run verif:build` ✅ (Turbopack 54 s, webpack
+  79 s, migrations rejouées sur base vide 12 s — la 573 comprise ; `.captures/verif-build/2026-12-17-0136-*.log`) ; golden **11/11** sur la base du `.env` ;
+  itest de la garde 5/5 sur svav_recette (annulé) ; ESLint : aucune erreur nouvelle (SuiviComplements : le seul avertissement `ETATS` est celui de HEAD).
+  ⚠️ La garde `destinataireEnDur.guard.test.ts` a rougi une fois : une épreuve citait le nom du destinataire interdit — remplacé par « _TEST Comptable ».
+- **Écran (recette :3000, Chrome sans fenêtre, coupure SIMULÉE par le navigateur : `Fetch.failRequest` sur le POST du geste, réponse « ok » simulée au
+  « Réessayer maintenant » — AUCUN geste n'a atteint le serveur, rien n'est écrit ; les deux lectures « préavis » et « suivi des compléments » modifiées AU
+  VOL pour y poser une ligne fictive « _TEST » n° 999001)** : `.captures/audit-releve-2026-12-16/ecran-geste-coupure.mjs` + `.txt` + **11 PNG**
+  (`geste-coupure-1280-relance-attente-1/-attente-2/-relance-renvoyee/-complement-relance-attente/-complement-decompte-attente/-complement-apres`,
+  `geste-coupure-390-relance-attente-1/-relance-renvoyee/-complement-relance-attente/-complement-decompte-attente/-complement-apres`). Constaté : 13
+  tentatives, une clé par clic, la même à chaque tentative (3 pour la relance à 1 280 : coupure, coupure 5 s plus tard, réussite) ; « Relance en attente —
+  il partira automatiquement. Le serveur n'a pas répondu (essai 1, depuis 01h32) ; nouvelle tentative dans 5 s… » ; les boutons de la fenêtre inactifs
+  pendant la reprise ; « ✓ Invitation renvoyée » ; sur l'écran Compléments « Relancer maintenant » inactif pendant la reprise, puis la liste relue ; le
+  décompte pareil ; 390 px sans débordement (thème sombre du compte). Seules erreurs de console : les `ERR_CONNECTION_REFUSED` des coupures simulées.
+- **`.captures/migrations-570-572/` → `.captures/migrations-570-573/`** (copier-prod, epreuve pour 570+571+572+573 — 4 colonnes sur les tables d'avant,
+  1 index, + la table neuve `gestion_geste_idempotent` vide avec sa clé primaire, ses 3 contrôles et ses 2 index, + 4 au registre —, effacer-copie-prod) :
+  à lancer par Arno avant la mise en production (production à 569 ; 570 à 573 partent ensemble). **Prochain numéro libre : 574.**
+- **Choix à connaître** : la garde porte sur la CLÉ, jamais sur le contenu ; un geste encore en cours quand la même clé revient : attente jusqu'à 12 s, puis
+  409 « déjà en cours » ; jamais fini depuis 5 min (serveur arrêté au milieu) : 409 « vérifiez l'historique », JAMAIS rejoué à l'aveugle ; la table garde
+  une ligne par clé, sans purge (petites lignes : une rétention se décidera si besoin). Pas de brouillon pour ces gestes : la fermeture de l'onglet pendant
+  l'attente signale « onglet_ferme » (beacon) et l'administrateur est prévenu, rien n'est retenu dans le navigateur. **Non couverts, à décider par Arno
+  (chaque geste crée aussi des données, à analyser un par un)** : programmer / déplacer / réaffecter une pré-visite ou un état des lieux (invitations aux
+  collègues, mails aux locataires), annuler un rendez-vous, l'avis aux contacts, les mails de la nouvelle location, ceux du préavis et de la sortie des
+  locataires, l'invitation d'un compte et la réinitialisation de mot de passe, le compromis « Mon espace » ; l'alerte du 20 % est automatique (pas un clic).
+- **Reste à Arno** : les scripts 570-573 (copier-prod, epreuve, effacer) avant la mise en production ; puis la mise en production de `6b7a92f9` à
+  `a6a038c6` (570 à 573) ; et ce qui restait du lot précédent (`2-envois-historique-lecture-seule.sh`, section D4, la ligne avant/après Mail coupé).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
