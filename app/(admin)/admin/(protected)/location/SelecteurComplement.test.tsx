@@ -93,8 +93,9 @@ describe('🔴 l’envoi : la création existante, un seul destinataire', () => 
     expect($('[data-csel-compteur]')?.textContent).toBe('1 information demandée');
     expect(envoyer().disabled).toBe(false);
     await cliquer(envoyer());
-    expect(posts).toEqual([{ action: 'creer', lotId: 9, destinataire: { id: 1 }, email: 'paul@exemple.test', champs: ['etage'], rythmeJours: 2, relancesMax: 5,
-      message: '', civilite: null, origine: 'fiche_bien' }]);
+    // 🔴🔴 (Arno, 17/12/2026) + la clé du clic (`cleIdempotence`) : la même à chaque tentative de la reprise, neuve à chaque clic (SelecteurComplement.reprise.test.tsx)
+    expect(posts).toEqual([{ action: 'creer', cleIdempotence: expect.stringMatching(/^complement-creer-/), lotId: 9, destinataire: { id: 1 }, email: 'paul@exemple.test', champs: ['etage'],
+      rythmeJours: 2, relancesMax: 5, message: '', civilite: null, origine: 'fiche_bien' }]);
     expect($('[data-csel-envoyee]')?.textContent).toContain('Le mail est parti à paul@exemple.test');
     expect($('[data-csel-envoyee]')?.textContent).toContain('catégorie « En attente »');
     expect(($('[data-csel-voir-suivi]') as HTMLAnchorElement).getAttribute('href')).toBe('/admin/location/complements?demande=77');

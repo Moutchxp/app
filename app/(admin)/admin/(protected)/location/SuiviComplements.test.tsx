@@ -139,7 +139,8 @@ describe('le suivi « Compléments propriétaires »', () => {
     expect([...e2.querySelectorAll('[data-cpls-barre] button')].map((b) => b.textContent))
       .toEqual(['Relancer maintenant', 'Rythme', 'Rubriques demandées', 'Arrêter les relances', 'Classer définitivement']);
     await clic(e2.querySelector('[data-cpls-relancer]')!);
-    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'relancer' });
+    // 🔴🔴 (Arno, 17/12/2026) les gestes qui ENVOIENT un mail portent la clé du clic (`cleIdempotence`) : SuiviComplements.reprise.test.tsx
+    expect(posts.at(-1)).toEqual({ demandeId: 1, action: 'relancer', cleIdempotence: expect.stringMatching(/^complement-relancer-/) });
     await clic(e2.querySelector('[data-cpls-arreter]')!);
     expect(document.querySelector('[data-fenetre-carte]')?.textContent).toContain('La demande reste « En attente »');
     await clic([...document.querySelectorAll('[data-fenetre-carte] button')].find((b) => b.textContent === 'Arrêter les relances')!);
@@ -171,7 +172,7 @@ describe('le suivi « Compléments propriétaires »', () => {
       .toEqual([['Surface (m²)', true], ['Prénom', false]]);
     await act(async () => { const t = e2.querySelector('[data-cpls-continuer-message]') as HTMLTextAreaElement; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(t, 'Merci !'); t.dispatchEvent(new Event('input', { bubbles: true })); });
     await clic(e2.querySelector('[data-cpls-relancer-proprietaire]')!);
-    expect(posts.at(-1)).toEqual({ demandeId: 2, action: 'continuer', champs: ['surfaceM2'], rythmeJours: 2, relancesMax: '5', message: 'Merci !' });
+    expect(posts.at(-1)).toEqual({ demandeId: 2, action: 'continuer', cleIdempotence: expect.stringMatching(/^complement-continuer-/), champs: ['surfaceM2'], rythmeJours: 2, relancesMax: '5', message: 'Merci !' });
     // ① classer : la liste des motifs, dans l'ordre ; « Classer » grisé tant qu'aucun motif ; « Autre motif » exige son texte
     await clic(e2.querySelector('[data-cpls-classer]')!);
     // 🔴🔴 (Arno, 15/12/2026, 23h52) la vérification d'abord (des informations restent à valider) ; « Confirmer » mène au motif
@@ -362,7 +363,7 @@ describe('🔴 « Redemander » (Arno, 14/12/2026)', () => {
       .toBe('Certaines informations que vous nous avez transmises semblent erronées : merci de les vérifier et de nous renvoyer celles listées ci-dessus.');
     expect(e2.querySelector('[data-cpls-continuer-rubriques] legend')?.textContent).toBe('Informations redemandées (cochées : celles refusées ou encore manquantes)');
     await clic(e2.querySelector('[data-cpls-relancer-proprietaire]')!);
-    expect(posts.at(-1)).toEqual({ demandeId: 6, action: 'continuer', champs: ['surfaceM2'], rythmeJours: 2, relancesMax: '5',
+    expect(posts.at(-1)).toEqual({ demandeId: 6, action: 'continuer', cleIdempotence: expect.stringMatching(/^complement-continuer-/), champs: ['surfaceM2'], rythmeJours: 2, relancesMax: '5',
       message: 'Certaines informations que vous nous avez transmises semblent erronées : merci de les vérifier et de nous renvoyer celles listées ci-dessus.' });
   });
   it('un retour incomplet (rien de refusé) : le message « manquantes » ; il se modifie avant l’envoi', async () => {
@@ -612,7 +613,7 @@ describe('🔴🔴 (Arno, 15/12/2026) le décompte envoyé aux destinataires ré
       .toBe('Envoi à _TEST SYNDIC en échec le 15/12/2026 à 10h01 : adresse refusée');
     expect(textes('[data-cpls-detail="7"] [data-cpls-renvoyer]')).toEqual(['Renvoyer à _TEST SYNDIC']);
     await clic($(`[data-cpls-detail="7"] [data-cpls-renvoyer="${SYNDIC.email}"]`));
-    expect(posts).toEqual([{ demandeId: 7, action: 'envoi_decompte', email: SYNDIC.email }]);
+    expect(posts).toEqual([{ demandeId: 7, action: 'envoi_decompte', email: SYNDIC.email, cleIdempotence: expect.stringMatching(/^complement-envoi_decompte-/) }]);
   });
   it('MANUEL, rien encore : « Pas encore envoyé à <nom> », « Décompte à envoyer » sur la ligne, et « Envoyer le décompte aux destinataires » (son geste)', async () => {
     await rendre([piece(1, [])], { automatique: false, destinataires: [COMPTABLE, SYNDIC] });
@@ -621,7 +622,7 @@ describe('🔴🔴 (Arno, 15/12/2026) le décompte envoyé aux destinataires ré
     expect(textes('[data-cpls-detail="7"] [data-cpls-piece-envoi="attente"]')).toEqual(['Pas encore envoyé à _TEST COMPTABLE', 'Pas encore envoyé à _TEST SYNDIC']);
     expect($('[data-cpls-detail="7"] [data-cpls-envoi-decompte="envoyer"]').textContent).toBe('Envoyer le décompte aux destinataires');
     await clic($('[data-cpls-detail="7"] [data-cpls-envoi-decompte="envoyer"]'));
-    expect(posts).toEqual([{ demandeId: 7, action: 'envoi_decompte' }]);
+    expect(posts).toEqual([{ demandeId: 7, action: 'envoi_decompte', cleIdempotence: expect.stringMatching(/^complement-envoi_decompte-/) }]);
   });
   it('AUCUN destinataire réglé : l’alerte en tête de l’écran ; sur le décompte, « parti à personne », aucun bouton', async () => {
     await rendre([piece(1, [])], { automatique: true, destinataires: [] });

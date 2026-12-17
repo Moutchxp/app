@@ -26,6 +26,10 @@ import { dateAgoFr } from '../../../../lib/location/complement/agoConnues';
 import { AnnonceEnregistre, BadgeEnregistre, CSS_RETOUR_ENREGISTRE, ENTETES_CONFIRMATION_PROPRE, useRetourEnregistre } from './RetourEnregistre';
 import { raisonNonVidable, texteSaisie } from '../../../../lib/location/complement/vider';
 import { AvecEcritureGestion, ColonneProprietaires, CSS_PROPRIETAIRES_DEMANDE } from './ProprietairesDemande';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic pour les gestes qui envoient un mail, et leur reprise quand le serveur n'est pas atteint (même clé, jamais deux mails)
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, motifLimiteReprise, requeteAvecReprise, type RepriseGeste } from '../../../../lib/gestion/gesteReprise';
+import { GesteNonAboutiLigne, LigneAttenteGeste, useGesteAvecReprise } from './GesteAvecReprise';
 
 /**
  * ══ 🔴🔴 TUILE LOCATION — LE SUIVI « COMPLÉMENTS PROPRIÉTAIRES » (/admin/location/complements ; Arno, 05/12/2026) ═══════════════════════════════
@@ -103,18 +107,44 @@ export const aValider = (d: Pick<DemandeSuivi, 'champs'>): boolean => d.champs.s
 export const motifClassement = (d: Pick<DemandeSuivi, 'statut' | 'motifArret' | 'classementMotif'>): string | null =>
   d.statut === 'classee' ? (d.classementMotif ?? 'classée manuellement') : d.statut === 'arretee' ? (d.classementMotif ?? (d.motifArret !== null ? LIBELLE_ARRET[d.motifArret] ?? d.motifArret : 'arrêtée')) : null;
 
+type ReponseGesteSuivi = { etat?: string; motif?: string; message?: string; data?: { valides?: string[]; refus?: { cle: string; motif: string }[] } };
+const MOTIF_SANS_REPONSE = 'Le serveur n’a pas répondu : rien n’a été modifié.';
+/** Ce que l'écran dit d'une réponse du serveur : rien (fait), ou le motif. PUR. */
+function motifDeLaReponse(d: ReponseGesteSuivi | null): string | null {
+  if (d === null) return MOTIF_SANS_REPONSE;
+  // 🔴 (05/12/2026) « Tout valider » partiel : ce que la fiche a refusé est DIT (la valeur reste « À valider »), jamais tu
+  if (d.etat === 'ok' && (d.data?.refus ?? []).length > 0) {
+    return `${(d.data?.valides ?? []).length > 0 ? `Validé : ${(d.data?.valides ?? []).length}. ` : ''}Reste à valider — ${(d.data?.refus ?? []).map((x) => `${libelleComplet(x.cle)} : ${x.motif}`).join(' · ')}`;
+  }
+  return d.etat === 'ok' ? null : (d.motif ?? d.message ?? 'Refusé.');
+}
+const entetesGeste = (propre: boolean): Record<string, string> => (propre ? { ...ENTETES_CONFIRMATION_PROPRE } : { 'Content-Type': 'application/json' });
 /** Un geste du suivi. `propre` (🔴 Arno, 15/12/2026, 23h52) : l'écran confirme lui-même (« ✓ Enregistré » près de la ligne) — aucune fenêtre de l'hôte. */
 async function geste(corps: Record<string, unknown>, propre = false): Promise<string | null> {
   try {
-    const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: propre ? { ...ENTETES_CONFIRMATION_PROPRE } : { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
-    const d = (await r.json()) as { etat?: string; motif?: string; message?: string; data?: { valides?: string[]; refus?: { cle: string; motif: string }[] } };
-    // 🔴 (05/12/2026) « Tout valider » partiel : ce que la fiche a refusé est DIT (la valeur reste « À valider »), jamais tu
-    if (d.etat === 'ok' && (d.data?.refus ?? []).length > 0) {
-      return `${(d.data?.valides ?? []).length > 0 ? `Validé : ${(d.data?.valides ?? []).length}. ` : ''}Reste à valider — ${(d.data?.refus ?? []).map((x) => `${libelleComplet(x.cle)} : ${x.motif}`).join(' · ')}`;
-    }
-    return d.etat === 'ok' ? null : (d.motif ?? d.message ?? 'Refusé.');
-  } catch { return 'Le serveur n’a pas répondu : rien n’a été modifié.'; }
+    const r = await fetch(API_COMPLEMENT, { method: 'POST', headers: entetesGeste(propre), body: JSON.stringify(corps) });
+    const d = (await r.json()) as ReponseGesteSuivi | null;
+    return motifDeLaReponse(typeof d === 'object' ? d : null);
+  } catch { return MOTIF_SANS_REPONSE; }
 }
+/**
+ * 🔴🔴 (Arno, 17/12/2026) UN GESTE QUI ENVOIE UN MAIL (« Relancer maintenant », « Redemander », le décompte), avec sa clé dans `corps` : tant que le
+ * serveur n'est pas atteint, le MÊME corps repart (5 s, 15 s, 30 s, puis 30 s, pendant 10 min) ; une réponse du serveur est dite comme avant.
+ */
+async function gesteAvecReprise(corps: Record<string, unknown>, propre: boolean, reprise: RepriseGeste): Promise<{ motif: string | null; reprise?: 'limite' | 'arret'; essais?: number }> {
+  const body = JSON.stringify(corps);
+  const i = await requeteAvecReprise(() => fetch(API_COMPLEMENT, { method: 'POST', headers: entetesGeste(propre), body }), reprise);
+  if (i.issue === 'limite') return { motif: motifLimiteReprise(i.essais), reprise: 'limite', essais: i.essais };
+  if (i.issue === 'arret') return { motif: MOTIF_ARRET_REPRISE, reprise: 'arret', essais: i.essais };
+  return { motif: motifDeLaReponse(typeof i.d === 'object' && i.d !== null ? i.d as ReponseGesteSuivi : null) };
+}
+/** Les gestes du suivi qui ENVOIENT un mail : ils portent une clé par clic et reprennent. Les autres (valider, rythme, arrêter, classer…) : comme avant. */
+const GESTES_MAIL: ReadonlySet<string> = new Set(['relancer', 'continuer', 'envoi_decompte']);
+/** De quoi il s'agissait, pour l'alerte à l'administrateur si le geste n'aboutit pas (jamais une adresse). PUR. */
+const libelleGesteMail = (action: string, d: Pick<DemandeSuivi, 'id' | 'proprietaire'>): string => (action === 'envoi_decompte'
+  ? `Envoi du décompte de charges (demande de complément n° ${d.id}, ${d.proprietaire})`
+  : action === 'continuer' ? `Redemande au propriétaire (demande de complément n° ${d.id}, ${d.proprietaire})`
+    : `Relance de la demande de complément n° ${d.id} (${d.proprietaire})`);
 
 /**
  * `droitGestion` (Arno, 16/12/2026, 10h21) : le compte a AUSSI le droit Gestion — l'e-mail du propriétaire (colonne « Propriétaire » de la ligne
@@ -561,11 +591,33 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
   };
   // 🔴🔴 (Arno, 15/12/2026, 23h52) « ✓ Enregistré » près de la ligne après « Valider », « Refuser », « Tout valider » (plus de fenêtre « Modification enregistrée »)
   const { retour, annonce, signaler } = useRetourEnregistre();
+  /**
+   * ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC POUR LES GESTES QUI ENVOIENT UN MAIL ═════════════════════════════════════════════════════════════
+   * « Relancer maintenant », « Redemander » et l'envoi du décompte fabriquent une clé NEUVE à chaque clic et la mettent dans la requête ; tant que le
+   * serveur n'est pas atteint, le même corps repart (5 s, 15 s, 30 s, puis 30 s, pendant 10 min) et la ligne dit « Envoi en attente — il partira
+   * automatiquement » avec « Réessayer maintenant » et « Arrêter ». Le serveur ne refait JAMAIS un geste dont il a déjà la clé (573). Dix minutes
+   * sans serveur : on le dit, l'administrateur est prévenu, « Réessayer maintenant » reprend la MÊME clé (`cleExistante`). Un nouveau clic = une
+   * nouvelle clé.
+   */
+  const g = useGesteAvecReprise();
+  /** le dernier geste de mail et sa clé : ce que « Réessayer maintenant » rejoue à l'identique après dix minutes sans serveur */
+  const [dernierGesteMail, setDernierGesteMail] = useState<{ corps: Record<string, unknown>; discret?: { cle: string; phrase: string }; cle: string } | null>(null);
   /** Un geste ; `discret` : sans fenêtre de l'hôte, « ✓ Enregistré » sur `cle` (une rubrique, ou « tout ») et l'annonce `phrase`. */
-  const agir = async (corps: Record<string, unknown>, discret?: { cle: string; phrase: string }): Promise<void> => {
+  const agir = async (corps: Record<string, unknown>, discret?: { cle: string; phrase: string }, cleExistante: string | null = null): Promise<void> => {
     setEnCours(true);
-    const m = await geste({ demandeId: d.id, ...corps }, discret !== undefined);
-    setEnCours(false);
+    let m: string | null;
+    if (typeof corps.action === 'string' && GESTES_MAIL.has(corps.action)) {
+      const cle = cleExistante ?? nouvelleCleGeste(`complement-${corps.action}`);
+      setDernierGesteMail({ corps, ...(discret !== undefined ? { discret } : {}), cle });
+      const r = await g.executer({ cle, libelle: libelleGesteMail(corps.action, d) }, (reprise) => gesteAvecReprise({ demandeId: d.id, ...corps, cleIdempotence: cle }, discret !== undefined, reprise));
+      setEnCours(false);
+      // dix minutes sans serveur : la ligne « non abouti » le dit (avec « Réessayer maintenant », même clé) — pas deux fois le même message
+      if (r.reprise === 'limite') { setMotif(null); return; }
+      m = r.motif;
+    } else {
+      m = await geste({ demandeId: d.id, ...corps }, discret !== undefined);
+      setEnCours(false);
+    }
     setMotif(m);
     if (m === null) { setFenetre(null); setEnSaisie(null); setPanneau(null); onChange(); if (discret !== undefined) signaler(discret.cle, discret.phrase); }
     // un geste en partie fait (« Tout valider » : une valeur refusée par la fiche) : la liste se relit aussi, le motif reste affiché
@@ -680,6 +732,9 @@ function Detail({ d, onChange, reglage = null }: { d: DemandeSuivi; onChange: ()
   </>);
   const refus = (<>
         {motif !== null && <p className="cp-refus" role="alert" data-cpls-refus>{motif}</p>}
+        {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) — « Réessayer maintenant », « Arrêter » ; dix minutes : non abouti, même clé */}
+        {g.attente !== null && <LigneAttenteGeste attente={g.attente} onReessayer={g.reessayer} onArreter={g.arreter} />}
+        {g.nonAbouti !== null && dernierGesteMail !== null && <GesteNonAboutiLigne x={g.nonAbouti} onReessayer={() => { void agir(dernierGesteMail.corps, dernierGesteMail.discret, dernierGesteMail.cle); }} />}
   </>);
   const panneaux = (<>
         {panneau === 'rubriques' && enAttente && (

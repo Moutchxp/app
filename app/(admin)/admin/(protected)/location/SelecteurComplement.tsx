@@ -12,6 +12,10 @@ import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { ListeChoix } from './ListeChoix';
 import { CSS_MODALE_COMPLEMENT, PLAFONDS, RYTHMES_LIBELLES } from './ModaleComplement';
 import { CSS_AGO_CONNUES, EnteteAgoConnues } from './EnteteAgoConnues';
+// 🔴🔴 (Arno, 17/12/2026) une clé par clic, et la reprise automatique quand le serveur n'est pas atteint (même clé : jamais deux demandes, jamais deux mails)
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { GesteNonAboutiLigne, LigneAttenteGeste, useGesteAvecReprise, type AvecReprise } from './GesteAvecReprise';
 
 /**
  * ══ 🔴🔴 « COMPLÉMENT PROPRIÉTAIRE » À TOUT MOMENT — LA FENÊTRE ET SON SÉLECTEUR (Arno, 14/12/2026) ═════════════════════════════════════════════════
@@ -120,14 +124,30 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
   /** un autre destinataire : SES champs d'identité ; rien n'est coché, son adresse principale, sa civilité à choisir s'il le faut */
   const choisirDest = (id: number): void => { setChoixDest(id); setCochees([]); setEmailChoisi(null); setCivilite(null); setRefus(null); };
 
-  const envoyer = async (): Promise<void> => {
+  /**
+   * ══ 🔴🔴 (Arno, 17/12/2026) UNE CLÉ PAR CLIC, ET LA REPRISE SI LE SERVEUR N'EST PAS ATTEINT ═══════════════════════════════════════════════════
+   * « Envoyer la demande au propriétaire » fabrique une clé NEUVE et la met dans la requête ; tant que le serveur n'est pas atteint (réseau coupé,
+   * redémarrage), le MÊME corps repart (5 s, 15 s, 30 s, puis 30 s, pendant 10 min) et la fenêtre dit « Envoi en attente — il partira automatiquement »
+   * avec « Réessayer maintenant » et « Arrêter ». Le serveur ne crée JAMAIS deux demandes ni deux mails pour la même clé (573) : une tentative dont la
+   * réponse s'est perdue rend, à la suivante, la réponse de la première. Dix minutes sans serveur : on le dit, l'administrateur est prévenu, et
+   * « Réessayer maintenant » reprend la MÊME clé (`cleExistante`). Un nouveau clic sur le bouton = une nouvelle clé.
+   */
+  const g = useGesteAvecReprise();
+  const envoyer = async (cleExistante: string | null = null): Promise<void> => {
     if (data === null || dest === null || raison !== null || enCours) return;
     setEnCours(true); setRefus(null);
+    const cle = cleExistante ?? nouvelleCleGeste('complement-creer');
+    const body = JSON.stringify({ action: 'creer', cleIdempotence: cle, lotId, destinataire: { id: dest.id }, email, champs: cochees, rythmeJours: Number(rythme),
+      relancesMax: plafond === 'sans_limite' ? null : Number(plafond), message, civilite: dest.civiliteConnue ? null : civilite, origine });
     try {
-      const r = await fetch('/api/admin/location/complement', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'creer', lotId, destinataire: { id: dest.id }, email, champs: cochees, rythmeJours: Number(rythme),
-          relancesMax: plafond === 'sans_limite' ? null : Number(plafond), message, civilite: dest.civiliteConnue ? null : civilite, origine }) });
-      const j = (await r.json().catch(() => null)) as { etat?: string; data?: { demandeId: number; email: string; champs: string[]; copie: boolean; copieA: string | null };
+      const i = await g.executer<AvecReprise & { res?: Response; d?: unknown }>({ cle, libelle: `Demande de complément à ${nomDe(dest)}` }, async (reprise) => {
+        const x = await requeteAvecReprise(() => fetch('/api/admin/location/complement', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+        return x.issue === 'reponse' ? { essais: x.essais, res: x.res, d: x.d } : { reprise: x.issue, essais: x.essais };
+      });
+      if (i.reprise === 'limite') return; // la ligne « non abouti » le dit, avec « Réessayer maintenant » (même clé)
+      if (i.reprise === 'arret') { setRefus(MOTIF_ARRET_REPRISE); return; }
+      const r = i.res as Response;
+      const j = (typeof i.d === 'object' ? i.d : null) as { etat?: string; data?: { demandeId: number; email: string; champs: string[]; copie: boolean; copieA: string | null };
         motif?: string; message?: string; demandeId?: number } | null;
       if (j?.etat === 'ok' && j.data !== undefined) {
         const e: DemandeEnvoyee = { demandeId: j.data.demandeId, email: j.data.email, champs: j.data.champs, copie: j.data.copie, copieA: j.data.copieA };
@@ -282,6 +302,9 @@ export function SelecteurComplement({ lotId, proprietaireId = null, origine, onF
             </>
           )}
           {refus !== null && <p className="cp-refus" role="alert" data-csel-refus>{refus}</p>}
+          {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+          {g.attente !== null && <LigneAttenteGeste attente={g.attente} onReessayer={g.reessayer} onArreter={g.arreter} />}
+          {g.nonAbouti !== null && <GesteNonAboutiLigne x={g.nonAbouti} onReessayer={() => { const x = g.nonAbouti; if (x !== null) void envoyer(x.cle); }} />}
         </>
       )}
     </CadreComplement>
