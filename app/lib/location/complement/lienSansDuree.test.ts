@@ -14,6 +14,7 @@ import { ADRESSE_GESTION_DEFAUT, MESSAGE_DEJA_TRANSMIS, MESSAGE_DEMANDE_INACTIVE
  * permet plus aucune modification. La page du lien qui a servi : « Merci, vos informations nous ont bien été transmises le JJ/MM/AAAA. Pour toute modification,
  * écrivez à gestion@criterimmo.fr. » ; la demande fermée par l'agence sans envoi : « Cette demande n'est plus active. Pour nous transmettre des informations,
  * écrivez à gestion@criterimmo.fr. » — plus jamais le mot « close », aucune donnée du bien. Le mail au propriétaire ne mentionne aucune durée.
+ * (Arno, 17/12/2026, soir) « … ou appelez le … » quand le téléphone de la gestion est renseigné : `telephoneGestionPages.test.ts`.
  * En base réelle (transaction annulée) : `lienSansDuree.itest.ts`.
  */
 const RACINE = process.cwd();
@@ -115,7 +116,9 @@ describe('🔴🔴 fermé après l’envoi : plus aucune modification par ce lie
       const h = await r.text();
       expect(r.status).toBe(200);
       expect(h).not.toContain('<form');
-      expect(message(h)).toBe('Merci, vos informations nous ont bien été transmises le 17/12/2026. Pour toute modification, écrivez à gestion@exemple.test.');
+      // 🔴🔴 (Arno, 17/12/2026, soir) le téléphone de la gestion, renseigné ici, est remis
+      expect(message(h)).toBe('Merci, vos informations nous ont bien été transmises le 17/12/2026. Pour toute modification, écrivez à gestion@exemple.test '
+        + 'ou appelez le 01 23 45 67 89.');
     }
     expect(depots).toHaveLength(1);
   });
@@ -123,20 +126,24 @@ describe('🔴🔴 fermé après l’envoi : plus aucune modification par ce lie
 
 describe('🔴🔴 la page du lien qui a servi, mot pour mot', () => {
   it('« Merci, vos informations nous ont bien été transmises le JJ/MM/AAAA. Pour toute modification, écrivez à … » — la date de l’envoi à Paris, l’adresse cliquable', () => {
-    const h = pageDejaRecu(new Date('2026-12-17T11:10:00Z'), CONTACT);
+    const h = pageDejaRecu(new Date('2026-12-17T11:10:00Z'), { ...CONTACT, telephone: null });
     expect(message(h)).toBe(`${MESSAGE_DEJA_TRANSMIS} le 17/12/2026. Pour toute modification, écrivez à gestion@exemple.test.`);
     expect(h).toContain('<a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.');
     // la date est celle de PARIS : 23h30 UTC le 17 = 00h30 le 18 à Paris
     expect(message(pageDejaRecu(new Date('2026-12-17T23:30:00Z'), CONTACT))).toContain('transmises le 18/12/2026.');
-    // ni l'heure, ni le téléphone
-    expect(h).not.toMatch(/\d\dh\d\d|tel:|01 23 45 67 89/);
+    // ni l'heure ; sans téléphone renseigné, aucun téléphone (🔴🔴 Arno, 17/12/2026, soir : renseigné, il est remis — `telephoneGestionPages.test.ts`)
+    expect(h).not.toMatch(/\d\dh\d\d|tel:|appelez/);
+    expect(message(pageDejaRecu(new Date('2026-12-17T11:10:00Z'), CONTACT))).toBe(`${MESSAGE_DEJA_TRANSMIS} le 17/12/2026. Pour toute modification, écrivez à `
+      + 'gestion@exemple.test ou appelez le 01 23 45 67 89.');
   });
-  it('sans adresse réglée (ni coordonnées, ni adresse de la gestion) : gestion@criterimmo.fr ; un téléphone seul n’y change rien', () => {
+  it('sans adresse réglée (ni coordonnées, ni adresse de la gestion) : gestion@criterimmo.fr ; un téléphone seul s’y ajoute (« ou appelez le … »)', () => {
     expect(ADRESSE_GESTION_DEFAUT).toBe('gestion@criterimmo.fr');
-    for (const c of [null, { telephone: '01 23 45 67 89', email: null }, { telephone: null, email: '  ' }]) {
+    for (const c of [null, { telephone: null, email: '  ' }]) {
       expect(message(pageDejaRecu(new Date('2026-12-17T11:10:00Z'), c))).toBe(
         'Merci, vos informations nous ont bien été transmises le 17/12/2026. Pour toute modification, écrivez à gestion@criterimmo.fr.');
     }
+    expect(message(pageDejaRecu(new Date('2026-12-17T11:10:00Z'), { telephone: '01 23 45 67 89', email: null }))).toBe(
+      'Merci, vos informations nous ont bien été transmises le 17/12/2026. Pour toute modification, écrivez à gestion@criterimmo.fr ou appelez le 01 23 45 67 89.');
   });
   it('aucune donnée du bien ni du destinataire : ni l’adresse, ni le nom, ni le détail du bien', async () => {
     const { jeton } = genererJeton();
@@ -161,7 +168,7 @@ describe('🔴🔴 la demande fermée par l’agence, sans envoi du propriétair
     const r = await afficher(new Request(`https://${HOTE}/complement/${jeton}`, { headers: { host: HOTE } }), jeton, deps());
     const h = await r.text();
     expect(r.status).toBe(410);
-    expect(message(h)).toBe(`${MESSAGE_DEMANDE_INACTIVE} Pour nous transmettre des informations, écrivez à gestion@exemple.test.`);
+    expect(message(h)).toBe(`${MESSAGE_DEMANDE_INACTIVE} Pour nous transmettre des informations, écrivez à gestion@exemple.test ou appelez le 01 23 45 67 89.`);
     expect(visible(h)).not.toMatch(/\d\d\/\d\d\/\d{4}|\bclose\b|_TEST LIEN OUVERT|rue/i);
     expect(h).toContain('<title>Demande inactive</title>');
   });
@@ -173,7 +180,7 @@ describe('🔴🔴 la demande fermée par l’agence, sans envoi du propriétair
       headers: { host: HOTE, origin: `https://${HOTE}`, 'content-type': 'application/x-www-form-urlencoded' } }), jeton, d);
     expect(r.status).toBe(410);
     expect(message(await r.text())).toBe('Vos informations n’ont pas pu être transmises au service gestion : cette demande n’est plus active. '
-      + 'Pour nous transmettre des informations, écrivez à gestion@exemple.test.');
+      + 'Pour nous transmettre des informations, écrivez à gestion@exemple.test ou appelez le 01 23 45 67 89.');
     expect(d.journaliser).toHaveBeenCalledWith(expect.any(Buffer), 'envoi', 'echec_close', expect.anything(), null);
     expect(d.apresEchec).toHaveBeenCalledTimes(1);
     expect(d.deposer).not.toHaveBeenCalled();

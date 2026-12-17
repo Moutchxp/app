@@ -274,10 +274,11 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     for (const r of [await envoyer(post(`/complement/${jeton}`, { csrf, prenom: 'Camille' }), jeton, deps), await afficher(get(`/complement/${jeton}`), jeton, deps)]) {
       const h = await r.text();
       expect(r.status).toBe(200);
-      // 🔴🔴 (Arno, 17/12/2026) mot pour mot : la date de l'envoi (Paris), l'adresse de la gestion — ni heure, ni téléphone
+      // 🔴🔴 (Arno, 17/12/2026) mot pour mot : la date de l'envoi (Paris), l'adresse de la gestion — sans heure ; (soir) le téléphone renseigné, remis
       expect(h).toContain(`${MESSAGE_DEJA_TRANSMIS} le 14/12/2026.`);
-      expect(h).toContain('Pour toute modification, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.');
-      expect(h).not.toContain('tel:');
+      expect(h).toContain('Pour toute modification, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a> ou appelez le '
+        + '<a href="tel:0123456789" data-contact-telephone>01 23 45 67 89</a>.');
+      expect(h).not.toMatch(/\d\dh\d\d/);
       expect(h).not.toContain(MESSAGE_NEUTRE);
     }
     expect(f.depots).toHaveLength(1); // rien n'est déposé deux fois
@@ -299,9 +300,10 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
     const rc = await afficher(get(`/complement/${close.jeton}`), close.jeton, { ...close.deps, lire: vi.fn(async () => null) });
     const hc = await rc.text();
     expect([rc.status, hc.includes(MESSAGE_DEMANDE_INACTIVE), hc.includes(MESSAGE_NEUTRE)]).toEqual([410, true, false]);
-    // 🔴🔴 (Arno, 17/12/2026) « … Pour nous transmettre des informations, écrivez à … » — sans date, sans téléphone, sans le mot « close »
-    expect(hc).toContain('Pour nous transmettre des informations, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.');
-    expect(hc.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/14\/12\/2026|tel:|\bclose\b/i); // (le CSS commun porte des dates dans ses commentaires)
+    // 🔴🔴 (Arno, 17/12/2026) « … Pour nous transmettre des informations, écrivez à … » — sans date, sans le mot « close » ; (soir) le téléphone renseigné, remis
+    expect(hc).toContain('Pour nous transmettre des informations, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a> '
+      + 'ou appelez le <a href="tel:0123456789" data-contact-telephone>01 23 45 67 89</a>.');
+    expect(hc.replace(/<style>[\s\S]*?<\/style>/, '')).not.toMatch(/14\/12\/2026|\bclose\b/i); // (le CSS commun porte des dates dans ses commentaires)
     // ouvrir un lien n'est pas un envoi : rien de journalisé comme un échec, personne n'est alerté
     expect(close.f.journal.filter((e) => e.startsWith('envoi:'))).toEqual([]);
     expect(close.apresEchec).not.toHaveBeenCalled();
@@ -309,7 +311,8 @@ describe('🔴🔴 (Arno, 15/12/2026) un envoi réussi se CONFIRME ; un vrai éc
   it('🔴🔴 (563) LE CAS DU 14/12 : un ENVOI sur un lien fermé (la demande close) — « Vos informations n’ont pas pu être transmises », la raison, quoi faire ; journalisé, signalé ; rien de déposé', async () => {
     const attendus = {
       close: ['Vos informations n’ont pas pu être transmises au service gestion : cette demande n’est plus active.',
-        'Pour nous transmettre des informations, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a>.'],
+        'Pour nous transmettre des informations, écrivez à <a href="mailto:gestion@exemple.test" data-contact-email>gestion@exemple.test</a> ou appelez le '
+          + '<a href="tel:0123456789" data-contact-telephone>01 23 45 67 89</a>.'],
     } as const;
     for (const [s, textes] of Object.entries(attendus) as ['close', readonly string[]][]) {
       const { jeton, csrf, deps, f, apresEchec } = pret({ statut: s });

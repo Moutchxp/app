@@ -522,10 +522,13 @@ export function dateReception(d: Date): string {
   return `le ${p.day}/${p.month}/${p.year} à ${p.hour}h${p.minute}`;
 }
 
+/** Le téléphone de la gestion, cliquable (« tel: » sans espaces). PUR. */
+const lienTelephone = (t: string): string => `<a href="tel:${echapper(t.replace(/[^\d+]/g, ''))}" data-contact-telephone>${echapper(t)}</a>`;
+
 /** Les coordonnées de la gestion, cliquables (téléphone, e-mail) ; aucune : « votre gestionnaire ». PUR. */
 export function contactHtml(c: { telephone: string | null; email: string | null } | null): string {
   const morceaux: string[] = [];
-  if (c?.telephone) morceaux.push(`<a href="tel:${echapper(c.telephone.replace(/[^\d+]/g, ''))}" data-contact-telephone>${echapper(c.telephone)}</a>`);
+  if (c?.telephone) morceaux.push(lienTelephone(c.telephone));
   if (c?.email) morceaux.push(`<a href="mailto:${echapper(c.email)}" data-contact-email>${echapper(c.email)}</a>`);
   return morceaux.length === 0 ? 'votre gestionnaire' : morceaux.join(' — ');
 }
@@ -537,20 +540,32 @@ export function jourParis(d: Date): string {
   return `${p.day}/${p.month}/${p.year}`;
 }
 
-/** 🔴🔴 (Arno, 17/12/2026) l'adresse où écrire, cliquable : celle des coordonnées de la gestion (561), à défaut la boîte de la gestion — jamais le téléphone. PUR. */
+/** 🔴🔴 (Arno, 17/12/2026) l'adresse où écrire, cliquable : celle des coordonnées de la gestion (561), à défaut la boîte de la gestion. PUR. */
 export function lienEmailGestion(c: { telephone: string | null; email: string | null } | null): string {
   const e = c?.email?.trim() || ADRESSE_GESTION_DEFAUT;
   return `<a href="mailto:${echapper(e)}" data-contact-email>${echapper(e)}</a>`;
 }
 
 /**
+ * 🔴🔴 (Arno, 17/12/2026, soir) LE TÉLÉPHONE DE LA GESTION REMIS sur les pages d'un lien qui a servi et d'une demande qui n'est plus active (et sur celle d'un
+ * envoi non transmis, qui dit la même chose) — s'il est renseigné dans Location › Paramètres › Complément propriétaire : « écrivez à gestion@criterimmo.fr ou
+ * appelez le 01 23 45 67 89 ». Vide : l'adresse seule. CE QU'IL Y AVAIT (17/12, après-midi) : l'adresse seule, toujours. PUR.
+ */
+export const MOT_OU_APPELEZ = 'ou appelez le';
+export function coordonneesGestion(c: { telephone: string | null; email: string | null } | null): string {
+  const t = c?.telephone?.trim() ?? '';
+  return t === '' ? lienEmailGestion(c) : `${lienEmailGestion(c)} ${echapper(MOT_OU_APPELEZ)} ${lienTelephone(t)}`;
+}
+
+/**
  * 🔴🔴 (Arno, 15/12/2026) LE LIEN QUI A DÉJÀ SERVI — la confirmation, même quand le propriétaire recharge la page ou rouvre le lien du mail : la réponse est
  * en base (le jeton ne se ferme qu'avec elle), et sa date. 🔴🔴 (Arno, 17/12/2026) ses mots : « Merci, vos informations nous ont bien été transmises le
- * JJ/MM/AAAA. Pour toute modification, écrivez à gestion@criterimmo.fr. » — dès l'envoi, le lien ne permet plus aucune modification. PUR.
+ * JJ/MM/AAAA. Pour toute modification, écrivez à gestion@criterimmo.fr. » — dès l'envoi, le lien ne permet plus aucune modification ; « ou appelez le … »
+ * quand le téléphone de la gestion est renseigné (`coordonneesGestion`). PUR.
  */
 export function pageDejaRecu(recuLe: Date | null, contact: { telephone: string | null; email: string | null } | null): string {
   return page('Merci', `<section class="cpl-accueil" data-deja-recu><p class="cpl-neutre">${echapper(`${MESSAGE_DEJA_TRANSMIS}${recuLe !== null ? ` le ${jourParis(recuLe)}` : ''}.`)}</p>`
-    + `<p>${echapper(PHRASE_MODIFICATION)} ${lienEmailGestion(contact)}.</p></section>`);
+    + `<p>${echapper(PHRASE_MODIFICATION)} ${coordonneesGestion(contact)}.</p></section>`);
 }
 
 /** 🔴🔴 (Arno, 15/12/2026) trop de tentatives en peu de temps : ce n'est pas une erreur du lien — réessayer. PUR. */
@@ -561,21 +576,23 @@ export function pageLimite(contact: { telephone: string | null; email: string | 
 
 /**
  * 🔴🔴 (Arno, 15/12/2026) la demande fermée (arrêtée, classée ou complétée par le service gestion) : le lien ne reçoit plus rien. 🔴🔴 (Arno, 17/12/2026) ses
- * mots : « Cette demande n'est plus active. Pour nous transmettre des informations, écrivez à gestion@criterimmo.fr. » — sans date, sans le mot « close ». PUR.
+ * mots : « Cette demande n'est plus active. Pour nous transmettre des informations, écrivez à gestion@criterimmo.fr. » — sans date, sans le mot « close » ;
+ * « ou appelez le … » quand le téléphone de la gestion est renseigné (`coordonneesGestion`). PUR.
  */
 export function pageDemandeInactive(contact: { telephone: string | null; email: string | null } | null): string {
   return page('Demande inactive', `<section class="cpl-accueil" data-demande-inactive><p class="cpl-neutre">${echapper(MESSAGE_DEMANDE_INACTIVE)}</p>`
-    + `<p>${echapper(PHRASE_TRANSMETTRE)} ${lienEmailGestion(contact)}.</p></section>`);
+    + `<p>${echapper(PHRASE_TRANSMETTRE)} ${coordonneesGestion(contact)}.</p></section>`);
 }
 
 /**
  * 🔴🔴 (Arno, 15/12/2026) UN ENVOI SUR UN LIEN FERMÉ — la demande fermée par l'agence : la réponse N'EST PAS enregistrée. Le dire clairement, avec la raison et
  * quoi faire. L'échec est journalisé et signalé à gestion@ (`pagePublique`). 🔴🔴 (Arno, 17/12/2026) « cette demande n’est plus active », et l'adresse où écrire —
- * plus jamais « close », sans date ; plus de lien expiré (574), plus de lien remplacé (575). PUR.
+ * plus jamais « close », sans date ; plus de lien expiré (574), plus de lien remplacé (575) ; « ou appelez le … » quand le téléphone de la gestion est
+ * renseigné (`coordonneesGestion`). PUR.
  */
 export function pageNonTransmise(contact: { telephone: string | null; email: string | null } | null): string {
   return page('Envoi non transmis', `<div class="cpl-alerte" role="alert" data-non-transmise="demande-inactive"><p>${echapper(`${MESSAGE_NON_TRANSMISES} : cette demande n’est plus active.`)}</p>`
-    + `<p>${echapper(PHRASE_TRANSMETTRE)} ${lienEmailGestion(contact)}.</p></div>`);
+    + `<p>${echapper(PHRASE_TRANSMETTRE)} ${coordonneesGestion(contact)}.</p></div>`);
 }
 
 /** Le bloc d'un VRAI échec d'envoi, en tête du formulaire rendu avec les saisies (ou seul, quand le formulaire ne peut pas être rendu). PUR. */

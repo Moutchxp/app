@@ -334,7 +334,9 @@ plus `expire_le` (les liens déjà envoyés en profitent, sans qu'aucune ligne s
   demande n'est plus active. Pour nous transmettre des informations, écrivez à gestion@criterimmo.fr. » ; un ENVOI sur un tel lien :
   « Vos informations n'ont pas pu être transmises au service gestion : cette demande n'est plus active. » suivi de la même phrase.
 L'adresse est celle des coordonnées de la gestion (Location › Paramètres « Complément propriétaire », migration 561), à défaut celle de la
-gestion (`gestion@criterimmo.fr`).
+gestion (`gestion@criterimmo.fr`). **Le téléphone de la gestion (Arno, 17/12/2026, soir)** : s'il est renseigné dans ces mêmes Paramètres, il
+est remis sur ces pages — « … écrivez à gestion@criterimmo.fr ou appelez le 01 23 45 67 89. » (`coordonneesGestion`, cliquable) ; vide, l'adresse
+seule. (L'après-midi du 17/12, ces pages ne montraient que l'adresse.)
 
 **Décision d'Arno du 17/12/2026 (soir) : les liens des relances restent ouverts** (« il faudrait le rendre inopérant à partir du moment
 où il a été utilisé »). À une relance ou à « Redemander », les liens des mails précédents RESTENT OUVERTS — plus de page « lien remplacé » ;

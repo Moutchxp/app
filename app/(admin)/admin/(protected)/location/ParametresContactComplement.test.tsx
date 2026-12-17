@@ -49,6 +49,10 @@ describe('🔴🔴 Location › Paramètres › « Complément propriétaire » 
     expect((s!.querySelector('[data-champ-contact="email"] input') as HTMLInputElement).placeholder).toBe('gestion@exemple.test');
     expect(s!.querySelector('[data-contact-defaut]')?.textContent).toContain('Sans e-mail : l’adresse de la gestion (gestion@exemple.test).');
     expect(s!.querySelector('[data-contact-saisi]')?.textContent).toBe('Jamais enregistré : la page montre l’e-mail de la gestion seulement.');
+    // 🔴🔴 (Arno, 17/12/2026, soir) la note nomme les pages où ces coordonnées apparaissent : l'échec d'envoi, le lien qui a servi, la demande plus active
+    const note = (s!.querySelector('[data-contact-pages]')?.textContent ?? '').replace(/\s+/g, ' ');
+    for (const x of ['quand un envoi n’a pas pu aboutir', 'Réessayez dans quelques minutes, ou contactez-nous', 'sur la page d’un lien qui a déjà servi',
+      'Merci, vos informations nous ont bien été transmises', 'sur celle d’une demande qui n’est plus active', 'écrivez à … ou appelez le …']) expect(note).toContain(x);
   });
   it('« Enregistrer » : l’action et les valeurs, un message de réussite', async () => {
     await ouvrirOnglet();

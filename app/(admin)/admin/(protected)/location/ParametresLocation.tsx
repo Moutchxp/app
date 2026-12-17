@@ -302,9 +302,11 @@ export function ModaleParametresLocation({ onFermer, ongletInitial = 'destinatai
                 la configuration se lit, mais rien ne s’enregistre tant qu’elle n’est pas appliquée.</p>}
               {onglet === 'complement' ? (
                 <section data-onglet-complement>
-                  <p className="plo-note">Les coordonnées montrées au propriétaire sur la page de sa demande de complément quand un envoi n’a pas pu aboutir
-                    (« Vos informations n’ont pas pu être transmises au service gestion. Réessayez dans quelques minutes, ou contactez-nous : … ») et sur la page
-                    d’un lien qui a déjà servi.</p>
+                  {/* 🔴🔴 (Arno, 17/12/2026, soir) le téléphone remis sur les pages « informations transmises » et « demande plus active » : la note les nomme */}
+                  <p className="plo-note" data-contact-pages>Les coordonnées montrées au propriétaire sur la page de sa demande de complément quand un envoi n’a pas pu aboutir
+                    (« Vos informations n’ont pas pu être transmises au service gestion. Réessayez dans quelques minutes, ou contactez-nous : … »), sur la page
+                    d’un lien qui a déjà servi (« Merci, vos informations nous ont bien été transmises… ») et sur celle d’une demande qui n’est plus active
+                    (« écrivez à … ou appelez le … »).</p>
                   <div className="plo-grille">
                     <label className="plo-champ" data-champ-contact="telephone">Téléphone de la gestion
                       <input type="tel" inputMode="tel" autoComplete="off" maxLength={40} value={contact.telephone}
