@@ -9,6 +9,8 @@
 # mode en production (vérifié au démarrage). L'adresse de la base n'est jamais affichée.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# 🔴 Arno (17/12/2026) — un mot de passe de l'URL de base ne passe JAMAIS en argument de psql (PGPASSWORD + URL sans lui).
+. scripts/psql-sans-secret.sh
 
 BASE=svav_recette
 [[ "${1:-}" == "--base-mac" ]] && BASE=""
@@ -42,15 +44,15 @@ fi
 if [[ -n "$BASE" ]]; then
   DATABASE_URL=$(BASE="$BASE" node -e 'const u = new URL(process.env.DATABASE_URL); u.pathname = "/" + process.env.BASE; console.log(u.toString())')
 fi
-if ! psql "$DATABASE_URL" -X -At -c 'select 1' >/dev/null 2>&1; then
+if ! psql_sans_secret "$DATABASE_URL" -X -At -c 'select 1' >/dev/null 2>&1; then
   echo "⛔ La base « ${BASE:-de la configuration} » est introuvable : rien n'est lancé."
   [[ -n "$BASE" ]] && echo "   Créez-la d'abord (copie des données de Gestion du serveur), ou lancez « npm run recette -- --base-mac »."
   exit 1
 fi
 if [[ -n "$RECETTE_ENVOI_REEL_VERS" ]]; then
-  echo "▶ RECETTE — base : $(psql "$DATABASE_URL" -X -At -c 'select current_database()') — envois réels demandés vers ${RECETTE_ENVOI_REEL_VERS} SEULEMENT (contrôlé au démarrage du serveur)."
+  echo "▶ RECETTE — base : $(psql_sans_secret "$DATABASE_URL" -X -At -c 'select current_database()') — envois réels demandés vers ${RECETTE_ENVOI_REEL_VERS} SEULEMENT (contrôlé au démarrage du serveur)."
 else
-  echo "▶ RECETTE — base : $(psql "$DATABASE_URL" -X -At -c 'select current_database()') — aucun envoi réel."
+  echo "▶ RECETTE — base : $(psql_sans_secret "$DATABASE_URL" -X -At -c 'select current_database()') — aucun envoi réel."
 fi
 export DATABASE_URL SVAV_RECETTE=1 NEXT_TURBO=0 RECETTE_ENVOI_REEL_VERS RECETTE_CLIENT_ESSAI
 [[ -n "$APPEL_URL_PUBLIQUE" ]] && export GESTION_URL_APPLICATION RECETTE_ORIGINES_DEV
