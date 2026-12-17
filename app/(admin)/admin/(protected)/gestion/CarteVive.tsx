@@ -9,8 +9,8 @@ import { LocatairesConcernes, PucesConcernes, type ChoixConcernes } from './Loca
 import type { Concerne } from '../../../../lib/gestion/locatairesEvenement';
 import { BlocRepliable } from '../permis/BlocRepliable';
 import type { Rapport } from './gestesMail';
-import { ecouterVisites } from './visiteEvenement';
-import { nomsDesAuteurs, phraseNouveautes, resumeASignaler } from '../../../../lib/gestion/nouveautesCollegues';
+import { ecouterElementsVus, ecouterVisites } from './visiteEvenement';
+import { enAlerte, MESSAGE_ALERTE_COLLABORATEUR, nomsDesAuteurs, phraseNouveautes, resumeASignaler } from '../../../../lib/gestion/nouveautesCollegues';
 import type { CarteDetail } from '../../../../lib/gestion/carteRepo';
 /* 🔴 LOT MONGA-1, POINT 4 — le type seul, effacé à la compilation : ce composant vit dans le navigateur. */
 import type { MongaDeLEvenement } from '../../../../lib/gestion/mongaRepo';
@@ -195,7 +195,17 @@ export function CarteVive({
   const cleTiers = carte.nouveautesTiers === undefined ? '' : JSON.stringify(carte.nouveautesTiers);
   const [visiteeAvec, setVisiteeAvec] = useState<string | null>(null);
   useEffect(() => ecouterVisites((id) => { if (id === carte.evenementId) setVisiteeAvec(cleTiers); }), [carte.evenementId, cleTiers]);
-  const tiers = resumeASignaler(carte.nouveautesTiers) && visiteeAvec !== cleTiers ? carte.nouveautesTiers : null;
+  /* 🔴🔴 (Arno, 17/12/2026, migration 576) SOUS LA RÈGLE DU « VU » (`parVu`), la visite n'éteint plus rien : la carte reste cerclée, avec en bas
+     « Événement modifié par un collaborateur », jusqu'au dernier « Vu » dans la fiche (le signal de sa frise dit jusqu'où tout est vu) ; une
+     relecture qui apporte une action plus récente la rallume. Sans la 576, la règle d'avant (la visite), au caractère près. */
+  const [vuJusqua, setVuJusqua] = useState<string | null>(null);
+  useEffect(() => ecouterElementsVus((v) => {
+    if (v.evenementId === carte.evenementId && v.nonVues === 0 && v.vuJusqua !== null) setVuJusqua(v.vuJusqua);
+  }), [carte.evenementId]);
+  const regleDuVu = carte.nouveautesTiers?.parVu === true;
+  const tiers = regleDuVu
+    ? (enAlerte(carte.nouveautesTiers, vuJusqua) ? carte.nouveautesTiers : null)
+    : (resumeASignaler(carte.nouveautesTiers) && visiteeAvec !== cleTiers ? carte.nouveautesTiers : null);
   const auDepliage = (ouvert: boolean): void => {
     if (!ouvert || !nouveau) return;
     setNouveauteVue(carte.nouveauteLe);
@@ -597,6 +607,9 @@ export function CarteVive({
               .filter((n): n is string => n !== null && n.trim() !== '')} />
         )}
       </BlocRepliable>
+      {/* 🔴🔴 (Arno, 17/12/2026) « en bas du bloc un message en rouge « Événement modifié par un collaborateur » » — le créateur seul (lui seul
+          reçoit un résumé), sous la règle du « Vu » ; la phrase de détail au-dessus reste. */}
+      {tiers !== null && regleDuVu && <p className="gst-tiers-alerte" data-alerte-collaborateur="">{MESSAGE_ALERTE_COLLABORATEUR}</p>}
     </li>
   );
 }

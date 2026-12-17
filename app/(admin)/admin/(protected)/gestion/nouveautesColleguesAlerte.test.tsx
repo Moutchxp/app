@@ -2,9 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { readFileSync } from 'node:fs';
 import { FriseAvancement } from './FriseAvancement';
+import { EvenementsDuBien } from './EvenementsDuBien';
+import { CarteVive } from './CarteVive';
 import { EVENEMENT_ELEMENTS_VUS, oublierLesVisites, type ElementsVus } from './visiteEvenement';
-import type { NouveautesFrise } from '../../../../lib/gestion/nouveautesCollegues';
+import type { CarteEvenement } from '../../../../lib/gestion/fileRepo';
+import type { NouveautesFrise, ResumeNouveautes } from '../../../../lib/gestion/nouveautesCollegues';
 
 /**
  * ══ 🔴🔴 (Arno, 17/12/2026, migration 576) L'ALERTE DU CRÉATEUR QUAND UN COLLABORATEUR MODIFIE SON ÉVÉNEMENT — À L'ÉCRAN ═══════════════════════════════
@@ -63,6 +67,7 @@ beforeEach(() => {
       const a = NOUVEAUTES.actions[String(corps.etapeId)]?.find((x) => x.version === corps.version);
       return json({ etat: 'ok', etapeId: corps.etapeId, version: corps.version, jusqua: a?.le });
     }
+    if (u.startsWith('/api/admin/gestion/biens/evenements')) return json({ etat: 'ok', evenements });
     if (/\/evenements\/\d+\/frise/.test(u) && u.includes('/60/')) {
       return json({
         etat: 'ok', ouvert: true, ouvertLe: '2026-12-10T17:56:37+01:00', correction: true, evenementReference: 'GES-2026-000060',
@@ -176,3 +181,106 @@ describe('🔴🔴 la fiche de l’événement ouverte par le créateur : « Vu 
   });
 });
 
+/* ── LA LISTE ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+const ALERTE: ResumeNouveautes = {
+  commentaires: 1, etapes: 1, auteurs: [COLLEGUE], gestes: ['ajout', 'modification'], derniere: '2026-12-17T21:00:00.000Z', parVu: true,
+};
+const ANCIENNE_REGLE: ResumeNouveautes = { commentaires: 2, etapes: 1, auteurs: [COLLEGUE], gestes: ['ajout'] };
+const CARTE: CarteEvenement = {
+  evenementId: 52, reference: 'GES-2026-000026', objet: '_TEST Alerte du créateur', demandeur: null,
+  adresseLibre: null, etat: 'a_traiter', ouvertLe: '2026-11-07T13:28:34Z', dernierEchangeLe: null, nbFils: 1, nbMailsDeplaces: 0,
+  attend: false, derniereEtape: null, derniereEtapeMonga: null, mongaMajLe: null, vuLe: null, mongaRefs: [],
+  categorie: null, urgence: null, nbRecusNonLus: 0, nouveauteLe: null,
+  bien: { cle: '1', adresse: '33 rue _TEST', commune: 'PUTEAUX', proprietaire: null, locataire: null }, nbBiens: 1,
+} as CarteEvenement;
+const rendreCarte = async (c: CarteEvenement) => {
+  await act(async () => {
+    racine.render(createElement(CarteVive, { carte: c, maintenant: new Date('2026-12-18T09:00:00Z'), onOuvrirBien: () => {}, onGeste: () => {} }));
+  });
+  await attendre();
+};
+const carte = () => hote.querySelector('li.gst-item') as HTMLElement;
+const message = () => carte().querySelector('[data-alerte-collaborateur]');
+const signaler = async (d: ElementsVus) => { await act(async () => { window.dispatchEvent(new CustomEvent(EVENEMENT_ELEMENTS_VUS, { detail: d })); }); };
+
+describe('🔴🔴 la carte de la liste des événements (vue du créateur)', () => {
+  it('cerclée de rouge, et EN BAS du bloc, en rouge : « Événement modifié par un collaborateur » ; la phrase de détail reste', async () => {
+    await rendreCarte({ ...CARTE, nouveautesTiers: ALERTE });
+    expect(carte().classList.contains('gst-item--tiers')).toBe(true);
+    expect(message()?.textContent).toBe('Événement modifié par un collaborateur');
+    expect(carte().lastElementChild).toBe(message());
+    expect(carte().querySelector('[data-tiers]')?.textContent).toBe(`1 commentaire et 1 étape ajoutés ou modifiés par ${COLLEGUE}`);
+  });
+
+  it('ouvrir la fiche (la visite) n’éteint plus rien ; un « Vu » qui laisse des non vues non plus ; le DERNIER « Vu » éteint le cadre et le message', async () => {
+    await rendreCarte({ ...CARTE, nouveautesTiers: ALERTE });
+    await act(async () => { window.dispatchEvent(new CustomEvent('svv:evenement-visite', { detail: { evenementId: 52 } })); });
+    expect(carte().classList.contains('gst-item--tiers')).toBe(true);
+    await signaler({ evenementId: 52, nonVues: 1, vuJusqua: null });
+    expect(carte().classList.contains('gst-item--tiers')).toBe(true);
+    await signaler({ evenementId: 99, nonVues: 0, vuJusqua: '2026-12-17T21:00:00.000Z' });   // un autre événement
+    expect(carte().classList.contains('gst-item--tiers')).toBe(true);
+    await signaler({ evenementId: 52, nonVues: 0, vuJusqua: '2026-12-17T21:00:00.000Z' });
+    expect(carte().classList.contains('gst-item--tiers')).toBe(false);
+    expect(message()).toBeNull();
+    expect(carte().querySelector('[data-tiers]')).toBeNull();
+  });
+
+  it('RÉAPPARITION : une relecture apporte une modification plus récente que le dernier « Vu » — l’alerte revient', async () => {
+    await rendreCarte({ ...CARTE, nouveautesTiers: ALERTE });
+    await signaler({ evenementId: 52, nonVues: 0, vuJusqua: '2026-12-17T21:00:00.000Z' });
+    expect(carte().classList.contains('gst-item--tiers')).toBe(false);
+    await rendreCarte({ ...CARTE, nouveautesTiers: { ...ALERTE, commentaires: 0, gestes: ['modification'], derniere: '2026-12-18T08:00:00.000Z' } });
+    expect(carte().classList.contains('gst-item--tiers')).toBe(true);
+    expect(message()?.textContent).toBe('Événement modifié par un collaborateur');
+  });
+
+  it('les autres collègues (le serveur n’envoie rien) : la carte normale ; sans la 576 : le cadre d’avant, sans le message', async () => {
+    await rendreCarte(CARTE);
+    expect(carte().classList.contains('gst-item--tiers')).toBe(false);
+    expect(message()).toBeNull();
+    await rendreCarte({ ...CARTE, nouveautesTiers: ANCIENNE_REGLE });
+    expect(carte().classList.contains('gst-item--tiers')).toBe(true);
+    expect(message()).toBeNull();
+  });
+});
+
+let evenements: unknown[];
+const EVT = (id: number, nouveautesTiers?: ResumeNouveautes) => ({
+  id, reference: `GES-2026-0000${id}`, objet: `_TEST événement ${id}`, etat: 'a_traiter', ouvertLe: '2026-12-01T09:00:00+01:00', traiteLe: null,
+  closLe: '2026-12-05T12:00:00+01:00', clos: true, nbEtapes: 1, derniereEtapeType: null, derniereEtapeLe: null, mongaRefs: [], urgence: 'normale',
+  categorie: 'travaux', ouvreur: { sorte: 'utilisateur', cle: 'u11', nom: 'Essai _TEST Créateur' },
+  periodes: [{ du: '2026-12-01T09:00:00+01:00', au: '2026-12-05T12:00:00+01:00', ouvertLe: '2026-12-01T09:00:00+01:00', ouvertPar: 'x', closLe: null, closPar: null }],
+  ...(nouveautesTiers === undefined ? {} : { nouveautesTiers }),
+});
+const itemDe = (id: number): HTMLElement => (hote.querySelector(`[data-evenement-historique="${id}"]`)
+  ?? [...hote.querySelectorAll('li.evb-item')].find((li) => li.textContent?.includes(`_TEST événement ${id}`))) as HTMLElement;
+
+describe('🔴🔴 la liste de la fiche du bien, sous la règle du « Vu »', () => {
+  it('déplier l’événement (sa frise, la visite) puis le replier ne l’éteint plus ; le dernier « Vu » de sa frise, si', async () => {
+    evenements = [EVT(21, ALERTE)];
+    await act(async () => { racine.render(createElement(EvenementsDuBien, { lotCle: '900', onEvenementCree: vi.fn() } as never)); });
+    await attendre();
+    await clic(hote.querySelector('[data-historique-evenements] .evb-histo-tete'));
+    expect(itemDe(21).classList.contains('evb-item--tiers')).toBe(true);
+    await clic(itemDe(21).querySelector(':scope > .evb-tete'));   // déplier : la frise s'affiche, la visite part (le cadre se retire pendant qu'elle est ouverte, comme avant)
+    await clic(itemDe(21).querySelector(':scope > .evb-tete'));   // replier : sous la règle du « Vu », le cadre est toujours là
+    expect(itemDe(21).classList.contains('evb-item--tiers')).toBe(true);
+    await signaler({ evenementId: 21, nonVues: 0, vuJusqua: '2026-12-17T21:00:00.000Z' });
+    expect(itemDe(21).classList.contains('evb-item--tiers')).toBe(false);
+  });
+});
+
+describe('🔴 les feuilles et la remontée en tête dans l’écran', () => {
+  it('la remontée passe APRÈS chaque tri (celui de l’écran, celui de la ligne de filtres) ; le message est rouge ; « Non vues (0) » sur la trame des boutons non choisis', () => {
+    const vue = readFileSync('app/(admin)/admin/(protected)/gestion/GestionVue.tsx', 'utf8');
+    expect(vue).toContain('const evenementsRanges = remonterLesAlertes(trierEvenements(d.evenements, tri), alerteDe);');
+    expect(vue).toContain('const evenementsFiltres = remonterLesAlertes(trierLigne(appliquerFiltres(evenementsRanges, ligne, idsParFiltre), ligne), alerteDe);');
+    expect(vue).toContain('enAlerte(e.nouveautesTiers, vusDeLaPage.get(e.evenementId)) ? e.nouveautesTiers.derniere : null');
+    expect(vue).toMatch(/\.gst-tiers-alerte\{[^}]*color:var\(--color-svv-red\)/);
+    const frise = readFileSync('app/(admin)/admin/(protected)/gestion/FriseAvancement.tsx', 'utf8');
+    expect(frise).toContain('.fav-nouv-btn--choisi.fav-nouv-btn--zero{background:var(--color-svv-surface);border-color:var(--color-svv-ink);color:var(--color-svv-ink)}');
+    expect(frise).toContain('.fav-nouv-btn{position:relative;min-height:20px;padding:1px 8px;border-radius:999px;border:1px solid var(--color-svv-line-strong);\n  background:var(--color-svv-surface);');
+  });
+});

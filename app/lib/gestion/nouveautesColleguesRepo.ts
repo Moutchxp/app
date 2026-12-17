@@ -3,7 +3,7 @@ import type { Auteur } from './gestes';
 import { REPERES } from './mongaEtape';
 import { nouveautesColleguesDisponibles, vusParElementDisponibles } from './schema';
 import { nomCollaborateur } from '../location/texteCompteRendu';
-import type { ActionTiers, GesteTiers, NouveautesFrise, ResumeNouveautes, VisiteEvenement } from './nouveautesCollegues';
+import { plusTard, type ActionTiers, type GesteTiers, type NouveautesFrise, type ResumeNouveautes, type VisiteEvenement } from './nouveautesCollegues';
 
 /**
  * ══ 🔴🔴 LES NOUVEAUTÉS DES COLLÈGUES — LECTURES ET ÉCRITURES (Arno, 13/12/2026, migration 556). IMPUR. ══════════════════════════════════
@@ -186,43 +186,52 @@ export async function nouveautesDeLaFrise(evenementId: number, moi: Auteur, etap
  * LES LIGNES À CERCLER, pour la session : parmi `evenementIds`, ceux dont elle est le CRÉATRICE ou le créateur et qui ont au moins une
  * action d'un collègue NON VUE (après sa dernière visite, jamais avant la mise en service) sur un élément vivant de leur frise.
  * Rend, par événement : les commentaires (points d'information) et les étapes (carrés) concernés, leurs auteurs, ajoutés ou modifiés.
+ * 🔴🔴 (576) « non vue » = après le « Vu » de la session sur CET élément (sa dernière version vue) et après ses visites d'AVANT la 576 ; le
+ * résumé dit alors aussi l'instant de la plus récente action non vue (`derniere` : l'ordre de la remontée en tête) et `parVu`.
  */
 export async function resumesNouveautes(moi: Auteur, evenementIds: readonly number[]): Promise<Map<number, ResumeNouveautes>> {
   const out = new Map<number, ResumeNouveautes>();
   const moiId = numero(moi.id);
   const ids = [...new Set(evenementIds.filter((x) => Number.isInteger(x) && x > 0))];
   if (moiId === null || ids.length === 0 || !(await nouveautesColleguesDisponibles())) return out;
-  const { rows } = await query<{ evenement: string; etape: string; type: string; geste: GesteTiers; prenom: string | null; nom: string | null; libelle: string | null }>(
+  const parVu = await vusParElementDisponibles();
+  /* (576) le seuil d'un élément : le seuil commun, ou la dernière version de CET élément dite « Vu » par la session */
+  const seuilElement = parVu
+    ? `greatest(ev.seuil, coalesce((SELECT max(x.version_le) FROM gestion_etape_vu x WHERE x.etape_id = m.id AND x.par = $2), '-infinity'::timestamptz))`
+    : 'ev.seuil';
+  const { rows } = await query<{ evenement: string; etape: string; type: string; geste: GesteTiers; prenom: string | null; nom: string | null; libelle: string | null; le?: string }>(
     `WITH ev AS (
-       SELECT e.id, greatest((SELECT d.depuis FROM gestion_nouveautes_depart d WHERE d.id = 1),
-                             coalesce((SELECT max(v.visite_le) FROM gestion_evenement_visite v WHERE v.evenement_id = e.id AND v.utilisateur_id = $2),
-                                      '-infinity'::timestamptz)) AS seuil
+       SELECT e.id, ${sqlSeuilVisites('e', '$2', parVu)} AS seuil
          FROM gestion_evenement e
         WHERE e.id = ANY($1::bigint[]) AND (${sqlCreateur('e')}) = $2),
      el AS (
-       SELECT ev.id AS evenement, ev.seuil, m.id AS etape, m.type, m.cree_par, m.cree_par_libelle, m.cree_le
+       SELECT ev.id AS evenement, ${seuilElement} AS seuil, m.id AS etape, m.type, m.cree_par, m.cree_par_libelle, m.cree_le
          FROM ev JOIN gestion_monga_etape m
            ON (m.evenement_id = ev.id OR m.reference IN (SELECT fl.reference FROM gestion_monga_lien fl WHERE fl.evenement_id = ev.id AND fl.retire_le IS NULL))
         WHERE m.statut = 'vif'),
      ac AS (
-       SELECT el.evenement, el.etape, el.type, 'ajout'::text AS geste, el.cree_par AS par, el.cree_par_libelle AS libelle
+       SELECT el.evenement, el.etape, el.type, 'ajout'::text AS geste, el.cree_par AS par, el.cree_par_libelle AS libelle, el.cree_le AS le
          FROM el WHERE el.cree_par IS NOT NULL AND el.cree_par <> $2 AND el.cree_le > el.seuil
        UNION ALL
-       SELECT el.evenement, el.etape, el.type, 'modification', g.par, g.par_libelle
+       SELECT el.evenement, el.etape, el.type, 'modification', g.par, g.par_libelle, g.le
          FROM el JOIN gestion_etape_modification g ON g.etape_id = el.etape WHERE g.par <> $2 AND g.le > el.seuil)
-     SELECT ac.evenement::text AS evenement, ac.etape::text AS etape, ac.type, ac.geste, u.prenom, u.nom, ac.libelle
+     SELECT ac.evenement::text AS evenement, ac.etape::text AS etape, ac.type, ac.geste, u.prenom, u.nom, ac.libelle, ${iso('ac.le')} AS le
        FROM ac LEFT JOIN admin_utilisateur u ON u.id = ac.par`, [ids, moiId]);
-  const parEvenement = new Map<number, { reperes: Set<string>; carres: Set<string>; auteurs: Set<string>; gestes: Set<GesteTiers> }>();
+  const parEvenement = new Map<number, { reperes: Set<string>; carres: Set<string>; auteurs: Set<string>; gestes: Set<GesteTiers>; derniere: string | null }>();
   for (const r of rows) {
     const e = Number(r.evenement);
-    const acc = parEvenement.get(e) ?? { reperes: new Set<string>(), carres: new Set<string>(), auteurs: new Set<string>(), gestes: new Set<GesteTiers>() };
+    const acc = parEvenement.get(e) ?? { reperes: new Set<string>(), carres: new Set<string>(), auteurs: new Set<string>(), gestes: new Set<GesteTiers>(), derniere: null };
     ((REPERES as readonly string[]).includes(r.type) ? acc.reperes : acc.carres).add(r.etape);
     acc.auteurs.add(nomDe(r));
     acc.gestes.add(r.geste);
+    acc.derniere = plusTard(acc.derniere, r.le);
     parEvenement.set(e, acc);
   }
   for (const [e, a] of parEvenement) {
-    out.set(e, { commentaires: a.reperes.size, etapes: a.carres.size, auteurs: [...a.auteurs].sort((x, y) => x.localeCompare(y, 'fr')), gestes: [...a.gestes].sort() });
+    out.set(e, {
+      commentaires: a.reperes.size, etapes: a.carres.size, auteurs: [...a.auteurs].sort((x, y) => x.localeCompare(y, 'fr')), gestes: [...a.gestes].sort(),
+      ...(parVu && a.derniere !== null ? { derniere: a.derniere, parVu: true } : {}),
+    });
   }
   return out;
 }

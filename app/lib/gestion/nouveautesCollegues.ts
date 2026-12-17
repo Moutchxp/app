@@ -20,7 +20,9 @@
  *   · « non vue » = une action d'un collègue faite APRÈS ce que le créateur a vu de CET élément — son « Vu » (par élément, par version) — et après
  *     ce que ses visites d'avant la 576 avaient déjà montré (personne ne retrouve d'alerte sur ce qu'il avait vu) ; jamais avant la mise en service ;
  *   · un élément vu, de nouveau ajouté / modifié par un collègue, redevient non vu ; « Vu » se dit élément par élément (pas de « tout marquer vu ») ;
- * Sans la 576, tout est comme avant (le « vu » par la visite).
+ *   · la liste (le créateur seul) : la carte en alerte est cerclée de rouge, remontée EN TÊTE — le plus récemment modifié d'abord, quel que soit le
+ *     tri — et porte en bas « Événement modifié par un collaborateur » ; le dernier « Vu » l'éteint, elle reprend sa place.
+ * Sans la 576, tout est comme avant (le « vu » par la visite), sans remontée ni message.
  */
 
 export type GesteTiers = 'ajout' | 'modification';
@@ -40,8 +42,11 @@ export interface VusParElement { seuil: string; vus: Record<string, string> }
 /** Ce que la frise reçoit, pour le créateur seulement : la mise en service et, par élément (id), les actions des collègues ; (576) le « vu » par élément. */
 export interface NouveautesFrise { depuis: string; actions: Record<string, ActionTiers[]>; parVu?: VusParElement }
 
-/** Le résumé d'une ligne d'événement (non vues seulement) : combien de commentaires et d'étapes, par qui, ajoutés ou modifiés. */
-export interface ResumeNouveautes { commentaires: number; etapes: number; auteurs: string[]; gestes: GesteTiers[] }
+/**
+ * Le résumé d'une ligne d'événement (non vues seulement) : combien de commentaires et d'étapes, par qui, ajoutés ou modifiés ; (576) l'instant de
+ * la plus récente action non vue (`derniere` : l'ordre de la remontée en tête) et `parVu` — la règle du « Vu » est en service.
+ */
+export interface ResumeNouveautes { commentaires: number; etapes: number; auteurs: string[]; gestes: GesteTiers[]; derniere?: string; parVu?: boolean }
 
 /** Ce que la visite (ouverture de la fiche) rend : la visite précédente, si l'on est le créateur, la mise en service. */
 export interface VisiteEvenement { precedente: string | null; estCreateur: boolean; depuis: string }
@@ -87,6 +92,32 @@ export function seuilDeLElement(v: VusParElement, id: string, vusDeLaPage: Reado
 /** L'instant de la plus récente action d'un collègue de la frise — tout est vu jusque-là quand il ne reste aucune « non vue ». */
 export function derniereActionTiers(n: NouveautesFrise): string | null {
   return Object.values(n.actions).flat().reduce<string | null>((m, a) => plusTard(m, a.le), null);
+}
+
+/**
+ * 🔴🔴 (576) LA LIGNE DE LA LISTE EST-ELLE EN ALERTE ? Le créateur seul reçoit un résumé ; il est en alerte s'il signale quelque chose, sous la
+ * règle du « Vu » (`parVu`), et que la page n'a pas tout vu depuis (`vuJusqua` : le dernier « Vu » de la fiche, l'instant jusqu'où tout est vu).
+ * Une relecture qui apporte une action plus récente que `vuJusqua` rallume l'alerte. Sans la 576 : jamais (la règle d'avant, la visite, s'applique).
+ */
+export function enAlerte(r: ResumeNouveautes | null | undefined, vuJusqua?: string | null): r is ResumeNouveautes & { derniere: string; parVu: true } {
+  if (!resumeASignaler(r) || r.parVu !== true || typeof r.derniere !== 'string') return false;
+  return typeof vuJusqua !== 'string' || instant(r.derniere) > instant(vuJusqua);
+}
+
+/** 🔴🔴 (Arno, 17/12/2026) le message rouge en bas de la carte en alerte, mot pour mot. */
+export const MESSAGE_ALERTE_COLLABORATEUR = 'Événement modifié par un collaborateur';
+
+/**
+ * 🔴🔴 (Arno, 17/12/2026) « remonté en tête de liste (plusieurs en alerte : le plus récemment modifié d'abord, avant tous les autres, quel que soit
+ * le tri choisi) ». PUR : les événements en alerte (`alerteDe` rend l'instant de leur dernière action non vue, `null` sinon) passent devant, du
+ * plus récent au plus ancien ; les autres suivent dans l'ordre reçu (celui du tri). Une copie de même longueur : rien n'est retiré ni doublé.
+ */
+export function remonterLesAlertes<T>(evenements: readonly T[], alerteDe: (e: T) => string | null): T[] {
+  const alertes = evenements.map((e, i) => ({ e, i, d: alerteDe(e) })).filter((x): x is { e: T; i: number; d: string } => x.d !== null)
+    .sort((a, b) => instant(b.d) - instant(a.d) || a.i - b.i);
+  if (alertes.length === 0) return [...evenements];
+  const devant = new Set(alertes.map((x) => x.i));
+  return [...alertes.map((x) => x.e), ...evenements.filter((_, i) => !devant.has(i))];
 }
 
 const JOUR_HEURE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

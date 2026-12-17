@@ -212,7 +212,9 @@ describe('🔴🔴 ③ les deux boutons, dans les DEUX en-têtes', () => {
    * `cartesDe` — qui rend les deux listes — part du même tableau.
    */
   it('🔴🔴 le tri se fait une fois, et les deux listes lisent le même tableau', () => {
-    expect(VUE).toContain('const evenementsRanges = trierEvenements(d.evenements, tri);');
+    /* 🔴🔴 (Arno, 17/12/2026, migration 576) « remonté en tête de liste […] quel que soit le tri choisi » : le tableau trié UNE fois reçoit, en
+       sortie, la remontée des événements en alerte (module PUR `remonterLesAlertes`) — c'est toujours LUI que les deux listes lisent. */
+    expect(VUE).toContain('const evenementsRanges = remonterLesAlertes(trierEvenements(d.evenements, tri), alerteDe);');
     /* ⚠️ `cartesDe` A GAGNÉ UN SECOND ARGUMENT (lot EVENEMENTS-TABLEAU-DE-BORD) : la liste à rendre, dont le
        DÉFAUT reste `evenementsRanges`. L'écran des événements lui passe la liste restreinte par un chiffre du
        tableau de bord ; l'écran partagé ne lui passe rien, et rend donc exactement ce qu'il rendait. Ce que ce
@@ -271,8 +273,8 @@ describe('🔴🔴 ③ les deux boutons, dans les DEUX en-têtes', () => {
     expect((VUE.match(/\{d\.evenementsTotal\}/g) ?? []).length).toBeGreaterThanOrEqual(1);
     expect(VUE).toContain('Événements <span className="gst-compte">{d.evenementsOuverts}</span>');
     expect(VUE).toContain('const evenementsEnCours = evenementsRanges.filter((e) => !auStadeCloture(e));');
-    /* 🔴 LE TRI RANGE LA LISTE ENTIÈRE : aucune restriction sur ce chemin-là. */
-    expect(VUE).toContain('const evenementsRanges = trierEvenements(d.evenements, tri);');
+    /* 🔴 LE TRI RANGE LA LISTE ENTIÈRE : aucune restriction sur ce chemin-là (la remontée des alertes, Arno 17/12/2026, ne retire rien). */
+    expect(VUE).toContain('const evenementsRanges = remonterLesAlertes(trierEvenements(d.evenements, tri), alerteDe);');
     /**
      * 🔴 ET LE SEUL FILTRAGE EST CELUI DE LA LIGNE DE FILTRES, nommé et réversible.
      * ⚠️ IL A CHANGÉ DE FORME au lot …-ET-LIGNE-DE-FILTRES : `evenementsRanges.filter(…)` écrit à la main est

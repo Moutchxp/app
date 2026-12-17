@@ -14,8 +14,11 @@ vi.mock('../db/client', () => {
 });
 vi.mock('./schema', () => ({ nouveautesColleguesDisponibles: async () => true, vusParElementDisponibles: async () => vus.oui }));
 
-import { ACTION_JOURNAL_VU, marquerVu, nouveautesDeLaFrise } from './nouveautesColleguesRepo';
-import { derniereActionTiers, descriptionVu, nombreDElementsTiers, plusTard, seuilDeLElement, type NouveautesFrise } from './nouveautesCollegues';
+import { ACTION_JOURNAL_VU, marquerVu, nouveautesDeLaFrise, resumesNouveautes } from './nouveautesColleguesRepo';
+import {
+  derniereActionTiers, descriptionVu, enAlerte, MESSAGE_ALERTE_COLLABORATEUR, nombreDElementsTiers, plusTard, remonterLesAlertes, seuilDeLElement,
+  type NouveautesFrise, type ResumeNouveautes,
+} from './nouveautesCollegues';
 
 const CREATEUR = { id: 11, libelle: 'essai.createur@exemple.test' };
 const ecritures = () => requetes.filter((r) => /^\s*INSERT /.test(r.sql));
@@ -122,7 +125,27 @@ describe('🔴🔴 (576) la frise du créateur : chaque action porte sa version 
   });
 });
 
-describe('🔴🔴 (576) les règles pures : seuil d’un élément, compte', () => {
+describe('🔴🔴 (576) la ligne de la liste : « non vue » = après le « Vu » de l’élément ; la plus récente action non vue est rendue', () => {
+  it('le seuil de chaque élément est sa dernière version vue ; les visites ne comptent que d’AVANT la 576 ; `derniere` et `parVu` rendus', async () => {
+    reponses.push([
+      { evenement: '53', etape: '566', type: 'note', geste: 'ajout', prenom: 'Essai', nom: '_TEST Collègue', libelle: 'x', le: '2026-12-17T21:00:00.000Z' },
+      { evenement: '53', etape: '567', type: 'devis_recu', geste: 'modification', prenom: 'Essai', nom: '_TEST Collègue', libelle: 'x', le: '2026-12-17T22:30:00.000Z' },
+    ]);
+    const m = await resumesNouveautes(CREATEUR, [53]);
+    expect(m.get(53)).toEqual({ commentaires: 1, etapes: 1, auteurs: ['Essai _TEST COLLÈGUE'], gestes: ['ajout', 'modification'], derniere: '2026-12-17T22:30:00.000Z', parVu: true });
+    expect(requetes[0].sql).toContain('FROM gestion_etape_vu x WHERE x.etape_id = m.id AND x.par = $2');
+    expect(requetes[0].sql).toContain('v.visite_le < (SELECT x.depuis FROM gestion_etape_vu_depart x WHERE x.id = 1)');
+  });
+  it('sans la 576 : la règle de la visite (aucune lecture du « Vu »), ni `derniere` ni `parVu`', async () => {
+    vus.oui = false;
+    reponses.push([{ evenement: '53', etape: '566', type: 'note', geste: 'ajout', prenom: 'Essai', nom: '_TEST Collègue', libelle: 'x', le: '2026-12-17T21:00:00.000Z' }]);
+    const m = await resumesNouveautes(CREATEUR, [53]);
+    expect(m.get(53)).toEqual({ commentaires: 1, etapes: 0, auteurs: ['Essai _TEST COLLÈGUE'], gestes: ['ajout'] });
+    expect(requetes[0].sql).not.toContain('gestion_etape_vu');
+  });
+});
+
+describe('🔴🔴 (576) les règles pures : seuil d’un élément, compte, alerte, remontée en tête', () => {
   const N: NouveautesFrise = {
     depuis: '2026-12-13T18:00:00.000Z',
     actions: {
@@ -150,6 +173,24 @@ describe('🔴🔴 (576) les règles pures : seuil d’un élément, compte', ()
     expect(nombreDElementsTiers(N, 'non_vues', '2026-12-17T20:30:00.000Z')).toBe(1);             // un seuil commun : la règle d'avant
     expect(derniereActionTiers(N)).toBe('2026-12-17T21:00:00.000Z');
     expect(derniereActionTiers({ depuis: 'x', actions: {} })).toBeNull();
+  });
+  it('la ligne en alerte : sous la règle du « Vu » seulement ; le dernier « Vu » l’éteint ; une action plus récente la rallume', () => {
+    const r: ResumeNouveautes = { commentaires: 1, etapes: 0, auteurs: ['A'], gestes: ['ajout'], derniere: '2026-12-17T21:00:00.000Z', parVu: true };
+    expect(enAlerte(r)).toBe(true);
+    expect(enAlerte(r, '2026-12-17T21:00:00.000Z')).toBe(false);
+    expect(enAlerte({ ...r, derniere: '2026-12-17T21:05:00.000Z' }, '2026-12-17T21:00:00.000Z')).toBe(true);
+    expect(enAlerte({ ...r, parVu: undefined })).toBe(false);                                       // sans la 576 : la règle d'avant (la visite)
+    expect(enAlerte({ ...r, commentaires: 0 })).toBe(false);
+    expect(enAlerte(undefined)).toBe(false);
+    expect(MESSAGE_ALERTE_COLLABORATEUR).toBe('Événement modifié par un collaborateur');
+  });
+  it('remontée en tête : les alertes devant, la plus récente d’abord ; les autres dans l’ordre du tri ; rien de retiré ni de doublé', () => {
+    const evts = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
+    const d: Record<string, string> = { c: '2026-12-17T10:00:00.000Z', e: '2026-12-17T11:00:00.000Z' };
+    const r = remonterLesAlertes(evts, (x) => d[x.id] ?? null);
+    expect(r.map((x) => x.id)).toEqual(['e', 'c', 'a', 'b', 'd']);
+    expect(remonterLesAlertes(evts, () => null).map((x) => x.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(remonterLesAlertes(evts, () => null)).not.toBe(evts);
   });
   it('« Vu » au lecteur d’écran : ce qu’il marque', () => {
     expect(descriptionVu({ geste: 'modification', par: 'Essai _TEST COLLÈGUE', le: '2026-12-17T21:00:00.000Z', version: 'm77' }))

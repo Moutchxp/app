@@ -89,6 +89,9 @@ import { cibleDepuisTexte, texteCible } from '../../../../lib/gestion/historique
 import {
   motTri, TRIS_EVENEMENT, trierEvenements, triValide, type TriEvenement,
 } from '../../../../lib/gestion/triEvenements';
+/* 🔴🔴 (Arno, 17/12/2026, 576) l'alerte du créateur : la remontée en tête (module PUR) et le signal du dernier « Vu » d'une frise de la page. */
+import { enAlerte, remonterLesAlertes } from '../../../../lib/gestion/nouveautesCollegues';
+import { ecouterElementsVus } from './visiteEvenement';
 import type { ContexteRedactionEcran } from './Redaction';
 /* 🔴🔴 LOT COMPTEURS-CORBEILLE-RECEPTION — les compteurs de la colonne suivent toute action. Module PUR. */
 import {
@@ -340,6 +343,15 @@ export function GestionVue({ intro, location = false }: {
     window.addEventListener('popstate', relire);
     return () => window.removeEventListener('popstate', relire);
   }, []);
+
+  /* 🔴🔴 (Arno, 17/12/2026, migration 576) les événements dont la frise, dans cette page, a tout vu (le dernier « Vu ») : jusqu'où. Leur carte ne
+     remonte plus en tête ; une relecture qui apporte une action plus récente la fait remonter de nouveau (`enAlerte`). */
+  const [vusDeLaPage, setVusDeLaPage] = useState<ReadonlyMap<number, string>>(() => new Map());
+  useEffect(() => ecouterElementsVus((v) => {
+    if (v.nonVues !== 0 || v.vuJusqua === null) return;
+    const jusqua = v.vuJusqua;
+    setVusDeLaPage((m) => (m.get(v.evenementId) === jusqua ? m : new Map(m).set(v.evenementId, jusqua)));
+  }), []);
 
   /**
    * ══ 🔴🔴 LOT COMPTEURS-CORBEILLE-RECEPTION, POINT 1 — TOUS LES COMPTEURS SUIVENT TOUTE ACTION ════════════════════
@@ -1060,7 +1072,11 @@ export function GestionVue({ intro, location = false }: {
    * rend une COPIE de la même longueur, et c'est éprouvé.
    */
   const tri: TriEvenement = triValide(etatUrl.tri ?? undefined);
-  const evenementsRanges = trierEvenements(d.evenements, tri);
+  /* 🔴🔴 (Arno, 17/12/2026) « remonté en tête de liste (plusieurs en alerte : le plus récemment modifié d'abord, avant tous les autres, quel que
+     soit le tri choisi) » — la vue du créateur seulement (lui seul reçoit un résumé). Après CHAQUE tri : celui de l'écran, puis celui de la ligne de
+     filtres plus bas. Un dernier « Vu » dans la page l'éteint ; l'événement reprend alors la place que le tri lui donne. */
+  const alerteDe = (e: CarteEvenement): string | null => (enAlerte(e.nouveautesTiers, vusDeLaPage.get(e.evenementId)) ? e.nouveautesTiers.derniere : null);
+  const evenementsRanges = remonterLesAlertes(trierEvenements(d.evenements, tri), alerteDe);
   /* Arno (23/10/2026) — la colonne « Événements » de la page partagée ne montre que les événements EN COURS (lus sur la frise :
      `etatAffiche` rend « traite » pour un événement clos). Le plein écran garde la liste entière (filtres, tableau de bord). */
   /* 🔴 Et, par sécurité (Arno, 23/10/2026), jamais un événement dont l'étape courante est « Clôture » (`auStadeCloture`). */
@@ -1090,7 +1106,7 @@ export function GestionVue({ intro, location = false }: {
    * l'état est écrit.
    */
   const ligne = lireLigne(etatUrl.evf ?? null, etatUrl.tric ?? null, etatUrl.sens ?? null);
-  const evenementsFiltres = trierLigne(appliquerFiltres(evenementsRanges, ligne, idsParFiltre), ligne);
+  const evenementsFiltres = remonterLesAlertes(trierLigne(appliquerFiltres(evenementsRanges, ligne, idsParFiltre), ligne), alerteDe);
   /** Poser un état de ligne dans l'adresse — une seule écriture, comme partout ailleurs dans cet écran. */
   const allerLigne = (suivant: EtatLigne) => aller({
     ...etatUrl, evf: ecrireLigne(suivant), tric: suivant.tri,
@@ -2994,7 +3010,11 @@ ${CSS_BOUTON_PILULE}
    « étapes à valider » sont des traits INTÉRIEURS de 2 px : on ne les confond pas ; la phrase rouge sous le titre. */
 .gst-item--tiers{outline:3px solid var(--color-svv-red);outline-offset:2px}
 .gst-deux .gst-item--tiers{outline-offset:-3px}
-.gst-tiers{display:block;margin-top:4px;color:var(--color-svv-red);font-weight:700;font-size:.8rem;line-height:1.35;overflow-wrap:anywhere}
+/* (18/12/2026) white-space:normal, comme les autres lignes de la carte : sans lui, le libelle repliable (nowrap) coupait la phrase a 390 px ("plus aucun
+   texte coupe dans la carte", Arno, 07/10/2026) */
+.gst-tiers{display:block;margin-top:4px;color:var(--color-svv-red);font-weight:700;font-size:.8rem;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+/* (Arno, 17/12/2026, 576) en bas de la carte en alerte : "Evenement modifie par un collaborateur", en rouge */
+.gst-tiers-alerte{margin:6px 0 0;padding:0 .7rem;color:var(--color-svv-red);font-weight:700;font-size:.8rem;line-height:1.35;overflow-wrap:anywhere}
 .gst-item--fil{background:var(--color-svv-field)}
 .gst-fil{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 /* Un message : le sens est porté par un MOT (« reçu de » / « nous avons écrit »), la bordure ne fait que l'appuyer. */

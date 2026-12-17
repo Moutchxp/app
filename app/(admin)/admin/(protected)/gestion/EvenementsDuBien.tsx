@@ -16,8 +16,8 @@ import { FormulaireCarte } from './CarteVive';
  * que celle de `CarteVive` vit dans `GestionVue` et n'est pas injectée sur une fiche de bien.
  */
 import { SelecteurUrgence } from './SelecteurUrgence';
-import { ecouterVisites } from './visiteEvenement';
-import { nomsDesAuteurs, phraseNouveautes, resumeASignaler, type ResumeNouveautes } from '../../../../lib/gestion/nouveautesCollegues';
+import { ecouterElementsVus, ecouterVisites } from './visiteEvenement';
+import { enAlerte, nomsDesAuteurs, phraseNouveautes, resumeASignaler, type ResumeNouveautes } from '../../../../lib/gestion/nouveautesCollegues';
 import { ModaleIssue } from '../location/ModaleIssue';
 import { motCategorie } from '../../../../lib/gestion/evenementQualite';
 import {
@@ -193,7 +193,17 @@ export function EvenementsDuBien({
      « une fois la fiche de l'événement ouverte, le cadre et le message disparaissent de la liste ». */
   const [visites, setVisites] = useState<ReadonlySet<number>>(new Set());
   useEffect(() => ecouterVisites((id) => setVisites((s) => (s.has(id) ? s : new Set([...s, id])))), []);
-  const nouveautesDe = (e: EvenementDuBien): ResumeNouveautes | null => (!visites.has(e.id) && resumeASignaler(e.nouveautesTiers) ? e.nouveautesTiers : null);
+  /* 🔴🔴 (Arno, 17/12/2026, migration 576) sous la règle du « Vu » (`parVu`), la visite n'éteint plus la ligne : le dernier « Vu » dans la frise, oui
+     (son signal dit jusqu'où tout est vu) ; une relecture plus récente la rallume. Sans la 576 : la visite, comme avant. */
+  const [vusDeLaPage, setVusDeLaPage] = useState<ReadonlyMap<number, string>>(() => new Map());
+  useEffect(() => ecouterElementsVus((v) => {
+    if (v.nonVues !== 0 || v.vuJusqua === null) return;
+    const jusqua = v.vuJusqua;
+    setVusDeLaPage((m) => (m.get(v.evenementId) === jusqua ? m : new Map(m).set(v.evenementId, jusqua)));
+  }), []);
+  const nouveautesDe = (e: EvenementDuBien): ResumeNouveautes | null => (e.nouveautesTiers?.parVu === true
+    ? (enAlerte(e.nouveautesTiers, vusDeLaPage.get(e.id)) ? e.nouveautesTiers : null)
+    : (!visites.has(e.id) && resumeASignaler(e.nouveautesTiers) ? e.nouveautesTiers : null));
   /**
    * 🔴 LOT EVENEMENT-MINIMALISTE, POINT 3 — L'ÉVÉNEMENT DONT ON MODIFIE LES INFORMATIONS, et son détail chargé.
    * `null` = aucun. Le détail n'est lu qu'AU CLIC sur « Modifier » : une fiche de bien n'a pas à payer une
