@@ -21,8 +21,11 @@ import { CSS_HISTORIQUE_ENVOIS } from './HistoriqueEnvoisLocation';
  * La liste des mails de l'historique n'est pas touchée.
  *
  * ⚠️ AUCUN IMPORT QUI TIRE `pg` : la lecture passe par la route `/api/admin/gestion/historique/complements`.
+ *
+ * 🔴🔴 (Arno, 17/12/2026) elle devient la ligne « Suivi Complément propriétaire » du bloc « Suivis et historiques » (`SuivisEtHistoriques`) : DÉPLACÉE,
+ * rien de retiré — `titre` (absent : son titre d'avant), et `onModifie` : le bloc se relit après une décision (son alerte repliée suit).
  */
-export function HistoriqueComplements({ lotId }: { lotId: number }) {
+export function HistoriqueComplements({ lotId, titre = TITRE_BANDE_COMPLEMENTS, onModifie }: { lotId: number; titre?: string; onModifie?: () => void }) {
   const [lignes, setLignes] = useState<LigneComplement[] | null>(null);
   const [ouvert, setOuvert] = useState(false);
   // 🔴🔴 (Arno, 15/12/2026) un écart de date d'AGO se tranche ici aussi : la bande se relit après la décision, le refus éventuel est dit
@@ -48,6 +51,7 @@ export function HistoriqueComplements({ lotId }: { lotId: number }) {
     }
     setEnCours(false);
     setVersion((v) => v + 1);
+    onModifie?.();
   };
   const trancher = (demandeId: number, cle: string, decision: 'confirmer' | 'ignorer'): Promise<void> => poster({ action: 'ecart', demandeId, cle, decision });
   // 🔴🔴 (Arno, 15/12/2026) « dans l'historique du bien, bouton « Envoyer le décompte aux destinataires » » — le geste de l'écran Compléments
@@ -61,7 +65,7 @@ export function HistoriqueComplements({ lotId }: { lotId: number }) {
       <div className="hdb-groupe-tete">
         <button type="button" className="hdb-replier" aria-expanded={ouvert} onClick={() => setOuvert((v) => !v)}>
           <span aria-hidden="true" className={`hdb-triangle${ouvert ? ' hdb-triangle--ouvert' : ''}`}>▶</span>
-          {TITRE_BANDE_COMPLEMENTS}
+          {titre}
           <span className="gst-compte">{lignes.length}</span>
           {/* 🔴🔴 (Arno, 15/12/2026) visible même repliée : une date d'AGO modifiée par le propriétaire attend sa décision */}
           {enAttente > 0 && <span className="hdc-capsule-ecart" data-complement-ecarts-attente={enAttente}>{MOT_ECART_AGO}{enAttente > 1 ? ` · ${enAttente}` : ''}</span>}

@@ -1,13 +1,10 @@
 'use client';
 
-/* 🔴 LOT GESTION-HISTORIQUE-TACHES — la ligne repliable des tâches validées du bien. */
-import { HistoriqueTaches } from './HistoriqueTaches';
+/* 🔴🔴 (Arno, 17/12/2026) « Suivis et historiques » : les suivis utilisés, puis les tâches, la gestion du bien et les modifications de sa fiche. */
+import { SuivisEtHistoriques } from './SuivisEtHistoriques';
 import { BandeTiersDuBien } from './TiersDuBien';
 import { HistoriqueEnvoisLocation } from './HistoriqueEnvoisLocation';
-import { HistoriqueComplements } from './HistoriqueComplements';
 import { HistoriqueAnnexes } from './AnnexesDuBien';
-import { HistoriqueStatut } from './StatutDuBien';
-import { HistoriqueEncart } from './EditionEncart';
 import { fermerQuandLaPagePerdLeFocus } from './fermetureMenu';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 /* 🔴 LOT HISTORIQUE-PERSONNE-CLASSEMENT — l'écran reste fixe au changement de classement (même geste que les tâches). */
@@ -3017,17 +3014,16 @@ export function HistoriqueDuBien({
             );
           })}
 
-          {/* 🔴 LOT GESTION-HISTORIQUE-TACHES (Arno, 17/10/2026) — « Historique des tâches (N) », sous les bandes, même
-              gabarit ; seulement pour un BIEN, et seulement s'il a au moins une tâche validée (sinon rien). */}
-          {personne === null && lotId !== null && <HistoriqueTaches lotId={lotId} />}
-          {/* Arno (21/10/2026) — les envois « Nouvelle location » (ADHOC & MONGA) de ce bien : une bande repliable, sous les tâches. */}
+          {/* ══ 🔴🔴 « SUIVIS ET HISTORIQUES » (Arno, 17/12/2026) — « les catégories s'accumulent… ça devient un bloc énorme qui commence à devenir
+              illisible » : UNE ligne repliable, juste sous « Non affectés », repliée à l'ouverture. Dedans : une ligne « Suivi <module> » par suivi
+              réellement utilisé (« Suivi Complément propriétaire » = l'ancienne bande « Complément propriétaire — mails et réponses », DÉPLACÉE), puis,
+              telles qu'elles étaient ici : « Historique des tâches » (LOT GESTION-HISTORIQUE-TACHES, 17/10/2026 : seulement s'il y a une tâche validée),
+              « Historique de gestion du bien », « Modifications de la fiche du bien ». Seulement pour un BIEN. */}
+          {personne === null && lotId !== null && <SuivisEtHistoriques lotId={lotId} />}
+          {/* Arno (21/10/2026) — les envois « Nouvelle location » (ADHOC & MONGA) de ce bien : une bande repliable (hors du bloc : sans conversation). */}
           {personne === null && lotId !== null && <HistoriqueEnvoisLocation lotId={lotId} />}
-          {/* 🔴 Arno (14/12/2026) — les mails du « Complément propriétaire » et les réponses du formulaire sécurisé de ce bien : une bande repliable. */}
-          {personne === null && lotId !== null && <HistoriqueComplements lotId={lotId} />}
           {/* Arno (21/10/2026) — les détachements / rattachements d'annexes de ce bien (journalisés sur les deux biens). */}
           {personne === null && lotId !== null && <HistoriqueAnnexes lotId={lotId} />}
-          {personne === null && lotId !== null && <HistoriqueStatut lotId={lotId} />}
-          {personne === null && lotId !== null && <HistoriqueEncart lotId={lotId} />}
           {/* 🔴 Arno (10/11/2026) — les tiers indépendants qu'une tâche (rattachée à ce seul bien) a ajoutés à ce bien. */}
           {personne === null && lotId !== null && <BandeTiersDuBien lotId={lotId} />}
 

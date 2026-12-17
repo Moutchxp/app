@@ -215,8 +215,11 @@ describe('🔴 le statut du bien sur sa fiche', () => {
   it('posé sur la fiche du bien (la même pour la Gestion et la Location), et dans son Historique', () => {
     const annuaire = readFileSync('app/(admin)/admin/(protected)/gestion/Annuaire.tsx', 'utf8');
     expect(annuaire).toMatch(/<StatutDuBien lotId=\{Number\(f\.id\)\} modifiable=\{gestes\.modifiable\}/);
+    // 🔴🔴 (Arno, 17/12/2026) l'« Historique de gestion du bien » est désormais DANS le bloc « Suivis et historiques » de la fiche (déplacé, rien de retiré)
     const histo = readFileSync('app/(admin)/admin/(protected)/gestion/HistoriqueDuBien.tsx', 'utf8');
-    expect(histo).toMatch(/<HistoriqueStatut lotId=\{lotId\} \/>/);
+    expect(histo).toMatch(/<SuivisEtHistoriques lotId=\{lotId\}/);
+    const bloc = readFileSync('app/(admin)/admin/(protected)/gestion/SuivisEtHistoriques.tsx', 'utf8');
+    expect(bloc).toMatch(/<HistoriqueStatut lotId=\{lotId\} \/>/);
   });
 
   it('🔴 404 — le dossier Drive : « à créer » + « Créer le dossier » ; « à déplacer » + « Déplacer maintenant » ; à sa place : dit sobrement', async () => {
