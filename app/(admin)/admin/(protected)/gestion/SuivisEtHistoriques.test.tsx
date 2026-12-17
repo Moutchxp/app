@@ -16,6 +16,11 @@ const rendus: string[] = [];
 vi.mock('./HistoriqueTaches', () => ({ HistoriqueTaches: ({ lotId }: { lotId: number }) => { rendus.push(`taches:${lotId}`); return createElement('div', { 'data-double': 'taches' }); } }));
 vi.mock('./StatutDuBien', () => ({ HistoriqueStatut: ({ lotId }: { lotId: number }) => { rendus.push(`statut:${lotId}`); return createElement('div', { 'data-double': 'statut' }); } }));
 vi.mock('./EditionEncart', () => ({ HistoriqueEncart: ({ lotId }: { lotId: number }) => { rendus.push(`encart:${lotId}`); return createElement('div', { 'data-double': 'encart' }); } }));
+const boites: Array<{ lotId: number; module: string; mail: unknown; onRelire: () => void }> = [];
+vi.mock('./BoiteDuSuivi', () => ({ BoiteDuSuivi: ({ lotId, s, mail, onRelire }: { lotId: number; s: { module: string; dossiers: { cle: string; intitule: string }[] }; mail: unknown; onRelire: () => void }) => {
+  boites.push({ lotId, module: s.module, mail, onRelire });
+  return createElement('div', { 'data-double': `boite-${s.module}` }, s.dossiers.map((d) => createElement('p', { key: d.cle, 'data-dossier-double': d.cle }, d.intitule)));
+} }));
 const surModifie: Array<() => void> = [];
 vi.mock('./HistoriqueComplements', () => ({
   CSS_HISTORIQUE_COMPLEMENTS: '.hdc-capsule-ecart{}',
@@ -28,7 +33,7 @@ const { SuivisEtHistoriques } = await import('./SuivisEtHistoriques');
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement; let root: Root;
-beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); rendus.length = 0; surModifie.length = 0; });
+beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); rendus.length = 0; surModifie.length = 0; boites.length = 0; });
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 
 const D = (cle: string, intitule: string, nombre: number, dernierLe: string) => ({ cle, intitule, mails: [], echanges: { fils: [1], nombre, dernierLe } });
@@ -38,9 +43,9 @@ const SUIVIS: SuiviDuBien[] = [
   { module: 'complement', titre: 'Suivi Complément propriétaire', mails: 3, dernierLe: '2026-12-12T09:00', dossiers: [], ecartsEnAttente: 2 },
   { module: 'taxe_fonciere', titre: 'Suivi Taxe foncière', mails: 2, dernierLe: '2026-10-03T14:00', dossiers: [D('77', 'Propriétaire : Marie _TEST', 2, '2026-10-03T14:00')] },
 ];
-const rendre = async (corps: unknown) => {
+const rendre = async (corps: unknown, props: Record<string, unknown> = {}) => {
   global.fetch = vi.fn(async () => ({ json: async () => corps }) as unknown as Response) as unknown as typeof fetch;
-  await act(async () => { root.render(createElement(SuivisEtHistoriques, { lotId: 77 })); });
+  await act(async () => { root.render(createElement(SuivisEtHistoriques, { lotId: 77, ...props })); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 };
 const bloc = () => container.querySelector('[data-suivis-historiques]')!;
@@ -77,12 +82,33 @@ describe('🔴 « Suivis et historiques » : une ligne repliable, REPLIÉE à l�
     expect(rendus).toEqual(['complement:77', 'taches:77', 'statut:77', 'encart:77']);
   });
 
-  it('une ligne de suivi dépliée : ses dossiers, distingués par leur intitulé, leur nombre de mails et leur dernier mail échangé', async () => {
+  it('une ligne de suivi dépliée : LA boîte mail du module pour ce bien (`BoiteDuSuivi`), ses dossiers dans l’ordre reçu ; sans droit d’envoi : `mail` nul', async () => {
     await rendre({ etat: 'ok', suivis: SUIVIS });
     ouvrir();
+    expect(boites).toEqual([]);
     act(() => (bloc().querySelector('[data-suivi-replier="assurance_locataire"]') as HTMLButtonElement).click());
-    const d = [...bloc().querySelectorAll('[data-suivi-module="assurance_locataire"] [data-suivi-dossier]')];
-    expect(d.map((x) => x.textContent)).toEqual(['Albert _TEST (locataire)4 mailsDernier mail échangé le 16/12/2026', 'Zoé _TEST (locataire)2 mailsDernier mail échangé le 02/11/2026']);
+    expect(boites.map((b) => [b.lotId, b.module, b.mail])).toEqual([[77, 'assurance_locataire', null]]);
+    const d = [...bloc().querySelectorAll('[data-suivi-module="assurance_locataire"] [data-dossier-double]')];
+    expect(d.map((x) => x.textContent)).toEqual(['Albert _TEST (locataire)', 'Zoé _TEST (locataire)']);
+  });
+
+  it('avec le droit d’envoi de la fiche : le MÊME calcul que les écrans de suivi (`mailVingtDuContexte`) ; un geste de mail est dit par la fiche et relit le bloc', async () => {
+    const redaction = { schemaPret: true, peutEnvoyer: true, adresseGestion: 'gestion@criterimmo.fr', signature: '' };
+    const onGesteMail = vi.fn();
+    await rendre({ etat: 'ok', suivis: SUIVIS }, { redaction, onGesteMail });
+    ouvrir();
+    act(() => (bloc().querySelector('[data-suivi-replier="taxe_fonciere"]') as HTMLButtonElement).click());
+    const m = boites[0].mail as { contexte: unknown; onGeste: (x: string, o?: unknown) => void };
+    expect(m.contexte).toBe(redaction);
+    await act(async () => { m.onGeste('Message envoyé.', { rechargerTout: true }); await Promise.resolve(); });
+    expect(onGesteMail).toHaveBeenCalledWith('Message envoyé.', { rechargerTout: true });
+    expect((global.fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBe(2);
+    // le compte sans droit d'envoi (ou base pas à jour) : rien d'écrivable, comme dans le module
+    act(() => root.unmount()); root = createRoot(container); boites.length = 0;
+    await rendre({ etat: 'ok', suivis: SUIVIS }, { redaction: { ...redaction, peutEnvoyer: false } });
+    ouvrir();
+    act(() => (bloc().querySelector('[data-suivi-replier="taxe_fonciere"]') as HTMLButtonElement).click());
+    expect(boites[0].mail).toBeNull();
   });
 
   it('une décision prise dans la ligne du Complément relit le bloc (son alerte repliée suit)', async () => {
@@ -114,8 +140,8 @@ describe('🔴 la place du bloc dans la fiche du bien, et RIEN DE RETIRÉ', () =
   it('juste sous les bandes (« Non affectés » en dernier), avant les bandes restées hors du bloc', () => {
     const i = (s: string) => histo.indexOf(s);
     expect(i('BANDES_SOUS_LES_ENCARTS.map')).toBeGreaterThan(0);
-    expect(i('<SuivisEtHistoriques lotId={lotId} />')).toBeGreaterThan(i('BANDES_SOUS_LES_ENCARTS.map'));
-    expect(i('<HistoriqueEnvoisLocation lotId={lotId} />')).toBeGreaterThan(i('<SuivisEtHistoriques lotId={lotId} />'));
+    expect(i('<SuivisEtHistoriques lotId={lotId} redaction={redaction} onGesteMail={onGesteMail} />')).toBeGreaterThan(i('BANDES_SOUS_LES_ENCARTS.map'));
+    expect(i('<HistoriqueEnvoisLocation lotId={lotId} />')).toBeGreaterThan(i('<SuivisEtHistoriques lotId={lotId}'));
     expect(i('<HistoriqueAnnexes lotId={lotId} />')).toBeGreaterThan(i('<HistoriqueEnvoisLocation lotId={lotId} />'));
     expect(i('<BandeTiersDuBien lotId={lotId} />')).toBeGreaterThan(i('<HistoriqueAnnexes lotId={lotId} />'));
   });

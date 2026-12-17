@@ -6,6 +6,9 @@ import { MOT_TEXTE_NON_GARDE, TITRE_BANDE_COMPLEMENTS, type LigneComplement } fr
 import { BOUTON_CONFIRMER_ECART, BOUTON_IGNORER_ECART, MOT_ECART_AGO, phraseDecision, phraseEcart } from '../../../../lib/location/complement/ecartAgo';
 import { API_COMPLEMENT } from '../location/complementFormulaire';
 import { BOUTON_ENVOYER_DECOMPTE } from '../../../../lib/location/complement/envoiDecompte';
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { gesteAvecReprise, libelleGesteMail } from '../location/SuiviComplements';
+import { GesteNonAboutiLigne, LigneAttenteGeste, useGesteAvecReprise } from '../location/GesteAvecReprise';
 import { CSS_HISTORIQUE_ENVOIS } from './HistoriqueEnvoisLocation';
 
 /**
@@ -55,7 +58,23 @@ export function HistoriqueComplements({ lotId, titre = TITRE_BANDE_COMPLEMENTS, 
   };
   const trancher = (demandeId: number, cle: string, decision: 'confirmer' | 'ignorer'): Promise<void> => poster({ action: 'ecart', demandeId, cle, decision });
   // 🔴🔴 (Arno, 15/12/2026) « dans l'historique du bien, bouton « Envoyer le décompte aux destinataires » » — le geste de l'écran Compléments
-  const envoyerDecompte = (demandeId: number): Promise<void> => poster({ action: 'envoi_decompte', demandeId });
+  // 🔴🔴 (Arno, 17/12/2026, « Suivis et historiques » : « même clé par geste, même reprise automatique » que le module) : comme `SuiviComplements` — une
+  //    clé NEUVE par clic, le même corps qui repart tant que le serveur n'est pas atteint (5 s, 15 s, 30 s, puis 30 s, 10 min), « Envoi en attente — il
+  //    partira automatiquement » ; dix minutes sans serveur : dit, l'administrateur prévenu, « Réessayer maintenant » rejoue la MÊME clé (jamais deux envois)
+  const g = useGesteAvecReprise();
+  const [dernierDecompte, setDernierDecompte] = useState<{ demandeId: number; cle: string } | null>(null);
+  const envoyerDecompte = async (demandeId: number, cleExistante: string | null = null): Promise<void> => {
+    setEnCours(true);
+    const cle = cleExistante ?? nouvelleCleGeste('complement-envoi_decompte');
+    setDernierDecompte({ demandeId, cle });
+    const r = await g.executer({ cle, libelle: libelleGesteMail('envoi_decompte', { id: demandeId, proprietaire: 'depuis la fiche du bien' }) },
+      (reprise) => gesteAvecReprise({ action: 'envoi_decompte', demandeId, cleIdempotence: cle }, false, reprise));
+    setEnCours(false);
+    // dix minutes sans serveur : la ligne « non abouti » le dit (avec « Réessayer maintenant », même clé) — pas deux fois le même message
+    setMotif(r.reprise === 'limite' ? null : r.motif);
+    setVersion((v) => v + 1);
+    onModifie?.();
+  };
 
   if (lignes === null || lignes.length === 0) return null;
   const enAttente = lignes.reduce((n, l) => n + (l.ecarts ?? []).filter((x) => x.decision === null).length, 0);
@@ -74,6 +93,9 @@ export function HistoriqueComplements({ lotId, titre = TITRE_BANDE_COMPLEMENTS, 
       {ouvert && (
         <>
           {motif !== null && <p className="cp-refus" role="alert" data-complement-refus>{motif}</p>}
+          {g.attente !== null && <LigneAttenteGeste attente={g.attente} onReessayer={g.reessayer} onArreter={g.arreter} />}
+          {g.nonAbouti !== null && dernierDecompte !== null && <GesteNonAboutiLigne x={g.nonAbouti}
+            onReessayer={() => { void envoyerDecompte(dernierDecompte.demandeId, dernierDecompte.cle); }} />}
           <ul className="hde-liste">
             {lignes.map((l) => <LigneDuComplement key={l.cle} l={l} enCours={enCours} onTrancher={(demandeId, cle, decision) => void trancher(demandeId, cle, decision)}
               onEnvoyerDecompte={(demandeId) => void envoyerDecompte(demandeId)} />)}

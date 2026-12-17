@@ -444,8 +444,10 @@ function SousCategorie({ s, groupes, ouvert, onBasculer, children }: { s: (typeo
  * (« Dates / copropriétés manquantes » comprise) — un seul code, pas de copie : le bouton « Envoyer un mail » (la Location : le lien vers la Gestion ;
  * sans droit d'envoi : inactif, dit pourquoi), les « Échanges (N) » de la sortie avec « Répondre », et le module d'écriture (`ModuleMailLigne`) déplié
  * dessous. `ouvertInitial` : la ligne visée par l'adresse (arrivée de la Location), module déplié une fois.
+ * 🔴🔴 (Arno, 17/12/2026) EXPORTÉ, tel quel : la ligne « Suivi 20 % à restituer » de la fiche du bien (Gestion › « Suivis et historiques ») monte LE MÊME
+ * code pour chaque dossier du bien, sous `GestesLigne` — même bouton, mêmes « Échanges », même module d'écriture, aucune copie.
  */
-function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean, suivreEnvoi = false) {
+export function useMailDeLaLigne(l: LigneVingtPourcent, ouvertInitial: boolean, suivreEnvoi = false) {
   const { mail, onRelire, onMailParti } = useContext(GestesLigne);
   // 🔴🔴 (Arno, 25/11/2026) « Envoyer un mail » : le module existant, déplié sous les coordonnées ; un nouveau clic (ou « Fermer ») le replie
   const [mailOuvert, setMailOuvert] = useState(ouvertInitial && mail != null);
@@ -595,8 +597,9 @@ export function PhraseEchanges({ e }: { e: EchangesVingt | null | undefined }) {
     </span>);
 }
 
-/** 🔴 (Arno, 24/11/2026, 23h16) les gestes d'une ligne qui sortent de l'écran : ouvrir la fiche Copropriété (puis tout relire). */
-const GestesLigne = createContext<{ onFiche: (c: { immeuble: string | null; lotId: number }) => void; mail?: MailVingt | null; mailInitial?: number | null;
+/** 🔴 (Arno, 24/11/2026, 23h16) les gestes d'une ligne qui sortent de l'écran : ouvrir la fiche Copropriété (puis tout relire).
+ *  🔴🔴 (17/12/2026) exporté pour la fiche du bien (« Suivis et historiques »), qui le fournit à `useMailDeLaLigne`. */
+export const GestesLigne = createContext<{ onFiche: (c: { immeuble: string | null; lotId: number }) => void; mail?: MailVingt | null; mailInitial?: number | null;
   /** 🔴 (23h52) la ligne visée par l'adresse l'a utilisé : il est oublié (et retiré de l'adresse) */ onMailInitialConsomme?: () => void; onRelire?: () => void;
   /** 🔴🔴 (Arno, 16/12/2026, 11h08) un mail vient d'être envoyé depuis une ligne de « Dates / copropriétés manquantes » (et le nombre de ses mails partis
    *  avant lui) : l'écran se relit jusqu'à ce qu'il compte */ onMailParti?: (sortieId: number, avant: number) => void }>({ onFiche: () => {} });

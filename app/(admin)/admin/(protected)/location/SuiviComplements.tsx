@@ -131,8 +131,10 @@ async function geste(corps: Record<string, unknown>, propre = false): Promise<st
 /**
  * 🔴🔴 (Arno, 17/12/2026) UN GESTE QUI ENVOIE UN MAIL (« Relancer maintenant », « Redemander », le décompte), avec sa clé dans `corps` : tant que le
  * serveur n'est pas atteint, le MÊME corps repart (5 s, 15 s, 30 s, puis 30 s, pendant 10 min) ; une réponse du serveur est dite comme avant.
+ * 🔴🔴 (Arno, 17/12/2026) EXPORTÉ, tel quel : « Envoyer le décompte aux destinataires » de la ligne « Suivi Complément propriétaire » (fiche du bien) — même
+ * clé par clic, même reprise que cet écran.
  */
-async function gesteAvecReprise(corps: Record<string, unknown>, propre: boolean, reprise: RepriseGeste): Promise<{ motif: string | null; reprise?: 'limite' | 'arret'; essais?: number }> {
+export async function gesteAvecReprise(corps: Record<string, unknown>, propre: boolean, reprise: RepriseGeste): Promise<{ motif: string | null; reprise?: 'limite' | 'arret'; essais?: number }> {
   const body = JSON.stringify(corps);
   // l'hôte des confirmations garde ses fenêtres (succès, refus) mais se tait sur une COUPURE : c'est la ligne « en attente » qui la dit (`reprise`)
   const headers: Record<string, string> = propre ? { ...ENTETES_CONFIRMATION_PROPRE } : { ...ENTETES_CONFIRMATION_REPRISE };
@@ -143,8 +145,8 @@ async function gesteAvecReprise(corps: Record<string, unknown>, propre: boolean,
 }
 /** Les gestes du suivi qui ENVOIENT un mail : ils portent une clé par clic et reprennent. Les autres (valider, rythme, arrêter, classer…) : comme avant. */
 const GESTES_MAIL: ReadonlySet<string> = new Set(['relancer', 'continuer', 'envoi_decompte']);
-/** De quoi il s'agissait, pour l'alerte à l'administrateur si le geste n'aboutit pas (jamais une adresse). PUR. */
-const libelleGesteMail = (action: string, d: Pick<DemandeSuivi, 'id' | 'proprietaire'>): string => (action === 'envoi_decompte'
+/** De quoi il s'agissait, pour l'alerte à l'administrateur si le geste n'aboutit pas (jamais une adresse). PUR. (Exporté le 17/12/2026 : la fiche du bien.) */
+export const libelleGesteMail =(action: string, d: Pick<DemandeSuivi, 'id' | 'proprietaire'>): string => (action === 'envoi_decompte'
   ? `Envoi du décompte de charges (demande de complément n° ${d.id}, ${d.proprietaire})`
   : action === 'continuer' ? `Redemande au propriétaire (demande de complément n° ${d.id}, ${d.proprietaire})`
     : `Relance de la demande de complément n° ${d.id} (${d.proprietaire})`);

@@ -3019,7 +3019,8 @@ export function HistoriqueDuBien({
               réellement utilisé (« Suivi Complément propriétaire » = l'ancienne bande « Complément propriétaire — mails et réponses », DÉPLACÉE), puis,
               telles qu'elles étaient ici : « Historique des tâches » (LOT GESTION-HISTORIQUE-TACHES, 17/10/2026 : seulement s'il y a une tâche validée),
               « Historique de gestion du bien », « Modifications de la fiche du bien ». Seulement pour un BIEN. */}
-          {personne === null && lotId !== null && <SuivisEtHistoriques lotId={lotId} />}
+          {/* 🔴🔴 (17/12/2026) une ligne « Suivi … » dépliée est LA boîte mail du module : on y écrit avec le contexte d'écriture de la fiche */}
+          {personne === null && lotId !== null && <SuivisEtHistoriques lotId={lotId} redaction={redaction} onGesteMail={onGesteMail} />}
           {/* Arno (21/10/2026) — les envois « Nouvelle location » (ADHOC & MONGA) de ce bien : une bande repliable (hors du bloc : sans conversation). */}
           {personne === null && lotId !== null && <HistoriqueEnvoisLocation lotId={lotId} />}
           {/* Arno (21/10/2026) — les détachements / rattachements d'annexes de ce bien (journalisés sur les deux biens). */}

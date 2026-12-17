@@ -141,8 +141,36 @@ describe('🔴🔴 (Arno, 15/12/2026) le décompte à envoyer, dans l’historiq
     }) as unknown as typeof fetch;
     await act(async () => { b.click(); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
-    expect(posts).toEqual([['/api/admin/location/complement', { action: 'envoi_decompte', demandeId: 78 }]]);
+    // 🔴🔴 (Arno, 17/12/2026) comme le module : une clé PAR CLIC dans le corps (le serveur ne refait jamais un geste dont il a la clé)
+    expect(posts).toEqual([['/api/admin/location/complement', { action: 'envoi_decompte', demandeId: 78, cleIdempotence: expect.stringMatching(/^complement-envoi_decompte-/) }]]);
     expect(container.querySelector('[data-complement-envoyer-decompte]')).toBeNull();
+  });
+  it('🔴🔴 (Arno, 17/12/2026, « même reprise automatique » que le module) le serveur pas atteint : « Envoi en attente — il partira automatiquement », le MÊME corps repart (même clé), puis la bande se relit', async () => {
+    vi.useFakeTimers();
+    try {
+      const posts: string[] = []; let coupe = true; const bloc = vi.fn();
+      global.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        if (init?.method === 'POST') { posts.push(String(init.body)); if (coupe) throw new TypeError('Failed to fetch'); return { json: async () => ({ etat: 'ok' }) } as unknown as Response; }
+        return { json: async () => ({ etat: 'ok', lignes: [coupe ? { ...REPONSE, decompteAEnvoyer: true } : REPONSE] }) } as unknown as Response;
+      }) as unknown as typeof fetch;
+      const calmer = async (): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(20); for (let i = 0; i < 6; i++) await Promise.resolve(); }); };
+      await act(async () => { root.render(createElement(HistoriqueComplements, { lotId: 781, onModifie: bloc })); });
+      await calmer();
+      await ouvrir();
+      await act(async () => { (container.querySelector('[data-complement-envoyer-decompte]') as HTMLButtonElement).click(); });
+      await calmer();
+      expect(posts).toHaveLength(1);
+      expect(container.querySelector('[data-geste-attente]')?.textContent).toContain('Envoi en attente — il partira automatiquement.');
+      // 5 s plus tard : le serveur est revenu — le MÊME corps (la même clé), une seule fois
+      coupe = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(5100); }); await calmer();
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toBe(posts[0]);
+      expect(container.querySelector('[data-geste-attente]')).toBeNull();
+      expect(container.querySelector('[data-complement-envoyer-decompte]')).toBeNull();
+      // le bloc « Suivis et historiques » est prévenu (son alerte repliée suit)
+      expect(bloc).toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
   });
   it('déjà parvenu à chacun (ou pas de décompte) : aucun bouton', async () => {
     await rendre({ etat: 'ok', lignes: [REPONSE] });
