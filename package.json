@@ -92,6 +92,7 @@
     "adresses:doublons": "tsx --conditions=react-server --env-file=.env app/scripts/adresses-doublons.ts",
     "permis:banatic-poser-94": "tsx app/scripts/banatic-poser-94.ts",
     "drive:autoriser": "tsx app/scripts/drive-autoriser.ts",
+    "drive:verifier": "tsx app/scripts/drive-verifier-jeton.ts",
     "alertes:envoyer": "tsx app/scripts/envoyer-alerte.ts",
     "veille:run": "tsx app/scripts/veille-run.ts",
     "veille:reextraire-liens": "tsx app/scripts/reextraire-liens.ts",
