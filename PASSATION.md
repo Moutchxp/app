@@ -42,7 +42,8 @@ du 17/12, le lien du « Complément propriétaire » sans durée de vie et ferm�
 puis, le même soir, les décisions d'Arno sur ce lien : liens des relances ouverts (migration 575), lien masqué dans la copie gardée, téléphone remis,
 deux itests alignés (recette) — § 3 et § 6 ; puis à 21h04, la relève avant/après « Mail coupé », d'après les journaux de production (lecture
 seule) — § 3 et § 6 ; puis, le même soir, la fiche du bien (Gestion) : le bloc « Suivis et historiques » — une ligne « Suivi … » par suivi utilisé,
-avec la boîte mail de son module, puis les tâches, la gestion du bien et les modifications de la fiche (recette, aucune migration) — § 2, § 3 et § 6.
+avec la boîte mail de son module, puis les tâches, la gestion du bien et les modifications de la fiche (recette, aucune migration) — § 2, § 3 et § 6 ;
+puis la décision d'Arno : les trois bandes restées sous le bloc y entrent, plus aucune bande hors de lui (recette) — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -2835,7 +2836,8 @@ copie en base ; répondre / écrire comme depuis le module) ; ④ rien d'autre n
 - **À dire à Arno** :
   - **Trois bandes restent SOUS le bloc, à leur place** (non nommées dans la demande, et sans conversation de module) : « Envois ADHOC & MONGA » et « Mails
     de préavis, pré-visite et sortie » (`HistoriqueEnvoisLocation`), l'historique des annexes, les tiers indépendants ajoutés par une tâche. Les faire
-    entrer dans le bloc (comme historiques) est une décision d'Arno — rien n'est déplacé sans son accord pour CET élément ;
+    entrer dans le bloc (comme historiques) est une décision d'Arno — rien n'est déplacé sans son accord pour CET élément. → **DÉCIDÉ par Arno le
+    17/12 au soir : elles y entrent** (§ 3, « 17/12/2026 (soir, 5) », `a3cb5a47`) ;
   - l'alerte « date d'AGO modifiée » du Complément (visible même repliée, 15/12) reste visible : sur la ligne « Suivis et historiques » repliée ;
   - la fiche lit les mêmes données que le module : en RECETTE, un envoi simulé (« recette-… ») ne compte ni dans le module ni dans la fiche ; une ligne
     « Suivi … » n'apparaît qu'après un mail réellement parti (ou reçu dans sa conversation) ;
@@ -2854,6 +2856,32 @@ copie en base ; répondre / écrire comme depuis le module) ; ④ rien d'autre n
 - **Contrôles** : `npm test` ENTIER vert avant chaque commit — au dernier, **2 277 fichiers, 32 768 tests, 21 ignorés** (126 s, `tsc` compris) ; golden
   **11/11** (`pipeline.itest.ts`) ; itest nommé `suivisDuBien.itest.ts` **6/6** ; `npm run verif:build` ✅ (Turbopack 54 s, webpack 78 s, migrations rejouées
   10 s ; `.captures/verif-build/2026-12-17-2304-*`) ; preuve de construction `/admin/login` 200 sans erreur. Mac éveillé (`caffeinate`), sur secteur.
+
+### 17/12/2026 (soir, 5) — Décision d'Arno : les trois bandes restées sous le bloc entrent dans « Suivis et historiques » (recette uniquement, FAIT — aucune migration)
+
+Arno : « tous les blocs/catégories en dessous de Non affectés ». Demande : « Envois ADHOC & MONGA / Mails de préavis, pré-visite et sortie », « Historique
+des annexes », « Tiers ajoutés par une tâche » entrent dans « Suivis et historiques » ; une fois déplié : les lignes « Suivi … » d'abord (du plus récemment
+actif au plus ancien), puis Historique des tâches, Historique de gestion du bien, Modifications de la fiche du bien, puis ces trois bandes dans leur ordre
+actuel ; rien sous le bloc ne doit rester hors de lui ; déplacées, rien de retiré.
+
+- **Commit** (hash recopié de `git log`) : **`a3cb5a47` feat(gestion): Range toutes les bandes de la fiche dans le bloc des suivis** —
+  `SuivisEtHistoriques.tsx` rend, après `HistoriqueEncart`, `HistoriqueEnvoisLocation` (ses deux bandes : « Envois ADHOC & MONGA », « Mails de préavis,
+  pré-visite et sortie »), `HistoriqueAnnexes`, `BandeTiersDuBien` — les MÊMES composants, leur contenu et leurs gestes inchangés (trois bandes en lecture,
+  sans alerte visible repliées, sans rôle dans le glisser des contacts : vérifié avant de les ranger dans un bloc replié) ; `HistoriqueDuBien.tsx` ne
+  rend plus aucune bande d'historique pour un BIEN ; la fiche d'un LOCATAIRE ou d'un PROPRIÉTAIRE garde ses mails Location à leur place.
+- **Ce qui reste sous le bloc** : aucune bande. Seuls les messages de la section des contacts (« Aucune personne à lister pour ces réglages. », le mot
+  d'après-dépôt « X → Locataire · Annuler », un refus de déplacement, le formulaire de création d'un contact) : ce ne sont pas des blocs ni des
+  catégories, mais les retours des bandes de contacts — les ranger dans un bloc replié les cacherait.
+- **Remarqué, non corrigé (antérieur au lot)** : dans « Mails de préavis, pré-visite et sortie », une ligne de sorte `digicode_gestion` affiche ce nom
+  technique (le libellé manque dans `LIBELLE_AVIS`, `HistoriqueEnvoisLocation.tsx`).
+- **Vérification à l'écran** (`.captures/suivis-historiques/ecran-bandes.mjs`, sortie `ecran-bandes.sortie.txt`, captures `A7-*`, `C1-*`) : **20 contrôles
+  OK**, 0 KO, aucune écriture, aucune erreur de console. Bien d'essai 854, 1 280 et 390 px, clair et sombre : le bloc replié juste sous « Non affectés »,
+  AUCUNE bande après lui ; déplié : « Suivi Entretiens », « Suivi Assurance locataire », « Suivi Taxe foncière », puis l'« Historique de gestion du
+  bien » ; 390 px sans débordement. En plus, en lecture, le bien _TEST 449 « 7 rue _TEST Digicode » : « Mails de préavis, pré-visite et sortie (46) »
+  DANS le bloc, après l'historique de gestion, et ses 46 lignes se déplient comme avant.
+- **Contrôles** : `npm test` ENTIER vert — **2 277 fichiers, 32 768 tests, 21 ignorés** (127 s, `tsc` compris) ; golden **11/11** ; `npm run verif:build` ✅
+  (Turbopack 53 s, webpack 78 s, migrations rejouées 9 s ; `.captures/verif-build/2026-12-17-2324-*`) ; preuve de construction `/admin/login` 200 sans
+  erreur. Mac éveillé (`caffeinate`), sur secteur.
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -3222,6 +3250,13 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 ---
 
 ## 6. État courant & prochaine action
+
+### Dépôt (17/12/2026, soir, 5)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`a3cb5a47`** (les trois bandes dans « Suivis et historiques », § 3,
+  « 17/12/2026 (soir, 5) ») — après le lot « Suivis et historiques » et sa passation `7383c0bc`. `origin/main` = **`7312700d`** : **18 commits en avance,
+  NON poussés**. Aucune migration : 574 et 575 en recette seulement, production à la 573, **prochain numéro libre : 576**.
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
 
 ### Dépôt (17/12/2026, soir, 4)
 
@@ -3914,11 +3949,11 @@ Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en pr
 
 ### Prochaine action immédiate
 
-- **🔴 La fiche du bien : « Suivis et historiques » (17/12, soir, 4 — § 3) : en recette seulement, 3 commits non poussés (`a3de8f72`, `e9631e6d`,
-  `4c3e5111`), AUCUNE migration.** À Arno : ① regarder la fiche du bien d'essai 854 « 1 rue _TEST Suivis et historiques » (Gestion › annuaire) et les
-  captures `.captures/suivis-historiques/` ; ② décider si les trois bandes restées SOUS le bloc (envois ADHOC & MONGA / mails de préavis, pré-visite et
-  sortie ; historique des annexes ; tiers ajoutés par une tâche) doivent y entrer ; ③ part en production avec le reste, sans geste de plus (aucune
-  migration, aucun réglage).
+- **🔴 La fiche du bien : « Suivis et historiques » (17/12, soir, 4 et 5 — § 3) : en recette seulement, 4 commits non poussés (`a3de8f72`, `e9631e6d`,
+  `4c3e5111`, `a3cb5a47`), AUCUNE migration.** Les trois bandes qui restaient sous le bloc y sont entrées (décision d'Arno, « tous les blocs/catégories en
+  dessous de Non affectés ») : plus aucune bande hors du bloc. À Arno : ① regarder la fiche du bien d'essai 854 « 1 rue _TEST Suivis et historiques »
+  (Gestion › annuaire) et les captures `.captures/suivis-historiques/` ; ② part en production avec le reste, sans geste de plus (aucune migration, aucun
+  réglage) ; ③ à décider s'il le veut : le libellé manquant `digicode_gestion` des « Mails de préavis, pré-visite et sortie » (antérieur, non corrigé).
 - **🔴 Le lien du « Complément propriétaire » (17/12, soir et soir 2 — § 3) : en recette seulement, migrations 574 ET 575, non poussés** (`f7f6d018` →
   `22feb12d` et sa passation `237ab64b` ; puis les décisions d'Arno : `4e5c37fe` → `b1e03ef4` et leur passation `eafddb38`). Les trois questions du lot du
   soir sont RÉPONDUES par Arno et appliquées (liens des relances ouverts, lien masqué dans la copie gardée, téléphone remis — § 3, « 17/12/2026 (soir,
