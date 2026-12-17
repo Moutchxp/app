@@ -2501,6 +2501,67 @@ Message de commit citant « je préfère avoir des petits trous sur les relèves
   production de `6b7a92f9` à `117d015f` (570 à 573) ; un essai sur un vrai iPhone d'un geste coupé (couper le Wi-Fi juste après « Confirmer et envoyer » : la
   ligne d'attente, puis l'envoi au retour du réseau).
 
+### 17/12/2026 (matin, 2) — LOT « Jeton Drive affiché par pgrep -fl : cause, garde, empreinte et procédure » (recette uniquement, FAIT — la rotation du jeton reste À FAIRE PAR ARNO)
+
+Demande d'Arno (17/12, matin) après l'incident consigné dans la section précédente : ① identifier le processus en cause sans réafficher la
+valeur ; ② corriger la cause — aucun secret en argument de ligne de commande, nulle part — et chercher les cas semblables ; ③ dire si le jeton de
+la recette est celui de la production (empreintes sha256/8) ; ④ préparer la marche à suivre dans `.captures/drive-jeton/PROCEDURE.md`. Rien n'a
+été révoqué ni remplacé. **Interdits désormais : `pgrep -fl`, `ps aux`, `ps -ef` sans masquage.**
+- **① Le processus en cause : `next-server (v16.4.6)`**, le serveur de développement Next.js de la recette (`npm run recette` → `scripts/recette.sh`
+  → `next dev`, pid 29973 ce matin-là ; Arno le lance depuis le Terminal). **Le jeton ne lui est passé en argument nulle part** : il vient du
+  `.env` que Next charge, dans son ENVIRONNEMENT. La cause, **prouvée avec un environnement vidé (`env -i`, valeurs fictives)** : sur macOS,
+  `pgrep -f` combiné à `-l` affiche, après le titre d'un processus Node qui a changé son `process.title`
+  (`node_modules/next/dist/server/lib/start-server.js:177` ; `npm run …` fait pareil), les PREMIÈRES variables de son environnement comme si
+  c'étaient des arguments (autant que d'arguments d'origine moins un : une pour `next-server`, trois pour `npm run recette`) ; `ps aux`, `ps -ef`,
+  `ps -o command`, `ps -E` n'affichent que le titre (mais la ligne de commande de tous les autres processus). Relu dans les journaux de session
+  de l'agent par extraction des NOMS seuls : **une seule variable affichée, `GOOGLE_DRIVE_REFRESH_TOKEN`**, le 17/12 à 5 h 34 (session
+  `ed1574ed…`, `--- processus next dev ?`) et déjà le **13/11/2026** (session `7168a4fc…`, passé inaperçu). Ces deux journaux
+  (`~/.claude/projects/-Users-macbookprom4arnaud-sansvisavis-app/{ed1574ed-0db4-43a8-affd-5155fc1c6000,7168a4fc-f416-4e35-b0b1-c4e54e00b696}.jsonl`)
+  portent encore la valeur : à purger après la révocation (sur accord d'Arno). Aucun processus vivant ne la porte plus en argument.
+  **`0e5d689b` fix(ops): Refuse pgrep -fl et liste les processus sans afficher un secret** : `scripts/processus-sans-secrets.sh` (pid, ppid, durée,
+  nom ; `--args` MASQUÉ ; `--port N` par lsof ; `--masquer` en filtre — jamais `pgrep -fl` ni `ps -E`), `scripts/garde-processus.mts` (hook
+  PreToolUse Bash : refuse `pgrep -fl`/`-lf`, `ps aux`, `ps -ef`, `ps -E`, `ps -O`, `ps -o command`, `ps` nu ; laisse `pgrep -f`, `pgrep -l`,
+  `ps -o` colonnes sûres, `ps -c`, et tout ce qui passe par le listeur), la règle dans `AGENTS.md`, épreuves
+  `app/lib/ops/processusSansSecrets.test.ts`. ⚠️ **Le branchement du hook et les 4 règles `deny` dans `.claude/settings.local.json` sont à
+  faire par Arno** : l'outil Edit de l'agent est REFUSÉ sur ce fichier (protection de Claude Code) — l'extrait à coller est dans l'annexe de
+  `PROCEDURE.md` ; tant qu'il n'est pas collé, seule la règle écrite (AGENTS.md, mémoire) tient.
+- **② Inventaire « secret en argument » du dépôt** (scripts, `package.json`, `deploy/`, `db/import`, `app/scripts`, outillage `.claude/skills`,
+  et `.captures/`) : aucun `--token`/`--password`, aucun `cross-env`, aucun `curl -u`, aucun `sshpass`, aucun secret développé dans un `ssh`.
+  **La seule forme trouvée : `psql "$DATABASE_URL"`** — l'URL de connexion, qui PEUT porter un mot de passe, en argument de psql (lisible par
+  `ps` le temps de la requête). Sur le Mac l'URL n'en a pas (aucune exposition réelle) ; en production, inconnu depuis le Mac.
+  **`0ad3cebc` fix(scripts): Ne passe plus l'URL de base avec son mot de passe en argument de psql** : `scripts/psql-sans-secret.sh`
+  (`psql_sans_secret URL …` : PGPASSWORD + URL sans mot de passe, bash 3.2 et 5), `scripts/recette.sh` l'emploie (3 appels),
+  `app/lib/garde/secretsEnArgument.guard.test.ts` (le garde, fichiers suivis par git, 6 motifs, textes d'aide `console.error` ignorés),
+  `app/lib/ops/recetteScript.test.ts` (l'aide, puis le VRAI recette.sh dans un faux dépôt : faux .env fictif, faux psql qui note arguments et
+  environnement, faux next). **Non corrigé, à décider par Arno** : `deploy/maj/serveur.sh` (3 `psql "$DATABASE_URL"`, exception nommée et
+  comptée dans le garde : script de mise en production, à éprouver sur le serveur avant d'être changé) ; les scripts `.captures/maj/*.sh` et
+  `.captures/*/…-prod.sh` qui font `psql "$DATABASE_URL"` DANS la commande ssh (expansion sur le serveur, exposition côté serveur seulement, et
+  seulement si l'URL de production a un mot de passe — les plus récents passent par `sudo -u postgres psql`, sans secret) ; les 10 textes d'aide
+  `psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f …` imprimés par des scripts (`console.error`), du texte pour l'opérateur, pas une commande.
+- **③ Empreintes (jamais une valeur)** — recette (`.env` du Mac, 17/12 8 h 40) : `GOOGLE_DRIVE_REFRESH_TOKEN` sha256/8 = **`b156b8aa`**
+  (103 caractères) ; `GOOGLE_DRIVE_CLIENT_ID` `4346b4c4` ; `GOOGLE_DRIVE_CLIENT_SECRET` `c20ae422`. **Production : à lancer par Arno**,
+  `bash .captures/drive-jeton/2-empreinte-production.sh` (une commande ssh lecture seule, éprouvée en local sans ssh sur un faux .env ; sortie
+  dans `.captures/drive-jeton/empreinte-production-<date>.txt`). Même empreinte = même jeton des deux côtés. **`9e8d22fe` feat(ops): Calcule
+  l'empreinte d'une variable du .env sans jamais l'afficher** : `scripts/empreinte-variable.sh NOM [fichier]` (POSIX, shasum ou sha256sum,
+  normalisation dotenv), épreuves `app/lib/ops/empreinteVariable.test.ts`.
+- **④ `.captures/drive-jeton/PROCEDURE.md`** (français simple, 7 étapes + annexe) : empreintes avant, nouveau jeton par `npm run drive:autoriser`
+  dans le Terminal d'ARNO (jamais l'agent), remplacement en recette (`.env`, `chmod 600`, relance) puis en production (`shared/.env`,
+  `systemctl restart svav-next` ; la veille relit le .env à chaque passage ; gestion-continu n'utilise pas ce jeton), vérification, puis seulement
+  révocation de l'ancien par `3-revoquer-ancien-jeton.sh` (lit l'ancien jeton dans un fichier à 600, refuse le jeton en service, `--essai`, ne
+  révoque QUE lui — « Supprimer l'accès » côté compte Google révoquerait aussi le nouveau), nettoyage. **`bdddff51` feat(permis): Vérifie le
+  jeton Drive sans l'afficher (npm run drive:verifier)** : `app/lib/permis/driveVerifierJeton.ts` (pur, fetch injecté) + CLI
+  `app/scripts/drive-verifier-jeton.ts` — OK/KO, motif, empreinte du jeton vérifié ; en production il n'arrive qu'avec la prochaine mise en
+  production. Scripts du dossier : `1-empreinte-recette.sh`, `2-empreinte-production.sh` (ARNO), `3-revoquer-ancien-jeton.sh` (ARNO), tous
+  éprouvés en local sur des fichiers fictifs (essai, refus, forme invalide), aucun ssh, aucun appel à Google.
+- **Contrôles** : `npm test` ENTIER vert (**2 266 fichiers, 32 681 tests, 21 ignorés** ; `.captures/drive-jeton/npm-test-2026-12-17-0841.log`) ;
+  golden **11/11** sur la base du `.env` ; ESLint 0 erreur sur les 8 fichiers TS touchés ; `bash -n`/`sh -n` des scripts ; `npm run verif:build` ✅
+  (Turbopack 54 s, webpack 79 s, migrations rejouées sur base vide 10 s ; `.captures/verif-build/2026-12-17-0844-*.log`).
+- **Choix à connaître / reste à Arno** : brancher le hook (annexe de PROCEDURE.md) ; lancer `2-empreinte-production.sh` et comparer à `b156b8aa` ;
+  dérouler PROCEDURE.md (la rotation) ; décider de `deploy/maj/serveur.sh` et des scripts `.captures/maj` (passer par `psql_sans_secret`, ou par
+  `sudo -u postgres psql` sans mot de passe) ; `app/scripts/drive-autoriser.ts` imprime toujours le nouveau jeton en clair dans le terminal
+  (proposition, non faite : l'écrire dans un fichier à 600 et n'afficher que l'empreinte) ; purger les deux journaux de session après la
+  révocation ; `chmod 600 .env` sur le Mac (lisible par tous aujourd'hui).
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -3528,8 +3589,14 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
 - **🔴 La clé par geste pour TOUS les autres mails (17/12, matin, `2a3ababa` → `117d015f`) : en recette seulement**, AUCUNE migration nouvelle (la 573
   est réutilisée ; prochain numéro libre toujours 574) ; à mettre en production avec 570-573 quand Arno le décidera (les scripts
   `.captures/migrations-570-573/` sont inchangés). L'inventaire des gestes couverts et des non couverts (avec leur raison), les contrôles et les 13
-  captures de la coupure simulée : la section « 17/12/2026 (matin) ». ⚠️ À décider par Arno : la rotation de `GOOGLE_DRIVE_REFRESH_TOKEN` (l'incident
-  est consigné dans cette section).
+  captures de la coupure simulée : la section « 17/12/2026 (matin) ».
+- **🔴 Le jeton Drive affiché par `pgrep -fl` (17/12, matin, 2 — `0e5d689b` → `bdddff51`) : en recette seulement, aucune migration.** Cause
+  établie et prouvée (section « 17/12/2026 (matin, 2) ») ; listeur sûr, garde hook, aide psql, empreinte, `npm run drive:verifier`, PROCEDURE.
+  **À faire par Arno, dans l'ordre** : ① coller le hook et les 4 règles `deny` dans `.claude/settings.local.json` (annexe de
+  `.captures/drive-jeton/PROCEDURE.md` — l'agent n'a pas le droit d'écrire ce fichier) ; ② `bash .captures/drive-jeton/2-empreinte-production.sh`
+  (Terminal de macOS, lecture seule) et comparer à l'empreinte de la recette `b156b8aa` ; ③ dérouler PROCEDURE.md : nouveau jeton, recette,
+  production, vérification, puis seulement révocation de l'ancien (`3-revoquer-ancien-jeton.sh`). Interdits désormais : `pgrep -fl`, `ps aux`,
+  `ps -ef` sans masquage → `scripts/processus-sans-secrets.sh`.
 - **Le contrôle des annexes en production (16/12, 11h50)** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
   `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/maj/0-annexes-en-logement-lecture-seule.sh` ; la sortie se range à côté du script. Elle confirme
   la cause sur le 549 (catégories, liens d'annexe, journal) et liste les données mal classées : s'il y en a, préparer le script de correction rejouable
