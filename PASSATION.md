@@ -2339,7 +2339,7 @@ Décision d'Arno (17/12, après le lot précédent, dont le « Choix à connaît
 d'idempotence que le composeur. Ils reprennent alors automatiquement comme le composeur (5 s, 15 s, 30 s, puis toutes les 30 s pendant 10 min,
 « Envoi en attente — il partira automatiquement », « Réessayer maintenant »). Un nouveau clic volontaire = une nouvelle clé. » Message de commit citant
 « je préfère avoir des petits trous sur les relèves que sur les envois mails ». Rien poussé, rien en production.
-- **FAIT (17/12, 01h40) — trois commits, un par point, PASSATION à part (hash recopiés de `git log`) :**
+- **FAIT (17/12, 01h55) — quatre commits (un par point, plus le correctif vu à l'écran), PASSATION à part (hash recopiés de `git log`) :**
   - **`b26b481e` feat(gestion): Garde les gestes de mail par clé** (le serveur) : **migration 573** `gestion_geste_idempotent` (clé primaire
     `cle_idempotence` 8-100 caractères, `action`, auteur, `cree_le`, `fini_le`, `statut`, `reponse` jsonb ; additive, appliquée sur **svav_recette** après
     `current_database()`, deux passes ; NON inscrite au registre de la recette, comme 570-572). Module PUR `gesteIdempotent.ts` (`cleGesteRecue` — la règle
@@ -2376,8 +2376,16 @@ d'idempotence que le composeur. Ils reprennent alors automatiquement comme le co
     dans une fonction passée dans un objet de props est tenue pour lue au rendu). Épreuves : `SelecteurComplement.reprise.test.tsx`,
     `SuiviComplements.reprise.test.tsx` (relancer, refus, arrêt, dix minutes, décompte, un geste sans mail ne reprend pas) ; les tests existants : les corps
     attendus portent la clé (seule retouche).
-- **Contrôles** : `npm test` ENTIER vert (tsc + vitest : **2 246 fichiers, 32 582 tests, 21 ignorés**) ; `npm run verif:build` ✅ (Turbopack 54 s, webpack
-  79 s, migrations rejouées sur base vide 12 s — la 573 comprise ; `.captures/verif-build/2026-12-17-0136-*.log`) ; golden **11/11** sur la base du `.env` ;
+  - **`e2389da0` feat(location): Tait l'hôte pendant une reprise** — VU À L'ÉCRAN (les premières captures) : sur l'écran Compléments, la fenêtre de l'hôte des
+    confirmations « La modification n'a pas été enregistrée… vous pouvez réessayer » s'ouvrait à la première coupure et recouvrait la ligne « en attente » —
+    le contraire de ce qui se passait. Un écran qui reprend lui-même le dit par l'en-tête `x-svav-confirmation: reprise` (`ENTETES_CONFIRMATION_REPRISE`,
+    `confirmationEnregistrement.ts`) : l'hôte GARDE ses fenêtres de succès (« ✓ Modification enregistrée ») et de refus, et se tait seulement sur une coupure
+    (`coupureRepriseParLEcran` : fetch jeté, 502 / 503 / 504 sans notre JSON — la définition de la reprise du composeur). Posé par « Relancer maintenant »,
+    « Redemander », le décompte et la demande de complément ; `propre` reste pour les validations discrètes ; la relance d'invitation était déjà `propre`.
+    Épreuves : `confirmationEnregistrement.test.ts`, `ConfirmationsEnregistrement.test.tsx` (le vrai hôte : muet et 503 frontal → aucune fenêtre ; réponse →
+    vert / rouge comme avant), les en-têtes vérifiés dans les tests des écrans. Rien d'autre n'est retiré, masqué ni conditionné.
+- **Contrôles** : `npm test` ENTIER vert (tsc + vitest : **2 246 fichiers, 32 586 tests, 21 ignorés**) ; `npm run verif:build` ✅ (Turbopack 54 s, webpack
+  80 s, migrations rejouées sur base vide 12 s — la 573 comprise ; `.captures/verif-build/2026-12-17-0152-*.log`) ; golden **11/11** sur la base du `.env` ;
   itest de la garde 5/5 sur svav_recette (annulé) ; ESLint : aucune erreur nouvelle (SuiviComplements : le seul avertissement `ETATS` est celui de HEAD).
   ⚠️ La garde `destinataireEnDur.guard.test.ts` a rougi une fois : une épreuve citait le nom du destinataire interdit — remplacé par « _TEST Comptable ».
 - **Écran (recette :3000, Chrome sans fenêtre, coupure SIMULÉE par le navigateur : `Fetch.failRequest` sur le POST du geste, réponse « ok » simulée au
@@ -2387,8 +2395,9 @@ d'idempotence que le composeur. Ils reprennent alors automatiquement comme le co
   `geste-coupure-390-relance-attente-1/-relance-renvoyee/-complement-relance-attente/-complement-decompte-attente/-complement-apres`). Constaté : 13
   tentatives, une clé par clic, la même à chaque tentative (3 pour la relance à 1 280 : coupure, coupure 5 s plus tard, réussite) ; « Relance en attente —
   il partira automatiquement. Le serveur n'a pas répondu (essai 1, depuis 01h32) ; nouvelle tentative dans 5 s… » ; les boutons de la fenêtre inactifs
-  pendant la reprise ; « ✓ Invitation renvoyée » ; sur l'écran Compléments « Relancer maintenant » inactif pendant la reprise, puis la liste relue ; le
-  décompte pareil ; 390 px sans débordement (thème sombre du compte). Seules erreurs de console : les `ERR_CONNECTION_REFUSED` des coupures simulées.
+  pendant la reprise ; « ✓ Invitation renvoyée » ; sur l'écran Compléments « Relancer maintenant » inactif pendant la reprise, la ligne d'attente seule
+  (plus de fenêtre de l'hôte par-dessus depuis `e2389da0`), puis la liste relue et « ✓ Modification enregistrée » ; le décompte pareil ; 390 px sans
+  débordement (thème sombre du compte). Seules erreurs de console : les `ERR_CONNECTION_REFUSED` des coupures simulées.
 - **`.captures/migrations-570-572/` → `.captures/migrations-570-573/`** (copier-prod, epreuve pour 570+571+572+573 — 4 colonnes sur les tables d'avant,
   1 index, + la table neuve `gestion_geste_idempotent` vide avec sa clé primaire, ses 3 contrôles et ses 2 index, + 4 au registre —, effacer-copie-prod) :
   à lancer par Arno avant la mise en production (production à 569 ; 570 à 573 partent ensemble). **Prochain numéro libre : 574.**
@@ -2400,7 +2409,7 @@ d'idempotence que le composeur. Ils reprennent alors automatiquement comme le co
   collègues, mails aux locataires), annuler un rendez-vous, l'avis aux contacts, les mails de la nouvelle location, ceux du préavis et de la sortie des
   locataires, l'invitation d'un compte et la réinitialisation de mot de passe, le compromis « Mon espace » ; l'alerte du 20 % est automatique (pas un clic).
 - **Reste à Arno** : les scripts 570-573 (copier-prod, epreuve, effacer) avant la mise en production ; puis la mise en production de `6b7a92f9` à
-  `a6a038c6` (570 à 573) ; et ce qui restait du lot précédent (`2-envois-historique-lecture-seule.sh`, section D4, la ligne avant/après Mail coupé).
+  `e2389da0` (570 à 573) ; et ce qui restait du lot précédent (`2-envois-historique-lecture-seule.sh`, section D4, la ligne avant/après Mail coupé).
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
