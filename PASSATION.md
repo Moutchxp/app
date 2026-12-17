@@ -36,7 +36,8 @@
 > réponse : le décompte, qui ne manque jamais sur la fiche, passait pour obtenu) et corrigée en recette — `4fc4412b`, `9d085023` (migration 563) — § 3 et § 6 ;
 > puis le 15/12, les lots de la journée en recette (§ 3), et à 20h39 la MISE EN PRODUCTION de `1811a7c0` (migrations 561 à 569, lancée par Arno) —
 > § 5.6 et § 6 ; puis à 22h41, la fiche du bien : les compléments du propriétaire dans le bloc « Caractéristiques » (Location et Gestion, recette) —
-> § 3 et § 6.
+> § 3 et § 6 ; puis les 16 et 17/12, les lots consignés au § 3 (compléments, cadre du 20 %, annexes, champs à 16 px, relève et envois, clé par geste,
+> jeton Drive) ; puis le 17/12 à 10h42, la MISE EN PRODUCTION de `11f4a57e` (migrations 570 à 573, lancée par Arno) — § 5.6 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -2904,7 +2905,8 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 - 07/12 : `53e1db9d` (migration 554) — `docs/MISE_EN_PROD_2026-12-07.md`.
 - 13/12 : `a9031490` (aucune migration).
 - 14/12 : `5f96cfc8` (migrations 555 à 560, les 76 commits depuis `a9031490`).
-- 15/12 : **`1811a7c0`** (migrations 561 à 569, les 40 commits depuis `5f96cfc8`) : **dernière mise en production** — § 6, « Production ».
+- 15/12 : `1811a7c0` (migrations 561 à 569, les 40 commits depuis `5f96cfc8`) — `git show 11f4a57e:PASSATION.md`, § 6, « Production ».
+- 17/12 : **`11f4a57e`** (migrations 570 à 573, les 75 commits depuis `1811a7c0`, 10h42) : **dernière mise en production** — § 6, « Production ».
 - Les lignes qui suivent datent du 05/12 et n'ont pas été relues depuis : ce qui en a été fait le 06/12 et le 07/12 se lit dans
   les deux documents ci-dessus.
 - Au 05/12, GitHub avait reçu jusqu'à `0e5f49a7`, avec les migrations 541-551.
@@ -2986,86 +2988,87 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
     choisi et tombait trois étapes plus loin (« élément absent »). Remède : pour un bouton d'état ou d'envoi, le clic du DOM (`.click()`), puis
     VÉRIFIER l'état (`aria-pressed="true"`, envoi compté) avant de continuer ; et attendre la fin des lectures tardives de la page (la fiche du
     propriétaire rattaché) avant de saisir.
+27. **En SQL, un booléen concaténé à du texte s'écrit `true` / `false`, jamais `t` / `f`** (17/12 : `'table_573=' || (to_regclass(…) IS NOT NULL)` rend
+    `table_573=true` ; le `t` n'est que l'affichage psql d'une colonne booléenne). `5-verifier.sh` attendait `t` et a rendu « ÉTAPE E EN ÉCHEC » à tort
+    sur une production saine (un seul KO, 181 OK). Le banc ne l'avait pas vu : sa réponse fabriquée portait le même `t`. Remède : une réponse fabriquée
+    se tire d'une VRAIE sortie de psql (la recette, ou une requête équivalente), jamais d'une sortie imaginée ; et un contrôle de présence s'écrit de
+    préférence `CASE WHEN … THEN 'oui' ELSE 'non' END`, sans dépendre du rendu d'un type.
 
 ---
 
 ## 6. État courant & prochaine action
 
-### Dépôt (16/12/2026, matin)
+### Dépôt (17/12/2026, 10h50)
 
-- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (le lot « champs sans zoom sur iPhone » consigné), qui suit **`67f363fd`** (au
-  téléphone, tout champ de saisie de l'admin à 16 px au moins — recette seulement), `afd7f334` (le lot de 17h18 consigné), **`0d4da821`** (les
-  corrections du cadre trouvées à l'écran), **`089d2124`** (une seule règle pour la prochaine AGO : fiche copropriété, fiche du bien, 20 %), **`f70f5216`** (« ✓ Enregistré »
-  sans fenêtre après une date ou le montant), **`a5a9391d`** (le cadre du 20 % en six cases, saisie repliée — recette seulement), `a737ed21` (le lot de
-  15h48 consigné), **`2a6ba07f`**, **`8ecec6b2`**, **`f809a477`**
-  (20 % à restituer : la clôture, la dernière et la prochaine AGO saisies dans le cadre, l'AGO concernée, la fenêtre de modification — recette seulement),
-  **`6f183e06`** (« N logements et M annexes » de la fiche syndic et des digicodes), `386c7e3a` (les réponses d'Arno au lot de 11h50 consignées),
-  **`7bd1a8f1`** (une annexe n'est jamais présentée ni comptée comme un logement : carte « Annexe · <type> » de la fiche propriétaire, comptes de
-  l'Historique, recette seulement), `2333875a` (le lot de 11h50 consigné), **`ecd5b9f2`** (fiche locataire : un logement
-  + ses annexes dans un seul cadre, « Ses annexes », recette seulement), `61114669` (le lot de 11h08 consigné), **`399689ef`** (20 % à restituer : les deux
-  sous-catégories de « Dates / copropriétés manquantes », recette seulement), `f25f50d2` (le lot de 10h21 consigné), **`100b4a9d`** (les coordonnées du
-  propriétaire dans la ligne dépliée des Compléments, recette seulement), `86745779` (le lot de 23h52 consigné), **`7028e914` à `57ba539b`** (les
-  compléments : validations sans fenêtre, champ vide, « Valider cette information ? », vérification avant « Classer » / « Redemander », faux « Complété »
-  d'une rubrique retirée, baux lus sans le droit Location — recette seulement), `544150b9` (le lot de 22h41 consigné), **`be097956`** (la fiche du bien :
-  les compléments du propriétaire dans le bloc « Caractéristiques », recette seulement) et `5ddaf29b` (la mise en production du 15/12 consignée), après
-  **`1811a7c0`** (« Prépare la mise en production » : la version EN SERVICE depuis le 15/12 à 20h39, § 6, « Production »).
-- `origin/main` = **`5ddaf29b`** (la passation de la mise en production, documentation seule, poussée par Arno le 15/12 à 22h24) : Arno avait poussé le
-  même soir (étape B, `2-push.sh`) les **39 commits** de `07ecca39` à `1811a7c0` (nuit du 14 au 15/12 → 15/12 au soir, détaillés au § 3), puis les avait
-  mis en production. Soit **30 commits en avance**, **non poussés** : `be097956`, `544150b9`, `7028e914`, `278e7bc2`, `510f86f9`, `82b63e53`, `2fa84917`,
-  `07286686`, `57ba539b`, `86745779`, `100b4a9d`, `f25f50d2`, `399689ef`, `61114669`, `ecd5b9f2`, `2333875a`, `7bd1a8f1`, `386c7e3a`, `6f183e06`,
-  `f809a477`, `8ecec6b2`, `2a6ba07f`, `a737ed21`, `a5a9391d`, `f70f5216`, `089d2124`, `0d4da821`, `afd7f334`, `67f363fd` et ce fichier ; aucun n'est en
-  production, aucune migration.
-- La production a maintenant les migrations **561 à 569**, comme la recette (la 525 reste en attente). `07ecca39` n'avait rien à mettre en
-  production : ses scripts se lancent depuis le Mac.
-- **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md`,
-  `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts`, `test-results/`.
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier (la mise en production du 17/12 consignée), qui suit **`11f4a57e`**
+  (« Consigne les finitions du jeton Drive et l'ordre de la rotation de ce soir » : la version EN SERVICE depuis le 17/12 à 10h42, § 6, « Production »).
+- `origin/main` = **`11f4a57e`** : Arno a poussé le 17/12 vers 10h30 (étape B, `2-push.sh`) les **75 commits** de `be097956` à `11f4a57e` (du 15/12 au
+  soir au 17/12 midi, détaillés au § 3 : compléments, cadre du 20 %, annexes, champs à 16 px, audit relève et envois, envois hors serveur, clé par geste
+  pour tous les mails, jeton Drive), puis les a mis en production. Soit **1 commit en avance**, **non poussé** : ce fichier.
+- La production a maintenant les migrations **570 à 573**, comme la recette (où elles avaient été appliquées à la main après `current_database()`, sans
+  inscription au registre). La 525 reste en attente ; **prochain numéro libre : 574**.
+- **Working tree propre.** Seuls restent les non-suivis à ne jamais committer : `RAPPORT_NUIT_GESTION.md` (rapport de la nuit du 24/09, « ni committé
+  ni mis en staging »), `public/images/sceau-certifie copie.svg`, `rapatriement-gestion.log`, `scripts/diagTel.ts` (« JETABLE »), `test-results/`.
 
-### Production (mise en production du 15/12/2026, lancée par Arno)
+### Production (mise en production du 17/12/2026, lancée par Arno)
 
-Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production ».
+Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en production ».
 
-- **`1811a7c0` en service depuis le 15/12/2026 à 20h39** (bascule à 20h39:26, « MISE À JOUR RÉUSSIE — 1811a7c09a2b en service » à 20h39:58).
-  Version d'avant : `5f96cfc8` (14/12, 21h46). Elle emporte les 40 commits depuis `5f96cfc8` (§ 3, de la nuit du 14 au 15/12 au 15/12 au soir) : la
-  relève au rythme de nuit, la veille à une session IMAP par passe, le relevé de nuit (scripts du Mac) ; le complément propriétaire (la demande n'est
-  plus close sans réponse, envoi fiabilisé, lien fermé qui se dit tel, coordonnées de la gestion, dates d'AGO pré-remplies et écart signalé, bien
-  identifié, chaque mail classé, pièces non jointes signalées, recherche dans toutes les catégories, l'envoi du décompte à des destinataires
-  réglables) ; les comptes d'honoraires par ligne et leur ventilation ; le bien en double arrêté à la création ; le 20 % (« Envoyer un mail » rouge de
-  la charte et blanc, trois modèles « dernière AGO », la clôture seule pilote les modèles).
-- **Migrations 561 à 569 appliquées dans l'ordre à 20h38:45-46** (35 à 41 ms chacune), minuteries en pause, AVANT la bascule ; inscrites par
-  `1811a7c0` : la production est à la **569** (registre : **563 lignes dont 4 écartées**). 555 à 560 le 14/12 (`5f96cfc8`), 554 le 07/12
-  (`53e1db9d`), 552 et 553 le 06/12, 541-551 le 04/12 (`0e5f49a7`).
-- **Déroulé** (scripts `.captures/maj/1-` à `6-` réalignés le 15/12 sur `1811a7c0` ; versions d'avant : `.captures/maj/avant-1811a7c0/`) :
-  - répétition sur une copie de la production (`.captures/migrations-561-569/`) : 1er passage (20h04) **« ÉPREUVE ÉCHOUÉE » à tort** — un défaut du
-    script, pas du golden : au point 7, vitest colore son bilan dans le Terminal de macOS (pas sous l'agent), et le motif cherché ne reconnaissait plus
-    « Test Files  1 passed » ; le golden était vert (code de sortie 0), tous les autres points aussi. Point 7 corrigé (vitest sans couleurs, codes de
-    couleur retirés, le code de sortie fait foi), correction prouvée (`preuve-correction-golden.txt`), preuves du 1er passage gardées
-    (`premier-passage-2026-12-15-2004/`) ; copie neuve (11 Go, 0 erreur de restauration, à l'état 560) ; 2e épreuve à 20h22 **« ÉPREUVE RÉUSSIE »**
-    (379 tables d'avant inchangées, exactement 11 colonnes et 7 contraintes ajoutées, contrainte du 20 % élargie aux 3 modèles « dernière AGO »,
-    8 fonctions posées et une remplacée, droits de `svav_complement`, reprise « Addoc », 2e passe sans casse, golden sans base vert, écrans touchés
-    relus) ; copie effacée à 20h24 (journaux gardés) ;
-  - 1-sauvegarde (20h24 → 20h27, réussie : `/home/ubuntu/sauvegardes/2026-12-15_2024`, base lisible 4 669 objets, `minio.tar` 135 257 fichiers,
-    `reglages.tgz` 47 ; rotation OVH : rien retiré) — la sauvegarde de référence de `6-retour-arriere.sh` ;
-  - 2-push (`origin/main` = `1811a7c0`) ;
-  - 3-essai (20h28 → 20h34, ESSAI RÉUSSI : 561 à 569 annoncées dans l'ordre, `5f96cfc8` en service, golden 11/11) ;
-  - 4-appliquer (20h35 → 20h39, MISE À JOUR RÉUSSIE : sauvegarde de l'outil `/home/ubuntu/sauvegardes-maj/20261215-203512_1811a7c0/` (5,1 Go,
-    4 645 entrées), surveillance avant la bascule : 19 contrôles OK, migrations, golden 11/11, bascule, `svav-next` et `svav-gestion-continu`
-    redémarrés et stables, pages 200, minuteries relancées) ;
-  - 5-verifier (22h09) : **« ÉTAPE E RÉUSSIE », 138 OK, aucun KO** (`.captures/maj/5-verifier-2026-12-15-2209.txt`) : 561 à 569 inscrites par
-    `1811a7c0`, 7 tables neuves (6 en ajout seul), 11 colonnes, 7 contraintes, modèles « dernière AGO » acceptés, fonctions de la page publique
-    (`svav_complement` oui, public non), reprise du réglage d'envoi, aucune donnée « _TEST », nouveautés servies.
-- **La relève** tourne depuis `releases/1811a7c0…` (démarrée à 20h39:27) avec le nouveau programme (« connexion IMAP : UNE seule ») : à 22h09,
-  3 ouvertures de session IMAP depuis son démarrage, aucun redémarrage du service. Son suivi : § 6, « Prochaine action immédiate ».
-- **Ce qui change pour les envois, depuis le 15/12** : UN envoi automatique nouveau — le décompte de charges annuel reçu d'un propriétaire part aussitôt
-  au destinataire du réglage (reprise de la 568 : « Addoc », automatique ; Location › Paramètres « Complément propriétaire ») ; un envoi perdu de la page
-  du propriétaire est signalé à gestion@. La relève est au rythme de nuit : de 21h30 à 7h00, une relève toutes les 30 min, connexion fermée entre deux.
-- **La demande de complément n'est plus close sans réponse** (`4fc4412b`, en service) : la consigne « aucune demande qui ne porte QUE le décompte
-  et/ou les AGO » tombe.
-- **Aucun réglage nouveau** : aucune variable d'environnement, aucun rôle (`svav_complement` existe depuis le 06/12), Caddy inchangé.
+- **`11f4a57e` en service depuis le 17/12/2026 à 10h42** (bascule à 10h42:24, « MISE À JOUR RÉUSSIE — 11f4a57e6914 en service » à 10h42:57).
+  Version d'avant : `1811a7c0` (15/12, 20h39). Elle emporte les 75 commits depuis `1811a7c0` (§ 3, du 15/12 au soir au 17/12 midi) : Gestion — la
+  file d'envoi à son propre minuteur (15 s), une tentative échouée reportée sans limite (5 s, 20 s, 60 s puis 2 min) et plus jamais remise en brouillon,
+  le bandeau des envois et « Réessayer maintenant », le composeur qui reprend tout seul un envoi dont la requête n'a pas atteint le serveur (10 min, puis
+  brouillon « envoi non abouti » en tête), les pièces de plus de 25 Mo refusées, la clé par geste pour TOUS les gestes qui envoient un mail (préavis,
+  pré-visite, sortie, créations, digicodes, tâches, fiche, annuaire, comptes, compromis, permis, compléments, relance d'invitation, décompte), l'hôte
+  des confirmations muet pendant une reprise, la relève (1, 2, 4 puis 5 min le jour après un échec, reprise du jour à 7h00, connexion IMAP gardée après
+  un échec, chien de garde 6 min le jour, surveillance 10 min / 65 min, cause dans le titre) ; Location — les compléments (validation sans fenêtre,
+  valeur effacée ou modifiée à valider, colonne et coordonnées du propriétaire, avertissement avant « Classer » / « Redemander », baux lus sans le droit
+  Location), le 20 % (sous-catégories des manquantes, clôture et AGO saisies dans le cadre, six cases, « ✓ Enregistré » sans fenêtre, une seule règle de
+  la prochaine AGO), les annexes rangées dans leur logement, les compléments du propriétaire dans « Caractéristiques », les champs à 16 px au téléphone ;
+  outils — `drive:verifier`, `drive:autoriser` sans afficher le jeton, `scripts/processus-sans-secrets.sh`, `scripts/psql-sans-secret.sh`, le garde processus.
+- **Migrations 570 à 573 appliquées dans l'ordre à 10h41:43** (32 à 35 ms chacune), minuteries en pause, AVANT la bascule ; inscrites par `11f4a57e` :
+  la production est à la **573** (registre : **567 lignes dont 4 écartées**). Toutes additives : `gestion_envoi_file.prochaine_tentative_le` + index
+  partiel (570), `gestion_envoi_file.transport` (571), `gestion_brouillon.envoi_non_abouti_le` / `_motif` (572), la table neuve `gestion_geste_idempotent`
+  (573). 561 à 569 le 15/12 (`1811a7c0`), 555 à 560 le 14/12 (`5f96cfc8`), 554 le 07/12 (`53e1db9d`), 552 et 553 le 06/12, 541-551 le 04/12 (`0e5f49a7`).
+- **Déroulé** (scripts `.captures/maj/1-` à `6-` réalignés le 17/12 sur `11f4a57e` ; versions d'avant : `.captures/maj/avant-11f4a57e/` ; éprouvés avant
+  usage sur le banc sans ssh `.captures/maj/banc/scenarios.sh` — étapes A, C, D, E, F et cinq défauts simulés — et, pour les marques, sur une construction
+  de production, `.captures/maj/marques-build-570-573.sh` : 113 marques, 0 absente) :
+  - répétition sur une copie de la production (`.captures/migrations-570-573/`) : copie de 11 Go, 0 erreur de restauration, à l'état 569 ; épreuve à
+    10h25 **« ÉPREUVE RÉUSSIE »** (386 tables d'avant inchangées, exactement 4 colonnes et 1 index ajoutés aux tables d'avant, la table neuve vide avec sa
+    clé primaire, ses 3 contrôles et ses 2 index, + 4 au registre, 2e passe sans casse, moteur du score inchangé depuis `1811a7c0`, golden sans base vert) ;
+    copie effacée (journaux gardés) ;
+  - 1-sauvegarde (10h27 → 10h30, réussie : `/home/ubuntu/sauvegardes/2026-12-17_1027`, base lisible 4 766 objets, `minio.tar` 138 880 fichiers,
+    `reglages.tgz` 47, 493 Go libres) — la sauvegarde de référence de `6-retour-arriere.sh` ;
+  - 2-push (`origin/main` = `11f4a57e`) ;
+  - 3-essai (10h31 → 10h37, ESSAI RÉUSSI : 570 à 573 annoncées dans l'ordre, `1811a7c0` en service, golden 11/11) ;
+  - 4-appliquer (10h38 → 10h42, MISE À JOUR RÉUSSIE : sauvegarde de l'outil `/home/ubuntu/sauvegardes-maj/20261217-103811_11f4a57e/`, surveillance
+    avant la bascule : 20 contrôles OK, migrations, golden 11/11 en 41 s, unités inchangées, bascule, `svav-next` et `svav-gestion-continu` redémarrés
+    et stables, pages 200, minuteries relancées, surveillance après : 20 contrôles OK) ;
+  - 5-verifier : 1er passage à 10h43 **« ÉTAPE E EN ÉCHEC » à tort** — un seul KO, faux : le contrôle attendait `table_573=t`, alors qu'un booléen
+    concaténé à du texte s'écrit `true` en SQL (le `t` n'est que l'affichage psql d'une colonne) ; la table existait (ses 8 colonnes, ses 4 contraintes et
+    ses 2 index étaient OK dans le même journal), 181 OK par ailleurs. Corrigé dans `.captures/maj/5-verifier.sh` (ligne 221) et dans la réponse
+    fabriquée du banc (qui avait le même `t`, donc ne pouvait pas le voir), banc rejoué (182 OK) ; 2e passage à 10h49 **« ÉTAPE E RÉUSSIE », 182 OK,
+    aucun KO** (`.captures/maj/5-verifier-2026-12-17-1049.txt`) : 570 à 573 inscrites par `11f4a57e`, 4 colonnes typées, index partiel, table
+    `gestion_geste_idempotent` (8 colonnes, clé primaire + 3 contrôles, 2 index, vide), 561 à 569 toujours par `1811a7c0`, golden 11/11 relu au journal
+    de la mise à jour sur le serveur, relève avec ses trois marques, 30 marques neuves servies, aucune donnée « _TEST ».
+- **La relève** tourne depuis `releases/11f4a57e…` (démarrée à 10h42:26) avec le nouveau programme : connexion IMAP gardée, file d'envoi à son propre
+  minuteur, chien de garde (les trois lignes de l'en-tête au journal) ; à 10h49, 2 ouvertures de session IMAP depuis son démarrage, aucun redémarrage.
+- **🔴 À examiner (Arno, 17/12)** : la file d'envoi compte **1 944 lignes dont 13 en échec**, toutes ANTÉRIEURES à cette mise en production (l'épreuve de
+  10h25 sur la copie les comptait déjà : 1944|0|13) — ce sont les anciens « Non envoyé » de la boîte ; aucune ligne en attente. Le nouveau programme ne
+  crée plus d'échec de ce genre (une tentative échouée est reportée, jamais remise en brouillon) ; ces 13 lignes gardent leurs gestes d'avant (« Rouvrir
+  le brouillon », « Ignorer », bandeau « Non envoyé »). À regarder dans Gestion › boîte, sans rien envoyer ; rien n'est décidé ni corrigé.
+- **Ce qui change pour les envois, depuis le 17/12** : trois mails automatiques nouveaux, tous INTERNES — la surveillance écrit à a.jorel@ si des mails
+  attendent plus de 30 min dans la file, puis « ✅ Résolu : tout est parti » ; l'alerte « envoi non abouti » à a.jorel@ quand un écran a renoncé après
+  10 min ou que l'onglet a été fermé pendant l'attente ; l'alerte OnFailure de `svav-gestion-continu` quand le chien de garde relance le service. Les
+  mails de service qui échouaient partent désormais par la file. Aucun mail nouveau vers un client.
+- **Aucun réglage nouveau** : aucune variable d'environnement, aucun rôle, aucune unité systemd (`deploy/` identique à `1811a7c0`), Caddy inchangé.
+  **Le jeton Drive n'a PAS été changé par cette mise en production** : la rotation reste à faire par Arno, à part, `.captures/drive-jeton/PROCEDURE.md`
+  (le code `app/scripts/drive-verifier-jeton.ts` est maintenant sur le serveur : son étape 4 côté production est possible).
 - **La 525 reste en attente** : c'est le fichier `db/migrations-en-attente/361_permis_emprise_numero_reveil.sql`, dossier que l'outil ne lit
   pas (`deploy/maj/serveur.sh:322`). Le numéro 525 n'est plus utilisable : l'outil refuse une migration numérotée sous la dernière appliquée
-  (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (**570** ou plus).
-- La mise en production précédente (14/12, `5f96cfc8`, 555 à 560 : épreuve sur copie, essai, application, « ÉTAPE E RÉUSSIE », 114 OK) se lit
-  dans `git show 90b35fcc:PASSATION.md` (§ 6, « Production ») et `.captures/maj/5-verifier-2026-12-14-2147.txt`.
+  (`app/lib/ops/migrationsNouvelles.ts:281`) ; à son réveil, elle prendra le prochain numéro libre (**574** ou plus).
+- La mise en production précédente (15/12, `1811a7c0`, 561 à 569 : épreuve sur copie, essai, application, « ÉTAPE E RÉUSSIE », 138 OK) se lit
+  dans `git show 11f4a57e:PASSATION.md` (§ 6, « Production ») et `.captures/maj/5-verifier-2026-12-15-2209.txt`.
 - **Correction de données ROFFI** appliquée par Arno le 13/12/2026 à 18h46 (§ 3) ; ses affichages (« comptée en décembre 2026 — exception »,
   `3f3f86cd`) sont en production depuis le 14/12.
 - La version réellement en service se lit en lecture seule, par Arno :
@@ -3653,21 +3656,26 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
 
 ### Prochaine action immédiate
 
-- **🔴 La clé par geste pour TOUS les autres mails (17/12, matin, `2a3ababa` → `117d015f`) : en recette seulement**, AUCUNE migration nouvelle (la 573
-  est réutilisée ; prochain numéro libre toujours 574) ; à mettre en production avec 570-573 quand Arno le décidera (les scripts
-  `.captures/migrations-570-573/` sont inchangés). L'inventaire des gestes couverts et des non couverts (avec leur raison), les contrôles et les 13
-  captures de la coupure simulée : la section « 17/12/2026 (matin) ».
+- **🔴 EN PRODUCTION depuis le 17/12 à 10h42 : `11f4a57e`, migrations 570 à 573 (§ 6, « Production »)** — tout ce qui était « en recette seulement »
+  depuis le 15/12 au soir est en service : la clé par geste pour TOUS les mails (`2a3ababa` → `117d015f` ; l'inventaire des gestes couverts et non
+  couverts : § 3, « 17/12/2026 (matin) »), la clé par geste des mails de service (573), les envois hors serveur (572), la file d'envoi à son minuteur et
+  la relève (570, 571), les compléments, le cadre du 20 %, les annexes, les champs à 16 px, la fiche du bien, les outils du jeton Drive. **Restent à
+  Arno** : ① la rotation du jeton Drive (PROCEDURE.md, dans l'ordre ; ses étapes 3 et 4 côté production sont possibles dès maintenant) ; ② les 13
+  anciens « Non envoyé » de la file (§ 6, « Production », à examiner) ; ③ `2-envois-historique-lecture-seule.sh` et `1-journaux-prod-lecture-seule.sh`
+  (section D4) ; ④ la ligne avant/après Mail coupé (16/12 23h45) ; ⑤ l'essai sur un vrai iPhone d'un geste coupé ; ⑥ le suivi de la relève
+  (`.captures/diagnostic-releve-2026-12-07/4-apres-mise-en-production.sh`, quelques heures après puis demain matin) : les passes de la file toutes les
+  15 s au journal, aucun « chien de garde » le jour.
 - **🔴 Le jeton Drive affiché par `pgrep -fl` (17/12, matin, 2 — `0e5d689b` → `bdddff51` ; finitions de midi — `2f423e39`, `9d2df91e`,
-  `75705506`, `8f141a79`) : en recette seulement, aucune migration ; la ROTATION se fait CE SOIR, par Arno.** Production = recette (`b156b8aa`, établi
-  à 09 h 10) → remplacement aux deux endroits. **Tout est dans `.captures/drive-jeton/PROCEDURE.md`, à dérouler dans l'ordre, Terminal de
+  `75705506`, `8f141a79`) : en production depuis le 17/12 à 10h42, aucune migration ; la ROTATION reste À FAIRE par Arno, ensuite.** Production =
+  recette (`b156b8aa`, établi à 09 h 10) → remplacement aux deux endroits. **Tout est dans `.captures/drive-jeton/PROCEDURE.md`, à dérouler dans l'ordre, Terminal de
   macOS (Cmd+N, `whoami`)** : ① `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/drive-jeton/4-installer-garde.sh` (le garde de
   l'agent, une fois) ; ② `cd /Users/macbookprom4arnaud/sansvisavis/app && npm run drive:autoriser` (nouveau jeton ÉCRIT dans le `.env`, jamais
   affiché ; sauvegarde et fichier production à 600 dans `.captures/drive-jeton/`), `chmod 600 .env`, relance de la recette, `npm run
   drive:verifier` ; ③ `5-remplacer-production.sh --essai` puis sans (une connexion ssh, valeur par l'entrée standard), `2-empreinte-production.sh` ;
-  ④ `drive:verifier` des deux côtés (production : après la mise en production de ce soir) ; ⑤ seulement ensuite `3-revoquer-ancien-jeton.sh
+  ④ `drive:verifier` des deux côtés (production : possible dès maintenant, `drive-verifier-jeton.ts` est sur le serveur depuis 10h42) ; ⑤ seulement ensuite `3-revoquer-ancien-jeton.sh
   --essai` puis sans, sur `env-recette-avant-<date>.env` (empreinte lue = `b156b8aa`), puis `drive:verifier` ; ⑥ rien à purger (journaux de
   session conservés : décision du 17/12 midi). Interdits désormais : `pgrep -fl`, `ps aux`, `ps -ef` sans masquage → `scripts/processus-sans-secrets.sh`.
-- **Chantier « APRÈS la mise en production de ce soir » (décision d'Arno du 17/12 midi — pas avant)** : `deploy/maj/serveur.sh` (3
+- **Chantier OUVERT depuis la mise en production du 17/12 (décision d'Arno du 17/12 midi : pas avant elle)** : `deploy/maj/serveur.sh` (3
   `psql "$DATABASE_URL"`, exception nommée et comptée dans `app/lib/garde/secretsEnArgument.guard.test.ts`) et les scripts `.captures/maj/*.sh`
   qui font `psql "$DATABASE_URL"` DANS la commande ssh : passer par `psql_sans_secret` (`scripts/psql-sans-secret.sh`) ou par
   `sudo -u postgres psql` sans mot de passe — à éprouver sur le serveur avant d'être adopté ; retirer alors l'exception du garde.
@@ -3678,30 +3686,29 @@ Arno, 15/12 à 19h28, mot pour mot : « on pousse les commits et en production �
   `7bd1a8f1` après les réponses d'Arno aux points ① à ③) : en recette seulement, aucune migration. Les deux comptes « logements » de copropriété : faits
   à sa demande (`6f183e06`, 15h48).
 - **Le 20 % à restituer — les dates dans le cadre (16/12, 15h48, `f809a477` → `2a6ba07f`), puis le cadre en six cases et les réponses d'Arno (17h18,
-  `a5a9391d` → `0d4da821`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno le décidera. Les cinq questions de
-  15h48 sont répondues (§ 3, « 16/12/2026, 17h18 »), et les points (a) à (f) de 17h18 aussi (soir : gardés, sauf (f) — corrigé par `67f363fd`).
-- **🔴 EN COURS — l'audit des trous de relève et des envois (16/12, 21h32 / 21h36)** : § 3 (« 16/12/2026, 21h32 et 21h36 »). **A, B et C sont FAITS en
-  recette** (commits `f247b429` → `c974cc98` : file à son minuteur, tentatives sans retour en brouillon, écran, attente du jour bornée, reprise à 7h00,
-  alerte sur les envois, cause des trous, mails de service en file — pièces comprises —, nuit 65 min, chien de garde, IMAP persistant, plan API Gmail ;
-  migrations 570 et 571 appliquées en recette) ; **rien n'est poussé ni en production**. ⏳ **La sortie du script de lecture des journaux n'est pas sur
-  le Mac** (le fichier n'existe pas) : Arno doit (re)lancer
-  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/audit-releve-2026-12-16/1-journaux-prod-lecture-seule.sh` ; ensuite, remplir les tableaux ⏳
-  de `.captures/audit-releve-2026-12-16/RAPPORT.md` (chaque trou, chaque envoi en échec, cause prouvée par extrait de journal).
-- **Les champs de saisie de l'admin sans zoom sur iPhone (16/12, soir, `67f363fd`) : en recette seulement**, aucune migration ; à mettre en production avec
-  le reste quand Arno le décidera. À lui dire : les points (a) à (d) du § 3 (« 16/12/2026, soir ») — d'abord (a), le téléphone en paysage, et (b) : un essai
-  sur un vrai iPhone reste à faire (toucher un champ du cadre du 20 %, des Compléments, de la fiche du bien : la page ne doit plus zoomer).
-- **Les deux sous-catégories du 20 % (16/12, 11h08, `399689ef`) : en recette seulement**, aucune migration ; à mettre en production avec le reste quand Arno
-  le décidera. À savoir pour l'essayer en recette : un envoi y est SIMULÉ (« recette-… ») et ne compte donc pas — la ligne reste dans « Aucune demande en
-  cours » ; le passage se voit en production (et dans `D-1280-clair-apres-envoi.png`). § 3, « 16/12/2026, 11h08 ».
-- **Les coordonnées du propriétaire dans la ligne dépliée des Compléments (16/12, 10h21, `100b4a9d`) : en recette seulement**, aucune migration ; à mettre
-  en production avec le reste quand Arno le décidera. L'agencement à 1 280 px est accepté par Arno (16/12, 11h08).
-- **Les compléments (nuit du 15 au 16/12, `7028e914` à `57ba539b`) et la fiche du bien (22h41, `be097956`) : en recette seulement**, aucune migration ;
-  à mettre en production quand Arno le décidera. Les trois questions du lot de 22h41 sont tranchées (§ 3, « 23h52 »). À Arno de confirmer deux lectures
-  de l'agent (§ 3, « 23h52 ») : au point 4, la fenêtre du motif du classement et le panneau « Redemander » restent après « Confirmer » ; au point 3,
-  aucune fenêtre après « Valider ». Les deux 403 de `EnvoiAdhocMonga` relevés à 22h41 sont corrigés (`07286686`).
+  `a5a9391d` → `0d4da821`) : en production depuis le 17/12 (10h42)**. Les cinq questions de 15h48 sont répondues (§ 3, « 16/12/2026, 17h18 »), et les
+  points (a) à (f) de 17h18 aussi (soir : gardés, sauf (f) — corrigé par `67f363fd`).
+- **L'audit des trous de relève et des envois (16/12, 21h32 / 21h36)** : § 3 (« 16/12/2026, 21h32 et 21h36 »). A, B et C (`f247b429` → `c974cc98` : file
+  à son minuteur, tentatives sans retour en brouillon, écran, attente du jour bornée, reprise à 7h00, alerte sur les envois, cause des trous, mails de
+  service en file — pièces comprises —, nuit 65 min, chien de garde, IMAP persistant) sont **en production depuis le 17/12 (10h42)**, migrations 570 et
+  571 comprises ; le `RAPPORT.md` est rempli (17/12, d'après la sortie du script lancé par Arno le 16/12 à 23h34). Restent :
+  `2-envois-historique-lecture-seule.sh`, la section D4 de `1-journaux-prod-lecture-seule.sh` (à relancer), la ligne avant/après Mail coupé.
+- **Les champs de saisie de l'admin sans zoom sur iPhone (16/12, soir, `67f363fd`) : en production depuis le 17/12 (10h42)**. À dire à Arno : les points
+  (a) à (d) du § 3 (« 16/12/2026, soir ») — d'abord (a), le téléphone en paysage, et (b) : un essai sur un vrai iPhone reste à faire (toucher un champ du
+  cadre du 20 %, des Compléments, de la fiche du bien : la page ne doit plus zoomer).
+- **Les deux sous-catégories du 20 % (16/12, 11h08, `399689ef`) : en production depuis le 17/12 (10h42)**. En recette, un envoi est SIMULÉ (« recette-… »)
+  et ne compte pas (la ligne reste dans « Aucune demande en cours ») ; en production, le passage se voit (comme dans `D-1280-clair-apres-envoi.png`).
+  § 3, « 16/12/2026, 11h08 ».
+- **Les coordonnées du propriétaire dans la ligne dépliée des Compléments (16/12, 10h21, `100b4a9d`) : en production depuis le 17/12 (10h42)**.
+  L'agencement à 1 280 px est accepté par Arno (16/12, 11h08).
+- **Les compléments (nuit du 15 au 16/12, `7028e914` à `57ba539b`) et la fiche du bien (22h41, `be097956`) : en production depuis le 17/12 (10h42)**.
+  Les trois questions du lot de 22h41 sont tranchées (§ 3, « 23h52 »). À Arno de confirmer deux lectures de l'agent (§ 3, « 23h52 ») : au point 4, la
+  fenêtre du motif du classement et le panneau « Redemander » restent après « Confirmer » ; au point 3, aucune fenêtre après « Valider ». Les deux 403 de
+  `EnvoiAdhocMonga` relevés à 22h41 sont corrigés (`07286686`).
 - **Le contrôle de la demande n° 2 en production** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh) :
   `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/complements-fenetres/0-demande-2-lecture-seule.sh` (§ 3, « 23h52 », point 5) ; la sortie se
-  range à côté du script. La correction (`2fa84917`) ne vaut en production qu'après sa mise en production ; d'ici là, la ligne y reste affichée.
+  range à côté du script. La correction (`2fa84917`) est en production depuis le 17/12 (10h42) : la ligne ne doit plus y être affichée ; le contrôle
+  reste utile pour l'état de la demande elle-même.
 
 Après la mise en production du 15/12 (20h39), restent (Arno, 15/12 au soir) :
 - ① **Le contrôle des doublons de biens en production** — en lecture seule, À LANCER PAR ARNO dans le Terminal de macOS (une commande ssh ; jamais
@@ -3756,11 +3763,14 @@ Après la mise en production du 15/12 (20h39), restent (Arno, 15/12 au soir) :
 - **Nouveautés des collègues** : Arno vérifie lui-même l'événement 53 (§ 3 : la carte de l'écran Événements d'abord, puis la fiche).
 - **Une sauvegarde hors mise en production** (correction de données) : `bash .captures/maj/1b-sauvegarde-avant-correction.sh` — jamais
   `1-sauvegarde.sh` tant que des commits locaux non déployés existent (il refuse, et son journal est la référence du retour arrière).
-- **À la prochaine mise en production** : réaligner `.captures/maj/1-` à `6-` sur le nouveau HEAD (ils attendent `1811a7c0` ; les versions d'avant
-  vont dans `.captures/maj/avant-<commit>/`), les éprouver sur le banc sans ssh `.captures/maj/banc/monter.sh` (à effacer après usage), et
-  vérifier les marques de `5-verifier.sh` sur une construction de production (`.captures/maj/marques-build-561-569.sh`, à adapter). Pour une
-  répétition sur copie, `.captures/migrations-561-569/` sert de modèle — son point 7 corrigé compris : un script qui lit la sortie de vitest le lance
-  sans couleurs et fait foi au CODE DE SORTIE (vitest colore dans le Terminal d'Arno, pas sous l'agent : un motif éprouvé par l'agent y casse).
+- **À la prochaine mise en production** : réaligner `.captures/maj/1-` à `6-` sur le nouveau HEAD (ils attendent `11f4a57e` ; les versions d'avant
+  vont dans `.captures/maj/avant-<commit>/` avec `EMPREINTES.txt`), les éprouver sur le banc sans ssh `.captures/maj/banc/scenarios.sh` (il monte le banc
+  par `monter.sh`, rejoue A, C, D, E, F et des défauts simulés, puis l'efface ; adapter `monter.sh` : commits, réponses, faux ssh), et vérifier les
+  marques de `5-verifier.sh` sur une construction de production (`.captures/maj/marques-build-570-573.sh`, à adapter : liste `marques-570-573.txt`, dont
+  les formes `é` s'écrivent par `printf` — l'outil Write les change en accent). Pour une répétition sur copie, `.captures/migrations-570-573/` sert
+  de modèle. Pièges payés : un script qui lit la sortie de vitest le lance sans couleurs et fait foi au CODE DE SORTIE (15/12) ; en SQL, un booléen
+  concaténé à du texte s'écrit `true`, pas `t` — et la réponse fabriquée du banc doit être la vraie sortie de psql, pas une sortie imaginée (17/12) ; le
+  faux ssh du banc route sur « psql » : une section qui nomme `scripts/psql-sans-secret.sh` doit être reconnue avant (17/12).
 - **À savoir, en production depuis le 14/12** : un bien créé « En gestion » exige le N° et la date de signature de son mandat de gestion ; le bouton
   du suivi des compléments s'appelle « Redemander » ; les pièces du propriétaire se rangent dans le Drive à la VALIDATION (un bien sans dossier
   Drive le dit, « Ranger de nouveau » le reprend) ; après chaque réponse, le récapitulatif part de gestion@ vers gestion@ (jeton Google de gestion@
@@ -3770,6 +3780,11 @@ Après la mise en production du 15/12 (20h39), restent (Arno, 15/12 au soir) :
   (« Ce bien existe déjà », sans « Créer quand même ») ; « Honoraires d'agence » exige ses deux comptes ; dans le complément propriétaire, la date de
   clôture des comptes remplace « Exercice concerné » ; « Envoyer un mail » du 20 % est rouge de la charte, texte blanc, et la bibliothèque a trois
   modèles « dernière AGO ».
+- **À savoir, en production depuis le 17/12** : un envoi de la boîte qui échoue n'est plus jamais remis en brouillon (réessayé sans limite ; bandeau
+  « Envoi en attente », « Réessayer maintenant », alerte à a.jorel@ au-delà de 30 min) ; un envoi dont la requête n'atteint pas le serveur est repris par
+  l'écran pendant 10 min, puis le brouillon est marqué « envoi non abouti » en tête de la liste ; une pièce de plus de 25 Mo est refusée avec sa taille ;
+  chaque geste qui envoie un mail porte une clé par clic et ne part jamais deux fois ; le chien de garde relance la relève après 6 min sans passe réussie
+  le jour (l'alerte OnFailure qui l'accompagne est normale) ; les 13 anciens « Non envoyé » de la file restent tels quels, à examiner.
 - **Compléments du 15/12** : les quatre questions de l'après-midi sont RÉPONDUES par Arno (15/12, soir ; § 3, « 15/12/2026, après-midi ») — seule la
   ④ changeait le code (`bca5d530`, « Revenir compléter » en avant) ; celles du midi aussi (écart d'AGO, `a00377ad`).
 - **20 % à restituer (15/12)** : les deux questions de 15h29 sont RÉPONDUES par Arno (§ 3) — « Envoyer un mail » en rouge de la charte et texte blanc
