@@ -83,3 +83,22 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   18/08/2026) était bon (2,4 ms avec `enable_hashjoin=off` contre 183 ms) mais systématiquement évité en pratique.
   **Règle** : avant d'ajouter un index pour tuer un seq scan, vérifier par `EXPLAIN` que le plan le PREND
   réellement — pas seulement qu'il existe. (Et `enable_hashjoin=off` est un outil de DIAGNOSTIC, jamais un correctif de prod.)
+
+# Lister les processus — JAMAIS `pgrep -fl`, `ps aux` ni `ps -ef` sans masquage (Arno, 17/12/2026)
+
+- **Le piège, prouvé le 17/12/2026 avec un environnement vidé** : sur macOS, `pgrep -f` combiné à `-l` affiche, après le titre d'un processus
+  Node qui a changé son `process.title` (`next-server (v16.4.6)` — `node_modules/next/dist/server/lib/start-server.js` —, `npm run …`), les
+  PREMIÈRES variables de son ENVIRONNEMENT comme si c'étaient des arguments (autant que d'arguments d'origine moins un). Pour `next-server`,
+  c'est `GOOGLE_DRIVE_REFRESH_TOKEN`. Le 17/12/2026 à 5 h 34, un `pgrep -fl` lancé pour retrouver le serveur de recette en a affiché la valeur
+  (déjà le 13/11/2026, passé inaperçu). `ps aux`, `ps -ef`, `ps -o command` n'affichent pas l'environnement, mais la ligne de commande de TOUS
+  les processus — où un secret passé en argument (URL de base avec mot de passe, `--token …`) se lit.
+- **La règle** : `scripts/processus-sans-secrets.sh [--args] [--port N] [motif]` pour toute recherche de processus (nom, port, ligne de
+  commande MASQUÉE). Restent permis `pgrep -f <motif>` (pids seuls), `pgrep -l <motif>` (nom seul), et `ps -o` avec des colonnes sûres (`pid`,
+  `ppid`, `etime`, `comm`…) ou `ps -c`. Tout le reste — `pgrep -fl`/`-lf`, `ps aux`, `ps -ef`, `ps -E`, `ps -O`, `ps -o command`, `ps` nu — est
+  refusé à l'agent par le garde `scripts/garde-processus.mts` (hook `PreToolUse` de `.claude/settings.local.json`, plus les règles `deny`
+  nommées par Arno). Épreuves : `app/lib/ops/processusSansSecrets.test.ts`.
+- **Aucun secret en argument de ligne de commande, nulle part** (scripts, `package.json`, services) : un secret se lit dans l'environnement ou
+  un fichier `.env`. Pour `psql`, `. scripts/psql-sans-secret.sh` puis `psql_sans_secret "$DATABASE_URL" …` (le mot de passe passe par
+  `PGPASSWORD`). Garde : `app/lib/garde/secretsEnArgument.guard.test.ts`.
+- **Un secret vu à l'écran est un secret à changer**, même « rien n'a été copié » : la sortie d'un outil de l'agent est conservée dans les
+  journaux de session. Le dire tout de suite à Arno, lui qui décide de la rotation.
