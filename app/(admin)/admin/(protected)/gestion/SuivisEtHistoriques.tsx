@@ -108,8 +108,12 @@ function LigneDeSuivi({ lotId, s, mail, onRelire }: { lotId: number; s: SuiviDuB
   );
 }
 
-/* AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons seulement (Clair et Sombre). Les lignes du bloc sont les bandes de l'historique (hdb-groupe), imbriquees. */
+/* AUCUN ACCENT GRAVE DANS CE LITTERAL. Jetons seulement (Clair et Sombre). Les lignes du bloc sont les bandes de l'historique (hdb-groupe), imbriquees.
+   (Arno, 17/12/2026) « il faut detacher de quelques pixels la ligne Suivis et historiques du bloc des lignes au-dessus » : 12 px au-dessus du SEUL bloc.
+   Les bandes de contacts se touchent (.hdb-groupe{margin:0} l'emporte sur .hdb-groupe--bande{margin-top:8px}, mesure : 0 px) ; deux classes ici
+   l'emportent a leur tour, et ne visent que le bloc (ses lignes portent sdh-suivi, pas sdh). */
 export const CSS_SUIVIS_ET_HISTORIQUES = `
+.hdb-groupe.sdh{margin-top:12px}
 .sdh-contenu{display:flex;flex-direction:column;min-width:0;padding-bottom:2px}
 .sdh-note{margin:6px 0 0}
 `;

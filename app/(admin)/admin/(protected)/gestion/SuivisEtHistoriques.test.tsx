@@ -67,6 +67,17 @@ describe('🔴 « Suivis et historiques » : une ligne repliable, REPLIÉE à l�
     expect(rendus).toEqual([]);
   });
 
+  it('🔴 (Arno, 17/12/2026) « détacher de quelques pixels la ligne Suivis et historiques du bloc des lignes au-dessus » : 12 px au-dessus du SEUL bloc', async () => {
+    const { CSS_SUIVIS_ET_HISTORIQUES } = await import('./SuivisEtHistoriques');
+    // deux classes : la règle l'emporte sur `.hdb-groupe{margin:0}` (une classe) — et ne vise que le bloc
+    expect(CSS_SUIVIS_ET_HISTORIQUES.replace(/\s+/g, '')).toContain('.hdb-groupe.sdh{margin-top:12px}');
+    await rendre({ etat: 'ok', suivis: SUIVIS });
+    expect(bloc().classList.contains('hdb-groupe') && bloc().classList.contains('sdh')).toBe(true);
+    ouvrir();
+    // ses lignes « Suivi … » n'ont pas la classe du bloc : elles ne bougent pas
+    for (const l of bloc().querySelectorAll('[data-suivi-module]')) expect(l.classList.contains('sdh')).toBe(false);
+  });
+
   it('🔴 l’alerte du Complément (date d’AGO modifiée qui attend sa décision) reste VISIBLE bloc replié — comme sur l’ancienne bande ; dépliée, elle est sur la ligne du Complément', async () => {
     await rendre({ etat: 'ok', suivis: SUIVIS });
     const capsule = bloc().querySelector('[data-suivis-ecarts-attente]')!;
