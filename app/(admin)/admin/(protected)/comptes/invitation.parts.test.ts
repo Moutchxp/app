@@ -21,7 +21,8 @@ describe('« Renvoyer le mail d’invitation »', () => {
   it('libellé exact, et la carte affiche la phrase VRAIE du renvoi ; la modale de création dit le sort du mail', () => {
     expect(LIB_RENVOYER_INVITATION).toBe('Renvoyer le mail d’invitation');
     const src = readFileSync(path.join(process.cwd(), 'app/(admin)/admin/(protected)/comptes/page-contenu.tsx'), 'utf8').replace(/\s+/g, ' ');
-    expect(src).toContain("fetch(`/api/admin/comptes/${c.id}/invitation`, { method: 'POST' })");
+    // 🔴🔴 (17/12/2026) le renvoi porte sa clé par clic (reprise si le serveur n'est pas atteint)
+    expect(src).toContain("fetch(`/api/admin/comptes/${c.id}/invitation`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cleIdempotence: cle }) })");
     expect(src).toContain("{invitation.ok ? '✓ ' : '⚠ '}{invitation.phrase}");
     // la fonction existante est conservée : « Régénérer le mot de passe » reste là
     expect(src).toContain('Régénérer le mot de passe');

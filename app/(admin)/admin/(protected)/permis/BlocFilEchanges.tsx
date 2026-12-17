@@ -1,6 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Envoyer la réponse » à la mairie et sa reprise si le serveur n'est pas atteint (même clé : jamais deux réponses)
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 // Purs (aucun import serveur) → utilisables côté client pour pré-remplir « Re: » et pré-contrôler le texte.
 import { objetReponse, problemeTexteComplement } from '../../../../lib/permis/complementPieces';
 import { formaterHorodatageParis } from '../../../../lib/permis/horodatageParis'; // LOT 49 : heure de Paris (le fil renvoie de l'UTC)
@@ -51,20 +55,28 @@ export function BlocFilEchanges({ dossierId }: { dossierId: number }) {
   const ouvrirReponse = (e: FilEntree) => { setRepondA(e.reponseId ?? null); setObjet(objetReponse(e.objet)); setCorps(''); setMessage(null); };
   const abandonner = () => { setRepondA(null); setMessage(null); };
 
-  const envoyer = useCallback(async () => {
+  /* 🔴🔴 (17/12/2026) « Envoyer la réponse » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (le fil le dit) ; dix minutes :
+     « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux réponses à la mairie (573) */
+  const g = useGesteAvecReprise();
+  const envoyer = useCallback(async (cleExistante: string | null = null) => {
     if (repondA === null) return;
     const pb = problemeTexteComplement(objet, corps); // pré-contrôle client (le serveur revalide)
     if (pb !== null) { setMessage(`Envoi refusé : ${pb}.`); return; }
     setEnvoi(true); setMessage(null);
+    const cle = cleExistante ?? nouvelleCleGeste('permis-repondre');
+    const body = JSON.stringify({ cleIdempotence: cle, reponseId: repondA, objet, corps });
     try {
-      const res = await fetch('/api/admin/permis/repondre', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reponseId: repondA, objet, corps }),
+      const i = await g.executer<AvecReprise & { statut?: number; ok?: boolean; d?: unknown }>({ cle, libelle: `Réponse libre à la mairie (message n° ${repondA})` }, async (reprise) => {
+        const x = await requeteAvecReprise(() => fetch('/api/admin/permis/repondre', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+        return x.issue === 'reponse' ? { essais: x.essais, statut: x.res.status, ok: x.res.ok, d: x.d } : { reprise: x.issue, essais: x.essais };
       });
-      const d = (await res.json().catch(() => ({}))) as { ok?: boolean; destinataire?: string; erreur?: string };
-      if (res.ok && d.ok) { setMessage(`Réponse envoyée à ${d.destinataire}.`); setRepondA(null); await chargerFil(); }
-      else setMessage(res.status === 401 ? 'Session expirée : reconnectez-vous.' : (d.erreur ?? 'réponse impossible'));
+      if (i.reprise === 'limite') return; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+      if (i.reprise === 'arret') { setMessage(MOTIF_ARRET_REPRISE); return; }
+      const d = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { ok?: boolean; destinataire?: string; erreur?: string };
+      if (i.ok && d.ok) { setMessage(`Réponse envoyée à ${d.destinataire}.`); setRepondA(null); await chargerFil(); }
+      else setMessage(i.statut === 401 ? 'Session expirée : reconnectez-vous.' : (d.erreur ?? 'réponse impossible'));
     } catch { setMessage('réponse impossible'); } finally { setEnvoi(false); }
-  }, [repondA, objet, corps, chargerFil]);
+  }, [repondA, objet, corps, chargerFil, g]);
 
   const peutEnvoyer = objet.trim() !== '' && corps.trim() !== '' && !envoi;
 
@@ -126,6 +138,8 @@ export function BlocFilEchanges({ dossierId }: { dossierId: number }) {
               ))}
             </ul>
             {message && <div role="status" style={{ fontSize: 12, color: 'var(--color-svv-ink)', marginTop: '.3rem' }}>{message}</div>}
+            {/* 🔴🔴 (17/12/2026) la réponse n'a pas atteint le serveur : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+            <LignesGesteReprise g={g} onReessayer={(cle) => { void envoyer(cle); }} />
           </>
         );
       })()}

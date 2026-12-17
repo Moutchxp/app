@@ -1,6 +1,10 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Envoyer » la relance / l'annonce de cascade partielle et sa reprise si le serveur n'est pas atteint
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 import { ETIQUETTE_PROFIL, type ProfilDemandeur } from '../../../../lib/sitadel/demande';
 import type { DemandeListe, DemandeDetail, AlerteIdentite } from '../../../../lib/sitadel/demandeRepo';
 import { type Tri, type Perimetre, filtrerDemandes, trierDemandes, basculerTri, OPTIONS_TRI, cleTri, triDepuisCle, dansPerimetre, statutsDuPerimetre, statutsVivants, statutsMorts, statutsAffiches, partitionnerParDus, visiblesEnCours, partitionnerAnnulationMasse, CHOIX_STATUT_DEFAUT, categorieEnCours, CATEGORIE_EN_COURS_LIBELLE, demandeEnCoursIncomplete, demandeADeNouvellesPieces } from '../../../../lib/sitadel/demandesListe';
@@ -527,13 +531,26 @@ export function SuiviDemandes({ categories, perimetre, process, signalRafraichir
   // CASC-3 — PRÉPARATION (2 temps) d'une relance/annonce de cascade partielle : brouillon pré-rempli, relu/modifié, envoyé au clic.
   const [cascadeEd, setCascadeEd] = useState<{ objet: string; corps: string } | null>(null);
   const [cascadeEnvoi, setCascadeEnvoi] = useState(false);
-  async function envoyerCascade(demandeId: number, etape: 'relance' | 'annonce', rang: number | null): Promise<void> {
+  /* 🔴🔴 (17/12/2026) « Envoyer » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (le brouillon le dit) ; dix minutes : « non
+     abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux relances à la mairie (573, et le créneau réservé du serveur) */
+  const gCascade = useGesteAvecReprise();
+  const [derniereCascade, setDerniereCascade] = useState<{ demandeId: number; etape: 'relance' | 'annonce'; rang: number | null } | null>(null); // un état : relu par « Réessayer maintenant »
+  async function envoyerCascade(demandeId: number, etape: 'relance' | 'annonce', rang: number | null, cleExistante: string | null = null): Promise<void> {
     if (cascadeEd === null || cascadeEnvoi) return;
     setCascadeEnvoi(true);
+    setDerniereCascade({ demandeId, etape, rang });
+    const cle = cleExistante ?? nouvelleCleGeste('permis-cascade-partielle');
+    const body = JSON.stringify({ cleIdempotence: cle, demandeId, etape, rang, objet: cascadeEd.objet, corps: cascadeEd.corps });
     try {
-      const res = await fetch('/api/admin/permis/cascade-partielle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ demandeId, etape, rang, objet: cascadeEd.objet, corps: cascadeEd.corps }) });
+      const i = await gCascade.executer<AvecReprise & { res?: Response }>({ cle, libelle: `${etape === 'annonce' ? 'Annonce CADA' : `Relance ${rang ?? ''}`} à la mairie (demande n° ${demandeId})` }, async (reprise) => {
+        const x = await requeteAvecReprise(() => fetch('/api/admin/permis/cascade-partielle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+        return x.issue === 'reponse' ? { essais: x.essais, res: x.res } : { reprise: x.issue, essais: x.essais };
+      });
+      if (i.reprise === 'limite') return; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+      if (i.reprise === 'arret') { annoncer(MOTIF_ARRET_REPRISE, false, 'detail'); return; }
+      const res = i.res as Response;
       if (res.ok) { annoncer(etape === 'annonce' ? 'Annonce envoyée — étape enregistrée.' : 'Relance envoyée — étape enregistrée.', true, 'detail'); setCascadeEd(null); rafraichirSuivi(); if (detail) void ouvrir(detail.id, true); }
-      else annoncer(await erreurServeur(res, 'Envoi impossible.'), false, 'detail');
+      else annoncer(`Envoi impossible (HTTP ${res.status}).`, false, 'detail');
     } catch { annoncer('Envoi impossible.', false, 'detail'); } finally { setCascadeEnvoi(false); }
   }
 
@@ -901,6 +918,8 @@ export function SuiviDemandes({ categories, perimetre, process, signalRafraichir
                             <button type="button" className="svv-btn svv-btn-primary" style={{ width: 'auto', padding: '.3rem .7rem' }} disabled={cascadeEnvoi || cascadeEd.objet.trim() === '' || cascadeEd.corps.trim() === ''} onClick={() => void envoyerCascade(detail.id, c.etape as 'relance' | 'annonce', c.rang)}>{cascadeEnvoi ? 'Envoi…' : 'Envoyer'}</button>
                             <button type="button" className="svv-btn svv-btn-outline" style={{ width: 'auto', padding: '.3rem .7rem' }} onClick={() => setCascadeEd(null)}>Abandonner</button>
                           </div>
+                          {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+                          <LignesGesteReprise g={gCascade} onReessayer={(cle) => { const d = derniereCascade; if (d !== null) void envoyerCascade(d.demandeId, d.etape, d.rang, cle); }} />
                         </div>
                       )}
                     </div>

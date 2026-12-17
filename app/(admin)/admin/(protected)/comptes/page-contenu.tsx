@@ -7,6 +7,10 @@ import { AIDE_COMMISSIONNE, BlocCommissionneCompte, ChoixCommissionne, MSG_COMMI
 import { LIBELLE_STATUT_PERSONNE, type Statut } from '../../../../lib/admin/statut';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { EnTetePage } from '../_composants/EnTetePage';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Créer le compte » et « Renvoyer le mail d'invitation » (ils envoient) et leur reprise si le serveur n'est pas atteint
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 import type { Perms, RoleAdmin } from '../../../../lib/admin/session';
 import { formatParis } from '../../../../lib/temps/paris';
 
@@ -607,8 +611,15 @@ function Detail({ id, onFermer, onRafraichir }: { id: number; onFermer: () => vo
   );
 }
 
-/** Modale bloquante du mot de passe temporaire : une seule fois, copie, case « transmis » avant fermeture. */
-function ModaleTemporaire({ identifiant, motDePasse, invitation, onFermer }: { identifiant: string; motDePasse: string; invitation?: { ok: boolean; phrase: string } | null; onFermer: () => void }) {
+/**
+ * 🔒 (Arno, 17/12/2026, 2e lot) La réponse d'une création REJOUÉE par le serveur (la première s'est perdue dans une coupure, la reprise a reçu la même clé) :
+ * le compte existe, l'invitation est partie, mais le mot de passe temporaire n'est JAMAIS gardé en base — il n'est donc plus affichable. On le dit, et on
+ * renvoie à « Régénérer le mot de passe ». PUR.
+ */
+export const MOT_DE_PASSE_PERDU_A_LA_REPRISE = 'Le compte est créé, mais la première réponse du serveur s’est perdue (coupure) : le mot de passe temporaire n’est jamais gardé en base et ne peut plus être affiché. Cliquez « Régénérer le mot de passe » dans la liste pour en obtenir un nouveau.';
+
+/** Modale bloquante du mot de passe temporaire : une seule fois, copie, case « transmis » avant fermeture. `motDePasse` nul : la réponse rejouée (voir ci-dessus). */
+function ModaleTemporaire({ identifiant, motDePasse, invitation, onFermer }: { identifiant: string; motDePasse: string | null; invitation?: { ok: boolean; phrase: string } | null; onFermer: () => void }) {
   const [transmis, setTransmis] = useState(false);
   const [copie, setCopie] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -623,21 +634,30 @@ function ModaleTemporaire({ identifiant, motDePasse, invitation, onFermer }: { i
             {invitation.ok ? '✓ ' : '⚠ '}{invitation.phrase}
           </p>
         )}
-        <p className="cpt-sous">
-          Pour <strong>{identifiant}</strong>. Il ne sera <strong>plus jamais affiché</strong> : transmettez-le
-          maintenant. Perdu ? Régénérez-en un depuis la liste.
-        </p>
-        <div className="cpt-mdp">
-          <code>{motDePasse}</code>
-          <button type="button" className="cpt-btn cpt-btn--secondary" onClick={() => { navigator.clipboard?.writeText(motDePasse); setCopie(true); }}>
-            {copie ? 'Copié' : 'Copier'}
-          </button>
-        </div>
-        <label className="cpt-case">
-          <input type="checkbox" checked={transmis} onChange={(e) => setTransmis(e.target.checked)} />
-          J’ai transmis ce mot de passe
-        </label>
-        <button type="button" className="cpt-btn cpt-btn--primary" disabled={!transmis} onClick={onFermer} style={{ width: '100%' }}>Fermer</button>
+        {motDePasse === null ? (
+          <>
+            <p className="cpt-sous" role="alert" data-mot-de-passe-perdu>Pour <strong>{identifiant}</strong>. {MOT_DE_PASSE_PERDU_A_LA_REPRISE}</p>
+            <button type="button" className="cpt-btn cpt-btn--primary" onClick={onFermer} style={{ width: '100%' }}>Fermer</button>
+          </>
+        ) : (
+          <>
+            <p className="cpt-sous">
+              Pour <strong>{identifiant}</strong>. Il ne sera <strong>plus jamais affiché</strong> : transmettez-le
+              maintenant. Perdu ? Régénérez-en un depuis la liste.
+            </p>
+            <div className="cpt-mdp">
+              <code>{motDePasse}</code>
+              <button type="button" className="cpt-btn cpt-btn--secondary" onClick={() => { navigator.clipboard?.writeText(motDePasse); setCopie(true); }}>
+                {copie ? 'Copié' : 'Copier'}
+              </button>
+            </div>
+            <label className="cpt-case">
+              <input type="checkbox" checked={transmis} onChange={(e) => setTransmis(e.target.checked)} />
+              J’ai transmis ce mot de passe
+            </label>
+            <button type="button" className="cpt-btn cpt-btn--primary" disabled={!transmis} onClick={onFermer} style={{ width: '100%' }}>Fermer</button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -656,10 +676,17 @@ export default function ComptesPage() {
   const [comptes, setComptes] = useState<CompteVue[]>([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [temp, setTemp] = useState<{ identifiant: string; motDePasse: string; invitation?: { ok: boolean; phrase: string } | null } | null>(null);
+  const [temp, setTemp] = useState<{ identifiant: string; motDePasse: string | null; invitation?: { ok: boolean; phrase: string } | null } | null>(null);
   // LOT GESTION-INVITATION-ADMIN — résultat du dernier « Renvoyer » par compte (la phrase vraie), et envoi en cours.
   const [renvois, setRenvois] = useState<Record<number, { ok: boolean; message: string }>>({});
   const [renvoiEnCours, setRenvoiEnCours] = useState<number | null>(null);
+  /* ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC pour les deux gestes qui ENVOIENT un mail : « Créer le compte » (l'invitation) et « Renvoyer le mail
+     d'invitation ». Fabriquée au clic, mise dans la requête, renvoyée telle quelle tant que le serveur n'est pas atteint (5 s, 15 s, 30 s, puis 30 s, 10 min :
+     « Envoi en attente — il partira automatiquement », « Réessayer maintenant », « Arrêter ») ; le serveur ne refait JAMAIS un geste dont il a la clé (573).
+     Dix minutes : « non abouti », l'administrateur prévenu, « Réessayer maintenant » reprend la MÊME clé. Deux gestes distincts, deux reprises distinctes. */
+  const gCreation = useGesteAvecReprise();
+  const gRenvoi = useGesteAvecReprise();
+  const [dernierRenvoi, setDernierRenvoi] = useState<CompteVue | null>(null); // le compte dont le renvoi court : sa carte porte l'attente (un état : lu au rendu)
   const [ouvertId, setOuvertId] = useState<number | null>(null);
   const [desactivesOuverts, setDesactivesOuverts] = useState(false);
   const detailsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -711,14 +738,23 @@ export default function ComptesPage() {
     return () => { annule = true; };
   }, []);
 
-  async function creer(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setEnCours(true); setErreur(null); setConfirmation(null);
+  async function creer(e: FormEvent<HTMLFormElement> | null, cleExistante: string | null = null) {
+    e?.preventDefault(); setEnCours(true); setErreur(null); setConfirmation(null);
+    const cle = cleExistante ?? nouvelleCleGeste('compte-creer');
+    const corps = JSON.stringify({ cleIdempotence: cle, prenom, nom, identifiant, role, perms, permis_modif: peutModifierPermis, gestion_envoi: envoi, societe: societeCreation, statut: statutCreation, ...(admin ? { commissionne: commissionneCreation } : {}) }); // RATT-EDIT lot A3 — perms imbriqué (le serveur lit b.perms) + sous-droits au niveau racine ; LOT 5-DROITS — gestion_envoi
     try {
-      const res = await fetch('/api/admin/comptes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prenom, nom, identifiant, role, perms, permis_modif: peutModifierPermis, gestion_envoi: envoi, societe: societeCreation, statut: statutCreation, ...(admin ? { commissionne: commissionneCreation } : {}) }) }); // RATT-EDIT lot A3 — perms imbriqué (le serveur lit b.perms) + sous-droits au niveau racine ; LOT 5-DROITS — gestion_envoi
-      const body = await res.json().catch(() => ({}));
+      const i = await gCreation.executer<AvecReprise & { statut?: number; d?: unknown }>({ cle, libelle: `Création du compte de ${`${prenom.trim()} ${nom.trim()}`.trim() || identifiant} (invitation)` }, async (reprise) => {
+        const x = await requeteAvecReprise(() => fetch('/api/admin/comptes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: corps }), reprise);
+        return x.issue === 'reponse' ? { essais: x.essais, statut: x.res.status, d: x.d } : { reprise: x.issue, essais: x.essais };
+      });
+      if (i.reprise === 'limite') { setEnCours(false); return; } // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+      if (i.reprise === 'arret') { setErreur(MOTIF_ARRET_REPRISE); setEnCours(false); return; }
+      const res = { status: i.statut ?? 0 };
+      const body = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- la réponse telle qu'avant (relue champ par champ ci-dessous)
       if (res.status === 201) {
+        // 🔒 une réponse REJOUÉE (deja: true) n'a plus le mot de passe : la modale le dit et renvoie à « Régénérer »
         setTemp({
-          identifiant, motDePasse: body.motDePasseTemporaire,
+          identifiant, motDePasse: typeof body.motDePasseTemporaire === 'string' ? body.motDePasseTemporaire : null,
           invitation: body.invitation ? { ok: body.invitation.ok === true, phrase: String(body.invitation.phrase ?? '') } : null,
         });
         setPrenom(''); setNom(''); setIdentifiant(''); setRole('collaborateur'); setPerms(PERMS_VIDE()); setPeutModifierPermis(false); setSocieteCreation(null); setStatutCreation(null); setCommissionneCreation(null);
@@ -752,12 +788,19 @@ export default function ComptesPage() {
     if (res.ok) { setTemp({ identifiant: c.identifiant, motDePasse: body.motDePasseTemporaire }); await recharger(); } else setErreur('Régénération impossible.');
   }
 
-  async function renvoyerInvitation(c: CompteVue) {
+  async function renvoyerInvitation(c: CompteVue, cleExistante: string | null = null) {
     setRenvoiEnCours(c.id);
+    setDernierRenvoi(c);
+    const cle = cleExistante ?? nouvelleCleGeste('compte-renvoyer-invitation');
     try {
-      const res = await fetch(`/api/admin/comptes/${c.id}/invitation`, { method: 'POST' });
-      const body = await res.json().catch(() => ({}));
-      setRenvois((r) => ({ ...r, [c.id]: res.ok
+      const i = await gRenvoi.executer<AvecReprise & { ok?: boolean; d?: unknown }>({ cle, libelle: `Renvoi du mail d’invitation à ${`${c.prenom} ${c.nom}`.trim() || c.identifiant}` }, async (reprise) => {
+        const x = await requeteAvecReprise(() => fetch(`/api/admin/comptes/${c.id}/invitation`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cleIdempotence: cle }) }), reprise);
+        return x.issue === 'reponse' ? { essais: x.essais, ok: x.res.ok, d: x.d } : { reprise: x.issue, essais: x.essais };
+      });
+      if (i.reprise === 'limite') return; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+      if (i.reprise === 'arret') { setRenvois((r) => ({ ...r, [c.id]: { ok: false, message: MOTIF_ARRET_REPRISE } })); return; }
+      const body = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { message?: unknown; erreur?: unknown };
+      setRenvois((r) => ({ ...r, [c.id]: i.ok === true
         ? { ok: true, message: String(body.message ?? `Mail renvoyé à ${c.identifiant}.`) }
         : { ok: false, message: typeof body.erreur === 'string' ? body.erreur : 'Renvoi impossible.' } }));
       await recharger();
@@ -808,6 +851,8 @@ export default function ComptesPage() {
               {renvois[c.id].message}
             </p>
           )}
+          {/* 🔴🔴 (17/12/2026) le renvoi n'a pas atteint le serveur : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+          {dernierRenvoi?.id === c.id && <LignesGesteReprise g={gRenvoi} onReessayer={(cle) => { void renvoyerInvitation(c, cle); }} />}
           {!collaborateur && (
             <div className="cpt-regle">
               {desactive
@@ -920,6 +965,8 @@ export default function ComptesPage() {
           </div>
           {!admin && envoiSansReponse(perms, envoi) && <p className="cpt-err" role="alert">{MSG_ENVOI_OBLIGATOIRE}</p>}
           <button type="submit" className="cpt-btn cpt-btn--primary" disabled={enCours || (!admin && envoiSansReponse(perms, envoi)) || societeManque || statutManque || commissionneManque}>{enCours ? 'Création…' : 'Créer le compte'}</button>
+          {/* 🔴🔴 (17/12/2026) la création n'a pas atteint le serveur : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+          <LignesGesteReprise g={gCreation} onReessayer={(cle) => { void creer(null, cle); }} />
         </form>
         )}
       </section>

@@ -158,7 +158,9 @@ export function corpsDossier(societe: Societe, statut: 'compromis' | 'vendue', c
 }
 
 export function FormulaireDossier({ societe, vente, references: referencesRecues, onFermer, onFait, ajouter = null, repartitionInitiale, message, personneVisee = null, envoyer, mandatFixe, commissionsMasquees = false, controleCreation, partageASaisir = false,
-  tauxDuProfil = false, motTaux, parCote = false, lireTaux }: {
+  tauxDuProfil = false, motTaux, parCote = false, lireTaux, complement }: {
+  /** 🔴🔴 (Arno, 17/12/2026, 2e lot) sous le motif, au-dessus du pied : ce que l'écran appelant veut montrer (les lignes de la reprise d'un envoi) ; absent : rien */
+  complement?: ReactNode;
   /** 🔴 MON ESPACE (07/11/2026) — la présentation « par côté » du bloc de répartition (① CA, ② commission) ; absent (la tuile) : inchangée. */
   parCote?: boolean;
   /** 🔴 MON ESPACE (07/11/2026) — un négociateur choisi pré-remplit son taux de commission depuis son profil (462). Absent (la tuile) : rien ne change. */
@@ -376,6 +378,8 @@ export function FormulaireDossier({ societe, vente, references: referencesRecues
             {messagesManques('repartition')}
             {bloc('notes', 'Notes', <label className="trx-plein">Note<textarea value={champs.note} onChange={champ('note')} /></label>)}
             {motif !== null && <p className="trx-erreur trx-plein" role="alert" data-motif-dossier>{motif}</p>}
+            {/* 🔴🔴 (17/12/2026) « Mon espace » : les lignes de la reprise de l'envoi (« en attente », « non abouti ») — rien ailleurs */}
+            {complement !== undefined && <div className="trx-plein" data-complement-dossier>{complement}</div>}
             {/* 🔴 D30 — le pied reste en bas de la fenêtre pendant le défilement : « Enregistrer », « Annuler » (le même geste que l'ancien « Fermer ») */}
             <div className="trx-plein trx-actions trx-dossier-pied" data-pied-dossier>
               <button type="submit" className="svv-btn svv-btn-primary gst-btn" disabled={envoi || !references.lotD || somme.motif !== null || manqueSociete !== null || manqueTaux !== null} data-enregistrer-dossier>Enregistrer</button>

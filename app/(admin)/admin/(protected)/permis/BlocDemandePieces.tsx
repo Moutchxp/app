@@ -1,6 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Envoyer à la mairie » et sa reprise si le serveur n'est pas atteint (même clé : jamais deux mails à la mairie)
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 // Générateur + validateur PURS (aucun import serveur) → utilisables dans le bundle client pour l'aperçu et le pré-contrôle.
 import { composerComplementPieces, problemeTexteComplement } from '../../../../lib/permis/complementPieces';
 import { BlocRepliable } from './BlocRepliable'; // motif de repli PARTAGÉ de l'écran (fermé par défaut, sans mémoire, en-tête <button> accessible)
@@ -233,20 +237,27 @@ export function BlocDemandePieces({ dossierId, famillesManquantes }: { dossierId
   const toutCocher = () => appliquerSelection(new Set(codesManquants));
   const toutDecocher = () => appliquerSelection(new Set());
 
-  const envoyer = useCallback(async () => {
+  /* 🔴🔴 (17/12/2026) « Envoyer à la mairie » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (le bloc le dit) ; dix minutes :
+     « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux mails à la mairie (573) */
+  const g = useGesteAvecReprise();
+  const envoyer = useCallback(async (cleExistante: string | null = null) => {
     const probleme = problemeTexteComplement(objet, corps); // pré-contrôle client (le serveur revalide)
     if (probleme !== null) { setMessage(`Envoi refusé : ${probleme}.`); return; }
     setEnvoi(true); setMessage(null);
+    const cle = cleExistante ?? nouvelleCleGeste('permis-demander-pieces');
+    const body = JSON.stringify({ cleIdempotence: cle, dossierId, familles: [...coches], objet, corps, compteCommeRelance: compteEnvoi, destinataires: selDestEnvoi, destinatairesAjoutes: ajoutesParmi(selDestEnvoi) });
     try {
-      const res = await fetch('/api/admin/permis/demander-pieces', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dossierId, familles: [...coches], objet, corps, compteCommeRelance: compteEnvoi, destinataires: selDestEnvoi, destinatairesAjoutes: ajoutesParmi(selDestEnvoi) }),
+      const i = await g.executer<AvecReprise & { statut?: number; ok?: boolean; d?: unknown }>({ cle, libelle: `Demande de pièces à la mairie (dossier n° ${dossierId})` }, async (reprise) => {
+        const x = await requeteAvecReprise(() => fetch('/api/admin/permis/demander-pieces', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+        return x.issue === 'reponse' ? { essais: x.essais, statut: x.res.status, ok: x.res.ok, d: x.d } : { reprise: x.issue, essais: x.essais };
       });
-      const d = (await res.json().catch(() => ({}))) as { ok?: boolean; destinataire?: string; erreur?: string };
-      if (res.ok && d.ok) { setMessage(`Demande envoyée à ${d.destinataire}.`); setMode('cases'); await chargerEtat(); }
-      else setMessage(libelleErreur(res.status, d.erreur, 'envoi impossible'));
+      if (i.reprise === 'limite') return; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+      if (i.reprise === 'arret') { setMessage(MOTIF_ARRET_REPRISE); return; }
+      const d = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { ok?: boolean; destinataire?: string; erreur?: string };
+      if (i.ok && d.ok) { setMessage(`Demande envoyée à ${d.destinataire}.`); setMode('cases'); await chargerEtat(); }
+      else setMessage(libelleErreur(i.statut ?? 0, d.erreur, 'envoi impossible'));
     } catch { setMessage('envoi impossible'); } finally { setEnvoi(false); }
-  }, [dossierId, coches, objet, corps, compteEnvoi, selDestEnvoi, ajoutesParmi, chargerEtat]);
+  }, [dossierId, coches, objet, corps, compteEnvoi, selDestEnvoi, ajoutesParmi, chargerEtat, g]);
 
   const peutEnvoyer = repliable && objet.trim() !== '' && corps.trim() !== '' && selDestEnvoi.length > 0 && !envoi; // LOT 32 : au moins un destinataire
 
@@ -347,6 +358,8 @@ export function BlocDemandePieces({ dossierId, famillesManquantes }: { dossierId
             )}
 
             {message && <div role="status" style={{ fontSize: 12, color: 'var(--color-svv-ink)' }}>{message}</div>}
+            {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+            <LignesGesteReprise g={g} onReessayer={(cle) => { void envoyer(cle); }} />
 
             {/* PART-3e — DÉCLARER une relance faite HORS de l'outil (constat, AUCUN envoi). REPLI PUR : même motif `BlocRepliable` que les
                 autres blocs de l'écran, FERMÉ PAR DÉFAUT (geste rare) et sans mémoire d'ouverture. Contenu + comportement INCHANGÉS une

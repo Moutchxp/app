@@ -78,8 +78,10 @@ export function JoursForclusion({ jours, forclusionLe }: { jours: number; forclu
  * annoncée EN CLAIR (motif R5c) AVANT le bouton « Lancer la demande CADA ». Le message de conséquence dépend du canal :
  * e-mail immédiat (copie en PJ) si une adresse CADA est configurée, sinon mise en file de dépôt (saisie manuelle).
  */
-export function CarteSaisissable({ d, cadaEmailVide, retour, onLancer }: {
+export function CarteSaisissable({ d, cadaEmailVide, retour, onLancer, complement }: {
   d: SaisissableAffichee; cadaEmailVide: boolean; retour?: RetourCible; onLancer?: (demandeId: number) => void;
+  /** 🔴🔴 (17/12/2026) sous le bouton : les lignes de la reprise d'un lancement (« en attente », « non abouti ») pour CETTE demande ; absent : rien */
+  complement?: (demandeId: number) => ReactNode;
 }) {
   return (
     <article className="svv-card flex flex-col gap-2" style={{ minWidth: 0 }}>
@@ -114,12 +116,15 @@ export function CarteSaisissable({ d, cadaEmailVide, retour, onLancer }: {
         )}
         <MessageRetour r={messageIci(retour ?? null, `lancer-${d.demandeId}`)} />
       </div>
+      {complement?.(d.demandeId)}
     </article>
   );
 }
 
-export function SectionSaisissables({ saisissables, cadaEmailVide, retour, onLancer }: {
+export function SectionSaisissables({ saisissables, cadaEmailVide, retour, onLancer, complement }: {
   saisissables: SaisissableAffichee[]; cadaEmailVide: boolean; retour?: RetourCible; onLancer?: (demandeId: number) => void;
+  /** 🔴🔴 (17/12/2026) les lignes de la reprise d'un lancement, par demande (voir `CarteSaisissable`) */
+  complement?: (demandeId: number) => ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-2">
@@ -127,7 +132,7 @@ export function SectionSaisissables({ saisissables, cadaEmailVide, retour, onLan
       {saisissables.length === 0 ? (
         <PhraseVide>Aucune demande n’est actuellement saisissable : soit le refus tacite d’un mois n’est pas encore acquis, soit le délai de saisine (deux mois) est forclos, soit tous les dossiers ont déjà été marqués reçus.</PhraseVide>
       ) : (
-        saisissables.map((d) => <CarteSaisissable key={d.demandeId} d={d} cadaEmailVide={cadaEmailVide} retour={retour} onLancer={onLancer} />)
+        saisissables.map((d) => <CarteSaisissable key={d.demandeId} d={d} cadaEmailVide={cadaEmailVide} retour={retour} onLancer={onLancer} complement={complement} />)
       )}
     </section>
   );

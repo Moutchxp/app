@@ -1,6 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Lancer la demande CADA » et sa reprise si le serveur n'est pas atteint (même clé : jamais deux saisines)
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 import type { SaisinesData } from '../../../../lib/veille/saisinesSuivi';
 import {
   SectionSaisissables, SectionIndeterminees, SectionEnCours, SectionRecues, SectionAbandonnees, SectionFileDepot,
@@ -80,17 +84,30 @@ export function SaisinesVue({ onRecompter }: { onRecompter?: () => void } = {}) 
 
   // « Lancer » : succès = envoyée (e-mail) ou préparée (file) ; brouillon créé mais envoi non abouti = motif honnête (on
   // recharge quand même : la saisine est passée en brouillon / file). Refus de création (état, doublon) = 409 → message serveur.
-  const lancer = useCallback(async (demandeId: number): Promise<void> => {
+  /* 🔴🔴 (17/12/2026) « Lancer la demande CADA » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (la carte le dit) ; dix minutes :
+     « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux saisines (573, et l'index unique du serveur) */
+  const g = useGesteAvecReprise();
+  const derniereDemande = useRef<number | null>(null);
+  const lancer = useCallback(async (demandeId: number, cleExistante: string | null = null): Promise<void> => {
     const cle = `lancer-${demandeId}`;
-    const res = await fetch('/api/admin/permis/saisines', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'lancer', demandeId }) });
+    derniereDemande.current = demandeId;
+    const cleGeste = cleExistante ?? nouvelleCleGeste('permis-saisine-lancer');
+    const body = JSON.stringify({ action: 'lancer', demandeId, cleIdempotence: cleGeste });
+    const i = await g.executer<AvecReprise & { res?: Response; d?: unknown }>({ cle: cleGeste, libelle: `Saisine de la CADA (demande n° ${demandeId})` }, async (reprise) => {
+      const x = await requeteAvecReprise(() => fetch('/api/admin/permis/saisines', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+      return x.issue === 'reponse' ? { essais: x.essais, res: x.res, d: x.d } : { reprise: x.issue, essais: x.essais };
+    });
+    if (i.reprise === 'limite') return; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+    if (i.reprise === 'arret') { setRetour({ cle, texte: MOTIF_ARRET_REPRISE, ok: false }); return; }
+    const res = i.res as Response;
     if (res.ok) {
-      const b = (await res.json()) as { ok: boolean; canal?: string; motif?: string };
+      const b = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { ok: boolean; canal?: string; motif?: string };
       if (b.ok) setRetour({ cle, texte: b.canal === 'formulaire' ? 'Saisine préparée : à déposer sur le formulaire (voir la file de dépôt).' : 'Saisine envoyée à la CADA.', ok: true });
       else setRetour({ cle, texte: b.motif ?? 'Envoi impossible.', ok: false });
       rafraichir();
-    } else setRetour({ cle, texte: await erreurServeur(res, 'Lancement impossible.'), ok: false });
+    } else setRetour({ cle, texte: (typeof i.d === 'object' && i.d !== null && typeof (i.d as { erreur?: unknown }).erreur === 'string' ? (i.d as { erreur: string }).erreur : null) ?? `Lancement impossible (HTTP ${res.status}).`, ok: false });
     recompterSiSucces(res.ok, onRecompter); // pastille : recompter après un lancement réussi
-  }, [rafraichir, onRecompter]);
+  }, [rafraichir, onRecompter, g]);
 
   if (erreur) return <p role="alert" style={{ color: 'var(--color-svv-red)' }}>Suivi des saisines indisponible.</p>;
   if (!data) return <p style={{ color: 'var(--color-svv-muted)' }} aria-live="polite">Chargement des saisines…</p>;
@@ -119,7 +136,9 @@ export function SaisinesVue({ onRecompter }: { onRecompter?: () => void } = {}) 
     <div className="flex flex-col gap-4">
       {retourBanniere && <div><MessageRetour r={retourBanniere} /></div>}
 
-      <SectionSaisissables saisissables={sais.vis} cadaEmailVide={data.cadaEmailVide} retour={retour} onLancer={(id) => void lancer(id)} />
+      <SectionSaisissables saisissables={sais.vis} cadaEmailVide={data.cadaEmailVide} retour={retour} onLancer={(id) => void lancer(id)}
+        /* 🔴🔴 (17/12/2026) sous le bouton de LA demande lancée : l'attente (même clé), puis « non abouti » avec « Réessayer maintenant » (même clé) */
+        complement={(id) => (derniereDemande.current === id ? <LignesGesteReprise g={g} onReessayer={(cle) => { void lancer(id, cle); }} /> : null)} />
       <Pagination page={sais.pc} nbPages={sais.nb} total={data.saisissables.length} onPage={setPageSais} />
 
       <ListePaginee items={data.indeterminees}>{(vis) => <SectionIndeterminees indeterminees={vis} />}</ListePaginee>

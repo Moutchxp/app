@@ -8,6 +8,10 @@ import { LONGUEUR_MAX_MANDAT } from '../../../../lib/transaction/mandat';
 import { manquesCreateur } from '../../../../lib/mon-espace/compromisCommun';
 import type { TransactionDuMandat } from '../../../../lib/mon-espace/creation';
 import type { VenteMonEspace } from '../../../../lib/mon-espace/mesAffaires';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Enregistrer » (la création prévient les collègues par mail) et sa reprise si le serveur n'est pas atteint
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from '../location/GesteAvecReprise';
 
 /**
  * ══ 🔴 MON ESPACE, LOT 5 (Arno, 02/11/2026) — « + NOUVEAU COMPROMIS » DEPUIS « MON ESPACE », EN TROIS TEMPS ═════════════════════════════════════
@@ -148,13 +152,33 @@ export function NouveauCompromis({ onFermer, onCree, modeAgence = false }: { onF
   // 🔴 Arno (05/11/2026) — après la création : la fenêtre « Compromis enregistré » et son récapitulatif.
   const [confirme, setConfirme] = useState<{ id: number; recap: RecapCommunEcran | null } | null>(null);
   const recapRecu = useRef<RecapCommunEcran | null>(null);
-  const envoyerCreation = async (corps: Record<string, unknown>): Promise<{ motif: string | null; data: number | null }> => {
-    try {
-      const r = await fetch(URL_COMPROMIS, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
-      const d = (await r.json()) as { etat?: string; motif?: string; message?: string; data?: number; commun?: RecapCommunEcran };
-      if (d.etat === 'ok') { recapRecu.current = d.commun ?? null; return { motif: null, data: d.data ?? null }; }
-      return { motif: d.motif ?? d.message ?? (r.status === 403 ? 'Accès refusé : droit « Mon espace » requis (ou session expirée).' : 'Enregistrement refusé.'), data: null };
-    } catch { return { motif: 'Enregistrement impossible : le serveur n’a pas répondu.', data: null }; }
+  /* ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC : « Enregistrer » crée le compromis ET prévient les collègues par mail — la clé est fabriquée au clic,
+     mise dans la requête et renvoyée telle quelle tant que le serveur n'est pas atteint (5 s, 15 s, 30 s, puis 30 s, 10 min : le formulaire dit « Envoi en
+     attente — il partira automatiquement ») ; le serveur ne refait JAMAIS un geste dont il a la clé (573). Dix minutes : « non abouti », l'administrateur
+     prévenu, « Réessayer maintenant » reprend la MÊME clé et le même dossier (`dernier`). Un nouveau clic sur « Enregistrer » = une clé neuve. */
+  const g = useGesteAvecReprise();
+  const dernier = useRef<Record<string, unknown> | null>(null);
+  const envoyerCreation = async (corps: Record<string, unknown>, cleExistante: string | null = null): Promise<{ motif: string | null; data: number | null; reprise?: 'limite' | 'arret' }> => {
+    const cle = cleExistante ?? nouvelleCleGeste('mon-espace-compromis');
+    dernier.current = corps;
+    const body = JSON.stringify({ ...corps, cleIdempotence: cle });
+    const i = await g.executer<AvecReprise & { statut?: number; d?: unknown }>({ cle, libelle: 'Compromis « Mon espace » (les collègues prévenus par mail)' }, async (reprise) => {
+      const x = await requeteAvecReprise(() => fetch(URL_COMPROMIS, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+      return x.issue === 'reponse' ? { essais: x.essais, statut: x.res.status, d: x.d } : { reprise: x.issue, essais: x.essais };
+    });
+    if (i.reprise === 'limite') return { motif: null, data: null, reprise: 'limite' }; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+    if (i.reprise === 'arret') return { motif: MOTIF_ARRET_REPRISE, data: null, reprise: 'arret' };
+    const d = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { etat?: string; motif?: string; message?: string; data?: number; commun?: RecapCommunEcran };
+    if (d.etat === 'ok') { recapRecu.current = d.commun ?? null; return { motif: null, data: d.data ?? null }; }
+    return { motif: d.motif ?? d.message ?? (i.statut === 403 ? 'Accès refusé : droit « Mon espace » requis (ou session expirée).' : 'Enregistrement refusé.'), data: null };
+  };
+  /** « Réessayer maintenant » après dix minutes sans serveur : le même dossier, la MÊME clé ; enregistré : la fenêtre « Compromis enregistré » */
+  const reessayerCreation = async (cle: string): Promise<void> => {
+    const corps = dernier.current;
+    if (corps === null) return;
+    const r = await envoyerCreation(corps, cle);
+    if (r.reprise !== undefined) return;
+    if (r.motif === null && r.data !== null && r.data > 0) setConfirme({ id: r.data, recap: recapRecu.current }); else setMotif(r.motif);
   };
   useEffect(() => {
     let vivant = true;
@@ -229,6 +253,8 @@ export function NouveauCompromis({ onFermer, onCree, modeAgence = false }: { onF
     // 🔴 Arno (06/12/2026, décision 4) — mon taux est dans la page ; celui d'un collègue est demandé au serveur au moment où je le choisis (`lireTaux`).
     return <FormulaireDossier societe={societe} vente={null} references={refs} repartitionInitiale={repartition} mandatFixe={verifie} envoyer={envoyerCreation} partageASaisir
       tauxDuProfil motTaux={MOT_TAUX_COMMISSION} parCote lireTaux={(id) => lireTauxDuCollegue(societe, verifie, id)}
+      /* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé, même dossier) */
+      complement={<LignesGesteReprise g={g} onReessayer={(cle) => { void reessayerCreation(cle); }} />}
       {...(messageForm === undefined ? {} : { message: messageForm })}
       controleCreation={({ personnes, repartition: rep, partageDefini }) => manquesCreateur({ entreeId: rep.entreeId, sortieId: rep.sortieId, partageDefini,
         personnes: personnes.map((p) => ({ role: p.role, type: p.type, nom: p.nom, prenom: p.prenom, telephone: p.telephone, email: p.email })) }, refs.titulaireId)}
