@@ -292,6 +292,34 @@ relance après une réponse partielle crée un NOUVEAU jeton. Une adresse rejet�
 
 Une demande ne s'efface jamais : elle se classe.
 
+### 3.2 Ce qui ferme une demande et son lien (constat du 17/12/2026)
+
+Arno, 17/12/2026 : il a ouvert en production un lien de complément et a lu « Cette demande est close : il n'y a plus d'informations à
+transmettre avec ce lien. Elle a été close le 17/12/2026 à 12h10. » ; il craignait une durée de vie limitée (« il ne faudrait pas de
+durée limite de vie du lien »). Relevé du code à cette date, geste par geste — ce que chacun écrit, et la page que le propriétaire voit
+ensuite en ouvrant son lien. Un lien (jeton) se ferme par `ferme_le` + `ferme_motif` ; une demande se clôt par son `statut` et `clos_le` ;
+chaque geste est au journal (`location_complement_journal`).
+
+| Geste | Code | Demande | Lien(s) | Journal | Page du propriétaire |
+|---|---|---|---|---|---|
+| Le propriétaire envoie ses informations | `complement_public_deposer` (553), `complement_public_deposer_pieces` (560) ; puis `traiterUneReponse` | `completee` (`clos_le`) si plus rien ne manque, sinon `retour_partiel` | TOUS les liens ouverts : `reponse` | `envoi`/`ok`, `reponse` | la confirmation, datée |
+| Le propriétaire confirme « Ne plus recevoir ces rappels » | `complement_public_deposer` (sorte `arret`) ; `traiterUneReponse` | `arretee` / `refus_relances`, `clos_le`, `rappels_refuses_le` | aucun : le lien RESTE valable | `arret_proprietaire` | le formulaire (le lien sert encore) |
+| « Classer définitivement » (un collaborateur, un motif) | `classerDemande` | `classee` + motif, `clos_le` | `classee` | `classer` (son compte, son motif) | « close » |
+| « Compléter », « Modifier », « Valider » / « Tout valider », « Confirmer la nouvelle date » / « Ignorer » (écart d'AGO) — quand plus rien ne reste à demander | `completerChamp`, `modifierChamp`, `validerValeurs`, `confirmerEcartAgo`, `ignorerEcartAgo` → `reclasserDemandesOuvertes` puis `classerDemandesTerminees` | `completee` (`clos_le`), puis `classee` (« Toutes les informations reçues ont été validées ») | `completee` | `completee_agence` (le compte du collaborateur), puis `classer` automatique | « close » |
+| « Refuser » une valeur | `refuserValeur` → `classerDemandesTerminees` | une demande `completee` qui retrouve un manque repasse `retour_partiel` (`clos_le` vidé) ; sinon `classee` | (déjà fermés) | `refuser` | — |
+| « Relancer maintenant », « Redemander », relance automatique | `envoyerRelance` (« Redemander » : `continuerDemande`) | plus rien à redemander : `completee` (comme ci-dessus) ; mail rejeté : `arretee` / `mail_en_erreur`, `clos_le` | l'ancien : `remplace` (un nouveau lien part) ; mail rejeté : `arretee` | `relance`, `continuer`, `completee_agence` | « lien remplacé » (ou « close ») |
+| Ouvrir l'écran Compléments | `lireSuivi` → `classerDemandesTerminees()` (toutes les demandes) | `completee` sans plus rien à valider → `classee` | ceux encore ouverts : `classee` | `classer` automatique | « close » |
+| La minuterie de la Location (toutes les 5 minutes) | `passeRelancesComplement` → `reclasserDemandesOuvertes()` puis `classerDemandesTerminees()` | plus rien à demander (la fiche a tout) : `completee`, puis `classee` | `completee` | `completee_agence` au nom de « Relances automatiques », puis `classer` automatique | « close » |
+| La création, quand le mail au propriétaire est rejeté | `creerDemande` | `arretee` / `mail_en_erreur`, `clos_le` | `arretee` | `mail_proprietaire`/`echec` | « close » |
+| La durée : 30 jours après la création ou la relance | `VALIDITE_JOURS` (`demandeRepo.ts`), `expire_le` lu par les fonctions publiques (553, 560, 563, 565, 567) | rien n'est écrit | rien n'est écrit : le lien est refusé après la date | les ouvertures suivantes, `invalide` | « Ce lien n'est plus valide » (jamais « close ») |
+
+Ne ferment rien : « Arrêter les relances » (les relances s'arrêtent, le lien reste valable), « Reprendre les relances », « Modifier les
+informations demandées ». La page « close » vient donc d'un lien fermé `classee`, `completee`, `arretee` (ou `arret`, avant le
+05/12/2026), ou d'un lien ouvert dont la demande n'est plus en cours ; sa date est la fermeture du lien, à défaut la clôture de la demande.
+Le 17/12/2026 à 12h10, aucun lien de la production n'avait 30 jours (la première demande date du 14/12) : la durée n'y est pour rien. Le
+relevé en lecture seule `.captures/complements-fenetres/0-demande-close-lecture-seule.sh` (à lancer par Arno) dit lequel de ces gestes a
+fermé la demande.
+
 ---
 
 ## 4. Le schéma de données (migration 553, additive)
