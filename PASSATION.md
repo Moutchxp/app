@@ -37,7 +37,8 @@
 > puis le 15/12, les lots de la journée en recette (§ 3), et à 20h39 la MISE EN PRODUCTION de `1811a7c0` (migrations 561 à 569, lancée par Arno) —
 > § 5.6 et § 6 ; puis à 22h41, la fiche du bien : les compléments du propriétaire dans le bloc « Caractéristiques » (Location et Gestion, recette) —
 > § 3 et § 6 ; puis les 16 et 17/12, les lots consignés au § 3 (compléments, cadre du 20 %, annexes, champs à 16 px, relève et envois, clé par geste,
-> jeton Drive) ; puis le 17/12 à 10h42, la MISE EN PRODUCTION de `11f4a57e` (migrations 570 à 573, lancée par Arno) — § 5.6 et § 6.
+> jeton Drive) ; puis le 17/12 à 10h42, la MISE EN PRODUCTION de `11f4a57e` (migrations 570 à 573, lancée par Arno) — § 5.6 et § 6 ; puis le soir
+du 17/12, le lien du « Complément propriétaire » sans durée de vie et fermé après l'envoi, ses deux pages (migration 574, recette) — § 2, § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -133,10 +134,11 @@ Repères techniques :
 
 ### Migrations
 
-- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (14/12/2026, le soir) : **560**, `560_location_complement_pieces_ago_decompte.sql`
-  (la 558 et la 559 le même jour ; la 555, la 556 et la 557 le 13/12) ; le prochain numéro libre est donc **561**. La garde `migrationsEnAttente.test.ts`
-  énumère les migrations à venir : l'étendre à chaque nouvelle.
-- **En production : jusqu'à la 560**, depuis le 14/12/2026 à 21h45 (`5f96cfc8`, § 6) ; la 525 (fichier `361_…` de `db/migrations-en-attente`) reste en attente.
+- Seulement si **indispensables**, au **numéro libre suivant**. Dernière (17/12/2026, le soir) : **574**, `574_location_complement_lien_sans_duree.sql`
+  (recette seulement) ; le prochain numéro libre est donc **575**. La garde `migrationsEnAttente.test.ts` énumère les migrations à venir : l'étendre à
+  chaque nouvelle.
+- **En production : jusqu'à la 573**, depuis le 17/12/2026 à 10h42 (`11f4a57e`, § 6) ; la **574** part à la prochaine mise en production (répétition
+  prête : `.captures/migrations-574/`) ; la 525 (fichier `361_…` de `db/migrations-en-attente`) reste en attente.
 - **Ajout seul, idempotentes** (`IF NOT EXISTS`), **enveloppées** : `psql -X -q -v ON_ERROR_STOP=1 -1 -f …`, jouées deux fois sans erreur.
 - **Appliquées à la RECETTE seulement.**
 - Le code doit tourner SANS elles : sondes de schéma `colonneExisteMemo`, hors transaction.
@@ -2630,6 +2632,65 @@ ni lu ni modifié ; seuls ses droits ont été regardés), aucune donnée modifi
   deux côtés (production après la mise en production de ce soir) ; ⑤ `3-revoquer-ancien-jeton.sh --essai` puis sans, sur `env-recette-avant-<date>.env`,
   puis `drive:verifier` ; ⑥ rien à purger. Puis, et seulement après la mise en production : le chantier `deploy/maj/serveur.sh` / `.captures/maj`.
 
+### 17/12/2026 (soir) — LOT « Lien du Complément propriétaire : sans durée de vie, fermé après envoi » (recette uniquement, FAIT — à mettre en production avec la 574)
+
+Arno a ouvert en production un lien de complément et a lu « Cette demande est close : il n'y a plus d'informations à transmettre avec ce lien. Elle a
+été close le 17/12/2026 à 12h10. » ; il craignait une durée de vie : **« il ne faudrait pas de durée limite de vie du lien »**. Décision : AUCUNE durée
+de vie — le lien reste valable tant que le propriétaire n'a pas cliqué « Envoyer » ; dès l'envoi, plus aucune modification ; le mail ne mentionne aucune
+durée ; deux pages mot pour mot, plus jamais le mot « close », aucune donnée du bien. Règles tenues : recette uniquement, aucun ssh, aucune mise en
+production, pas de push, aucun secret lu ni affiché, aucune donnée existante modifiée (données d'essai nommées seulement).
+- **① Le constat — `f7f6d018` docs(location): Recense ce qui ferme une demande de complément et son lien** : § 3.2 de `docs/COMPLEMENT_PROPRIETAIRE.md`,
+  geste par geste, ce que chacun écrit (demande, lien, journal) et la page vue ensuite. La durée existait bien : `VALIDITE_JOURS = 30`, `expire_le` lue
+  par 7 fonctions publiques, « Il reste valable 30 jours » dans le mail. **La fermeture de 12h10 n'est PAS l'échéance** : aucun lien de la production
+  n'avait 30 jours (première demande le 14/12) et un lien expiré affiche « Ce lien n'est plus valide », jamais « close ». Le code seul ne dit pas LEQUEL
+  des gestes : « Classer définitivement » ; « Compléter », « Modifier », « Valider », écart d'AGO tranché, « Relancer » ou « Redemander » quand plus rien
+  ne reste à demander ; l'ouverture de l'écran Compléments (classement automatique) ; la minuterie de la Location ; un mail rejeté. Indice : la minuterie
+  passe toutes les 5 minutes depuis le démarrage du serveur (10h42:24 → 12h07, 12h12), pas à 12h10 — un geste d'un collaborateur est plus probable.
+  **Relevé ARNO en lecture seule (jamais lancé à cette heure)** : `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/complements-fenetres/0-demande-close-lecture-seule.sh`
+  (une commande ssh ; `sudo -n -u postgres psql` en session lecture seule, `BEGIN READ ONLY … ROLLBACK` ; la page publique n'est pas appelée ; ni jeton
+  ni donnée personnelle : n° de demande, lot, gestes, heures, numéro de compte ; sortie rangée à côté du script ; autre minute : `… .sh 2026-12-17 12:10`).
+  Éprouvé sur la recette (trois minutes témoins, dont la 302 fermée par la minuterie puis classée) et de bout en bout avec un faux ssh.
+- **② `7889fe98` feat(location): Retire la durée de vie du lien du complément (migration 574)** : la **574** (additive : aucune table, colonne ni ligne ;
+  les 7 fonctions publiques — mêmes signatures, droits, contrôles — SANS la condition d'échéance ; `complement_public_statut` ne rend plus `expire` ; un
+  commentaire sur `expire_le`) : les liens déjà envoyés en profitent sans réécrire de ligne. Le code pose `expire_le = 'infinity'` (`SQL_SANS_ECHEANCE`,
+  `jeton.ts`) à la création et à la relance (jamais échu, même sans la 574). Le mail ne dit plus « Il reste valable 30 jours » ; la notification de l'arrêt
+  des rappels ne parle plus d'échéance ; l'aide de la page neutre ne dit plus « Il a expiré, ou il a déjà servi » ; l'état « expiré » et `echec_expire`
+  quittent la page et le signalement à gestion@ (une base d'avant la 574 qui dirait « expire » : page neutre).
+- **③ `64f07882` feat(location): Pages du lien servi et de la demande fermée par l'agence** : `pageDejaRecu` = « Merci, vos informations nous ont bien
+  été transmises le JJ/MM/AAAA. Pour toute modification, écrivez à gestion@criterimmo.fr. » (date de l'envoi, Paris) ; `pageDemandeInactive` (ex-
+  `pageDemandeClose`) = « Cette demande n'est plus active. Pour nous transmettre des informations, écrivez à gestion@criterimmo.fr. » (sans date) ; un
+  ENVOI sur un tel lien : « Vos informations n'ont pas pu être transmises au service gestion : cette demande n'est plus active. » + la même phrase
+  (journalisé, signalé à gestion@, dont le mail cite ces mots). L'adresse = coordonnées de la gestion (Paramètres, 561), à défaut `gestion@criterimmo.fr` ;
+  le téléphone n'y est plus (question ③ ci-dessous). La page « Merci » juste après l'envoi et la page du lien remplacé ne changent pas.
+- **④ `22feb12d` test(location): Éprouve le lien sans durée, fermé après l'envoi** : `lienSansDuree.test.ts` (11 épreuves, dans `npm test`) et
+  `lienSansDuree.itest.ts` (5, recette, transaction annulée, rôle `svav_complement` : un lien à l'échéance passée s'ouvre et sert une fois ; « Classer
+  définitivement » → « n'est plus active », envoi non transmis ; une VRAIE relance pose un lien sans échéance et remplace l'ancien).
+- **Migration 574** : appliquée sur `svav_recette` seulement, après `current_database()`, deux passes (`.captures/complements-fenetres/appliquer-574-recette.txt` ;
+  définitions d'avant gardées : `574-fonctions-avant-recette.sql`) ; diff mécanique des 7 fonctions avec leur dernière définition : seule l'échéance
+  diffère. **Répétition pour la production : `.captures/migrations-574/`** (`copier-prod.sh` — `pg_dump` par `sudo -n -u postgres`, aucun secret en
+  argument, À ÉPROUVER : la seule différence avec 570-573 —, `epreuve.sh` — 7 fonctions exactement, droits et signatures identiques, aucune table, colonne,
+  contrainte ni index touché, aucun lien ouvert dit « expiré », 2e passe, golden —, `effacer-copie-prod.sh`) ; `bash -n` des trois, lectures de l'épreuve
+  rejouées sur la recette.
+- **À l'écran** (recette :3000, code à jour) : données d'essai créées par le VRAI code (`L0-donnees-essai.ts`, mail capturé sans envoi) — propriétaire
+  **499** « _TEST LIEN SANS DURÉE » (courriel en `example.invalid`), demandes **426** (lien vieilli d'un jour : s'ouvre, envoyé, « complétée »), **427**
+  (classée par l'agence), **428** (formulaire ouvert, classée par `L0-classer.ts`, puis envoi → non transmis). `L1-ecran.mjs` : **86 contrôles OK** —
+  1 280 et 390 px, clair et sombre, statuts 200 / 410, textes exacts, aucun défilement horizontal, ni « close » ni donnée du bien, aucune erreur de script ;
+  captures `.captures/complements-fenetres/L1-*.png`. **3 mails** sont partis par la recette, redirigés vers a.jorel@ : l'accusé et le récapitulatif de
+  426, l'alerte d'échec de 428.
+- **Contrôles** : `npm test` ENTIER vert avant chaque commit — au dernier, **2 269 fichiers, 32 713 tests, 21 ignorés** (130 s) ; golden **11/11** ;
+  `npm run verif:build` ✅ (Turbopack 53 s, webpack 80 s, migrations 9 s ; `.captures/verif-build/2026-12-17-1815-*`) ; preuve de construction
+  `/admin/login` 200 sans erreur ; itests nommés : `lienSansDuree.itest.ts` 5/5 ; `reclassementSansReponse` et `envoiProprietaire` (modifiés) : leurs cas
+  touchés verts, **2 échecs PRÉ-EXISTANTS** (ils attendent encore la rubrique « exercice concerné » `decompteExercice`, retirée le 15/12 — mêmes échecs sur
+  `7312700d`, prouvé dans une copie de travail détachée, effacée) ; comptes de la base identiques avant et après chaque itest.
+- **Incident** : capot fermé sur batterie de 14h49 à 17h59 → veille et réveils de maintenance ; une suite lancée à 14h49 a gelé puis expiré en masse
+  (faux rouge, aucun résumé) ; relancée Mac réveillé : verte. Les longues commandes passent désormais sous `caffeinate -i`.
+- **Questions à Arno (rien n'est codé)** : ① à chaque relance, le lien du mail PRÉCÉDENT se ferme (« remplacé ») — la spécification d'origine (doc § 6.1,
+  05/12) les voulait valables ; avec « le lien reste valable tant que le propriétaire n'a pas cliqué Envoyer », les laisser ouverts (tous se ferment à la
+  première réponse) ? Recommandation : oui. ② **Le jeton en clair est gardé en base** dans le texte des mails de demande (`location_complement_mail.texte`,
+  historique du bien, depuis la 558 : 3 sur 3 en recette) ; sans échéance, quiconque lit la base ou une sauvegarde peut ouvrir les liens encore ouverts —
+  masquer le lien dans la copie gardée (et décider à part des copies déjà gardées) ? Recommandation : masquer. ③ Le téléphone de la gestion n'est plus
+  sur ces deux pages (les mots d'Arno ne le citent pas) : le remettre ?
+
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
 Il est partagé par trois écrans :
@@ -2997,6 +3058,13 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 ---
 
 ## 6. État courant & prochaine action
+
+### Dépôt (17/12/2026, soir)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit les 4 commits du lot « lien du complément sans durée de vie » (§ 3,
+  « 17/12/2026 (soir) ») : `f7f6d018`, `7889fe98`, `64f07882`, `22feb12d`. `origin/main` = **`7312700d`** (poussé par Arno) : **5 commits en avance,
+  NON poussés**. La 574 est appliquée en recette seulement ; la production est à la 573 ; **prochain numéro libre : 575**.
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
 
 ### Dépôt (17/12/2026, 10h50)
 
@@ -3656,6 +3724,14 @@ Arno, 17/12 au matin, mot pour mot : « on pousse les commits et on envoie en pr
 
 ### Prochaine action immédiate
 
+- **🔴 Le lien du « Complément propriétaire » (17/12, soir — § 3) : en recette seulement, 5 commits non poussés, migration 574.** À Arno :
+  ① le relevé en lecture seule de la demande close le 17/12 à 12h10, Terminal de macOS (une commande ssh) :
+  `bash /Users/macbookprom4arnaud/sansvisavis/app/.captures/complements-fenetres/0-demande-close-lecture-seule.sh` — sa sortie dit le geste (minuterie,
+  « Classer définitivement », « Compléter »… ou mail rejeté) ; ② les trois questions du § 3 (liens des mails précédents, jeton en clair dans l'historique
+  du bien, téléphone sur les deux pages) ; ③ à la prochaine mise en production : la **574 AVANT le code** (l'outil le fait), répétée sur une copie par
+  `.captures/migrations-574/` (`copier-prod.sh`, `epreuve.sh`, `effacer-copie-prod.sh`) et les scripts `.captures/maj/1-` à `6-` réalignés sur le nouveau
+  HEAD. Dette relevée, non corrigée : `reclassementSansReponse.itest.ts` et `envoiProprietaire.itest.ts` attendent encore `decompteExercice` (2 cas rouges,
+  antérieurs au lot).
 - **🔴 EN PRODUCTION depuis le 17/12 à 10h42 : `11f4a57e`, migrations 570 à 573 (§ 6, « Production »)** — tout ce qui était « en recette seulement »
   depuis le 15/12 au soir est en service : la clé par geste pour TOUS les mails (`2a3ababa` → `117d015f` ; l'inventaire des gestes couverts et non
   couverts : § 3, « 17/12/2026 (matin) »), la clé par geste des mails de service (573), les envois hors serveur (572), la file d'envoi à son minuteur et
