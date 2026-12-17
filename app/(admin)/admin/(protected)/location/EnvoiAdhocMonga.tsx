@@ -8,6 +8,10 @@ import { lienDestinataires, type ConfirmationAction } from '../../../../lib/loca
 import { dateCourte, editionNouvelleLocation, FORMAT_ADRESSE, htmlNouvelleLocation, verifierDestinataires, type DestinatairePropose, type DonneesNouvelleLocation } from '../../../../lib/location/mailNouvelleLocation';
 import type { Retouche } from '../../../../lib/location/texteModifiable';
 import { CSS_TEXTE_MODIFIABLE, ModifierTexteMail } from './TexteModifiableMail';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Envoyer » et sa reprise si le serveur n'est pas atteint (même clé : jamais deux envois à ADHOC & MONGA)
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from './GesteAvecReprise';
 
 /**
  * ══ 🔴🔴 LOCATION — LE BOUTON « ENVOI ADHOC & MONGA » ET SA FENÊTRE DE CONFIRMATION (Arno, 21/10/2026) ══════════════════════
@@ -81,6 +85,9 @@ export function EnvoiAdhocMonga({ bailId, dernierEnvoi = null, ouvrirAuMontage =
   const [message, setMessage] = useState('');
   /** 🔴 Arno (10/11/2026) — le texte modifié (appel, introduction, conclusion, politesse) ; le dossier reste protégé. */
   const [retouche, setRetouche] = useState<Retouche | undefined>(undefined);
+  /* 🔴🔴 (17/12/2026) « Envoyer » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (le pied de la fenêtre le dit) ; dix minutes :
+     « non abouti », « Réessayer maintenant » reprend la MÊME clé ; « Réessayer » après un refus du serveur : une clé neuve (un nouveau clic) */
+  const g = useGesteAvecReprise();
   const zoneMessage = useRef<HTMLTextAreaElement | null>(null);
   // La zone s'agrandit avec le texte (jamais de barre de défilement interne).
   useEffect(() => {
@@ -129,15 +136,21 @@ export function EnvoiAdhocMonga({ bailId, dernierEnvoi = null, ouvrirAuMontage =
     setLignes((l) => l.map((x) => (x.cle === cle ? { ...x, [champ]: v } : x))); setMotif(null);
   };
 
-  const envoyer = async (): Promise<void> => {
+  const envoyer = async (cleExistante: string | null = null): Promise<void> => {
     const v = verifierDestinataires(lignes.map((l) => ({ adresse: l.adresse, libelle: l.libelle })));
     if (!v.ok) { setMotif(v.motif); return; }
     setEnvoi('envoi'); setMotif(null);
+    const cle = cleExistante ?? nouvelleCleGeste('nouvelle-location');
+    const body = JSON.stringify({ bailId, cleIdempotence: cle, destinataires: v.liste, ...(message.trim() === '' ? {} : { message }),
+      ...(retouche !== undefined ? { retouches: { nouvelle_location: retouche } } : {}) });
     try {
-      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bailId, destinataires: v.liste, ...(message.trim() === '' ? {} : { message }),
-          ...(retouche !== undefined ? { retouches: { nouvelle_location: retouche } } : {}) }) });
-      const d = await r.json() as { etat?: string; motif?: string; data?: { n: number; envoi: EnvoiLu } };
+      const i = await g.executer<AvecReprise & { d?: unknown }>({ cle, libelle: `Mail « Nouvelle location » à ADHOC & MONGA (bail n° ${bailId})` }, async (reprise) => {
+        const x = await requeteAvecReprise(() => fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+        return x.issue === 'reponse' ? { essais: x.essais, d: x.d } : { reprise: x.issue, essais: x.essais };
+      });
+      if (i.reprise === 'limite') { setEnvoi('repos'); return; } // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
+      if (i.reprise === 'arret') { setEnvoi('echec'); setMotif(MOTIF_ARRET_REPRISE); return; }
+      const d = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { etat?: string; motif?: string; data?: { n: number; envoi: EnvoiLu } };
       if (d.etat === 'ok' && d.data !== undefined) {
         setDernier(d.data.envoi);
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(EVENEMENT_ENVOI_LOCATION, { detail: bailId }));
@@ -245,6 +258,8 @@ export function EnvoiAdhocMonga({ bailId, dernierEnvoi = null, ouvrirAuMontage =
             <footer className="eam-pied">
               {envoi === 'echec' && motif !== null && <p className="eam-erreur eam-echec" role="alert" data-envoi-echec><strong>Envoi impossible</strong> : {motif}</p>}
               {envoi !== 'echec' && motif !== null && <p className="eam-erreur" role="alert">{motif}</p>}
+              {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+              <LignesGesteReprise g={g} onReessayer={(cle) => { void envoyer(cle); }} />
               <div className="eam-boutons">
                 <button type="button" className="svv-btn svv-btn-outline gst-btn" onClick={fermer} disabled={envoi === 'envoi'} data-annuler-envoi>Annuler</button>
                 <button type="button" className="eam-envoyer" onClick={() => { void envoyer(); }}

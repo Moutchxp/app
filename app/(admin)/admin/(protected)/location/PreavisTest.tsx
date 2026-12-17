@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { envoyer } from './commun';
 import { BADGE_TEST, EXPLICATION_TEST } from '../../../../lib/location/preavisTest';
 import type { LignePreavisAccueil } from '../../../../lib/location/preavis';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic : la création d'un préavis de test envoie ses mails (au créateur) — et sa reprise si le serveur n'est pas atteint
+import { envoyerGesteMail, LignesGesteReprise, useGesteAvecReprise } from './GesteAvecReprise';
 
 /**
  * ══ 🔴🔴 LE PRÉAVIS DE TEST, À L'ÉCRAN (Arno, 14/11/2026, 473) ═══════════════════════════════════════════════════════════════════════════
@@ -15,10 +17,13 @@ export function CreerPreavisTest({ disponible, apres }: { disponible: boolean; a
   const [ouvert, setOuvert] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
-  const creer = async (): Promise<void> => {
+  /* 🔴🔴 (17/12/2026) une clé NEUVE à chaque clic ; le même corps repart tant que le serveur n'est pas atteint ; un clic ne crée jamais deux tests ni deux séries de mails (573) */
+  const g = useGesteAvecReprise();
+  const creer = async (cleExistante: string | null = null): Promise<void> => {
     setEnvoi(true); setRefus(null);
-    const r = await envoyer({ action: 'creer-preavis-test' }, { propre: true });
+    const r = await envoyerGesteMail(g, { prefixe: 'preavis-test-creer', libelle: 'Création d’un préavis de test (mails au créateur seul)', corps: { action: 'creer-preavis-test' }, propre: true, cle: cleExistante });
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // dix minutes sans serveur : la ligne « non abouti » le dit, « Réessayer maintenant » reprend la MÊME clé
     if (r.motif !== null) { setRefus(r.motif); return; }
     setOuvert(false);
     apres('Préavis de test créé (badge « TEST ») : ses mails ne partent qu’à votre adresse. Ouvrez la ligne pour programmer la pré-visite (« Dans 2 minutes »).');
@@ -33,6 +38,8 @@ export function CreerPreavisTest({ disponible, apres }: { disponible: boolean; a
           <p className="pvt-texte">{EXPLICATION_TEST}</p>
           {!disponible && <p className="pvt-texte" role="note" data-preavis-test-indisponible>Disponible après la mise à jour de la base (migration 473).</p>}
           {refus !== null && <p className="pvt-refus" role="alert" data-preavis-test-refus>{refus}</p>}
+          {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+          <LignesGesteReprise g={g} onReessayer={(cle) => { void creer(cle); }} />
           <div className="loc-boutons" style={{ justifyContent: 'flex-start' }}>
             <button type="button" className="svv-btn svv-btn-primary gst-btn" disabled={!disponible || envoi} onClick={() => { void creer(); }} data-creer-preavis-test>
               {envoi ? 'Création…' : 'Créer le préavis de test'}</button>

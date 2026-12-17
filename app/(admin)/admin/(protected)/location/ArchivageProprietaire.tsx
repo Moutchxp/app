@@ -2,7 +2,9 @@
 
 import { LienRetour } from '../_composants/NavigationRetour';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { API, CSS_LOCATION_ECRANS, EtatLecture, envoyer, phraseMail, useLecture } from './commun';
+import { API, CSS_LOCATION_ECRANS, EtatLecture, phraseMail, useLecture } from './commun';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour la sortie / le retour (mail de portefeuille) et sa reprise si le serveur n'est pas atteint
+import { envoyerGesteMail, LignesGesteReprise, useGesteAvecReprise } from './GesteAvecReprise';
 import { CSS_RESULTATS } from './AccueilLocation';
 import { CSS_MODALE_ARCHIVAGE, ModaleArchivage } from './ModaleArchivage';
 import { QuestionOrigine } from './QuestionOrigine';
@@ -171,15 +173,23 @@ function BoutonArchivage({ etat, apres }: { etat: Lecture; apres: () => void }) 
   const a = etat.etat === 'ok' ? etat.data : null;
   const cle = a === null ? null : `${a.id}-${a.sortie?.le ?? ''}`;
   useEffect(() => { setConfirmer(false); setModale(false); setMotif(null); }, [cle]);
+  /* 🔴🔴 (17/12/2026) « Archiver définitivement » / « Réactiver » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint ; dix minutes :
+     « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux mails de portefeuille (573) */
+  const g = useGesteAvecReprise();
+  /** le dernier geste (ses arguments), pour le rejouer à l'identique avec la même clé */
+  const dernier = useRef<{ action: 'sortir' | 'reactiver'; confirmeOccupation: boolean; origine?: OrigineArchivage } | null>(null);
   if (etat.etat === 'erreur') return <EtatLecture etat={etat} />;
   if (a === null) return <button type="button" className="arc-gros arc-gros--attente" disabled>Chargement…</button>;
   const e: EtatBouton = etatBouton(a);
 
   // 🔴 RIEN N'EST ÉCRIT avant « Archiver définitivement » : c'est le seul geste qui envoie la sortie (avec son origine).
-  const agir = async (action: 'sortir' | 'reactiver', confirmeOccupation = false, origine?: OrigineArchivage): Promise<void> => {
+  const agir = async (action: 'sortir' | 'reactiver', confirmeOccupation = false, origine?: OrigineArchivage, cleExistante: string | null = null): Promise<void> => {
     setEnvoi(true); setMotif(null);
-    const r = await envoyer({ action, sujet: 'proprietaire', id: a.id, ...(confirmeOccupation ? { confirmeOccupation: true } : {}), ...(origine === undefined ? {} : { origine }) });
+    dernier.current = { action, confirmeOccupation, ...(origine === undefined ? {} : { origine }) };
+    const r = await envoyerGesteMail(g, { prefixe: `proprietaire-${action}`, cle: cleExistante, libelle: `${action === 'sortir' ? 'Archivage' : 'Réactivation'} du propriétaire ${a.nom}`,
+      corps: { action, sujet: 'proprietaire', id: a.id, ...(confirmeOccupation ? { confirmeOccupation: true } : {}), ...(origine === undefined ? {} : { origine }) } });
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // dix minutes sans serveur : la ligne « non abouti » le dit, « Réessayer maintenant » reprend la MÊME clé
     if (r.motif !== null) { setMotif(r.motif); return; }
     const d = (r.data ?? {}) as { biens?: number; locations?: number; locataires?: number };
     const motMail = phraseMail(r.mail) === null ? '' : ` ${phraseMail(r.mail)}`;
@@ -226,6 +236,8 @@ function BoutonArchivage({ etat, apres }: { etat: Lecture; apres: () => void }) 
         <ModaleArchivage apercu={a} envoi={envoi} motif={motif} demanderOrigine onConfirmer={(o) => void agir('sortir', true, o)} onAnnuler={() => { setModale(false); setMotif(null); }} />
       )}
       {motif !== null && !modale && !(confirmer && etapeOrigine) && <p className="cp-refus" role="alert">{motif}</p>}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé, même geste) */}
+      <LignesGesteReprise g={g} onReessayer={(k) => { const d = dernier.current; if (d !== null) void agir(d.action, d.confirmeOccupation, d.origine, k); }} />
       {bilan !== null && <p className="gst-info arc-bilan" role="status">{bilan}</p>}
     </div>
   );
@@ -310,6 +322,9 @@ function BoutonSortieBiens({ proprietaireId, apercuProprietaire, biens, choix, a
   const [envoi, setEnvoi] = useState(false);
   const [motif, setMotif] = useState<string | null>(null);
   const [bilan, setBilan] = useState<string | null>(null);
+  // 🔴🔴 (17/12/2026) la reprise de « Sortir définitivement » (même clé) et le dernier geste à rejouer
+  const g = useGesteAvecReprise();
+  const dernierSortie = useRef<{ origine: OrigineArchivage; confirmeOccupation: boolean } | null>(null);
   const cleChoix = choix.slice().sort((a, b) => a - b).join(',');
   useEffect(() => { setApercu(null); setEtape(null); setMotif(null); }, [cleChoix]);
   if (apercuProprietaire.etat === 'ok' && apercuProprietaire.data.sortie !== null) return <BoutonArchivage etat={apercuProprietaire} apres={apres} />;
@@ -337,10 +352,14 @@ function BoutonSortieBiens({ proprietaireId, apercuProprietaire, biens, choix, a
     setEnvoi(false);
   };
   // 🔴 RIEN N'EST ÉCRIT avant « Sortir définitivement » (ou « Archiver définitivement » quand tous les biens sont choisis).
-  const sortir = async (origine: OrigineArchivage, confirmeOccupation: boolean): Promise<void> => {
+  // 🔴🔴 (17/12/2026) une clé par clic, la reprise si le serveur n'est pas atteint ; « Réessayer maintenant » (dix minutes) reprend la MÊME clé et les mêmes arguments
+  const sortir = async (origine: OrigineArchivage, confirmeOccupation: boolean, cleExistante: string | null = null): Promise<void> => {
     setEnvoi(true); setMotif(null);
-    const r = await envoyer({ action: 'sortir-biens', proprietaireId, lotIds: choix, origine, ...(confirmeOccupation ? { confirmeOccupation: true } : {}) });
+    dernierSortie.current = { origine, confirmeOccupation };
+    const r = await envoyerGesteMail(g, { prefixe: 'biens-sortir', cle: cleExistante, libelle: `Sortie de ${choix.length} bien(s) du portefeuille (propriétaire n° ${proprietaireId})`,
+      corps: { action: 'sortir-biens', proprietaireId, lotIds: choix, origine, ...(confirmeOccupation ? { confirmeOccupation: true } : {}) } });
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
     if (r.motif !== null) { setMotif(r.motif); return; }
     const d = (r.data ?? {}) as { biens?: number; locations?: number; locataires?: number; proprietaireArchive?: boolean };
     setBilan([d.proprietaireArchive ? 'Le propriétaire et ses biens sont archivés' : `${d.biens ?? 0} bien(s) / annexe(s) sorti(s) de la gestion`,
@@ -385,6 +404,8 @@ function BoutonSortieBiens({ proprietaireId, apercuProprietaire, biens, choix, a
           onConfirmer={(o) => { if (o !== undefined) void sortir(o, true); }} onAnnuler={() => { setApercu(null); setMotif(null); }} />
       )}
       {motif !== null && apercu === null && <p className="cp-refus" role="alert">{motif}</p>}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé, même geste) */}
+      <LignesGesteReprise g={g} onReessayer={(k) => { const d = dernierSortie.current; if (d !== null) void sortir(d.origine, d.confirmeOccupation, k); }} />
       {bilan !== null && <p className="gst-info arc-bilan" role="status">{bilan}</p>}
     </div>
   );

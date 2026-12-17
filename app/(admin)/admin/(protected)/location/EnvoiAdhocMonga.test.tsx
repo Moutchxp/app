@@ -109,7 +109,7 @@ describe('🔴 la fenêtre de confirmation « Envoi ADHOC & MONGA »', () => {
     await clic(container.querySelector('[data-envoyer]'));
     expect(posts()).toHaveLength(1);
     expect(posts()[0].url).toBe('/api/admin/location/nouvelle-location');
-    expect(posts()[0].corps).toEqual({ bailId: 536, destinataires: [
+    expect(posts()[0].corps).toEqual({ bailId: 536, cleIdempotence: expect.stringMatching(/^nouvelle-location-/), destinataires: [
       { adresse: 'a.jorel@sansvisavis.com', libelle: 'Vous (Arnaud Jorel) · copie personnelle' },
       { adresse: 'gestion@criterimmo.fr', libelle: 'Service gestion (copie de confirmation)' },
       { adresse: 'laura@monga.io', libelle: 'MONGA — Laura' },
@@ -141,7 +141,10 @@ describe('🔴 la fenêtre de confirmation « Envoi ADHOC & MONGA »', () => {
     expect(container.querySelector('[data-fenetre-envoi]')).not.toBeNull();
     await clic(container.querySelector('[data-envoyer]'));
     expect(posts()).toHaveLength(2);
-    expect(posts()[1].corps).toEqual(posts()[0].corps);
+    // 🔴🔴 (17/12/2026) « Réessayer » après un REFUS du serveur est un nouveau clic : le même corps, une clé NEUVE
+    const [p0, p1] = [posts()[0].corps, posts()[1].corps] as Record<string, unknown>[];
+    expect({ ...p1, cleIdempotence: undefined }).toEqual({ ...p0, cleIdempotence: undefined });
+    expect(p1.cleIdempotence).not.toBe(p0.cleIdempotence);
     expect(container.querySelector('[data-envoi-ok]')?.textContent).toBe('Mail envoyé à 4 destinataires.');
   });
 

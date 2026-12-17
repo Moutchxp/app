@@ -157,7 +157,7 @@ describe('🔴 « Supprimer un propriétaire »', () => {
     await cliquer(container.querySelector('[data-origine="mise_en_vente"]'));
     await cliquer(container.querySelector('[data-sous-origine="autre_agence"]'));
     await cliquer(final());
-    expect(envois).toEqual([{ action: 'sortir', sujet: 'proprietaire', id: 7, origine: { origine: 'mise_en_vente', sousOrigine: 'autre_agence', precision: null } }]);
+    expect(envois).toEqual([{ action: 'sortir', sujet: 'proprietaire', id: 7, cleIdempotence: expect.stringMatching(/^proprietaire-sortir-/), origine: { origine: 'mise_en_vente', sousOrigine: 'autre_agence', precision: null } }]);
     expect(container.textContent).toContain('EXEMPLE Claire est archivé');
   });
 
@@ -192,7 +192,7 @@ describe('🔴 « Supprimer un propriétaire »', () => {
     await cliquer(document.querySelector('[data-confirmer-archivage]'));
     await cliquer(document.querySelector('[data-origine="deces_succession"]'));
     await cliquer(final());
-    expect(envois).toEqual([{ action: 'sortir', sujet: 'proprietaire', id: 7, confirmeOccupation: true, origine: { origine: 'deces_succession', sousOrigine: null, precision: null } }]);
+    expect(envois).toEqual([{ action: 'sortir', sujet: 'proprietaire', id: 7, cleIdempotence: expect.stringMatching(/^proprietaire-sortir-/), confirmeOccupation: true, origine: { origine: 'deces_succession', sousOrigine: null, precision: null } }]);
   });
 
   it('⑤ archivé : l’état daté et « Réactiver le propriétaire et ses biens »', async () => {
@@ -201,7 +201,7 @@ describe('🔴 « Supprimer un propriétaire »', () => {
     expect(container.querySelector('[data-archive]')?.textContent).toContain('Archivé le 18/10/2026 par Arno — Mise en vente par une autre agence');
     expect(bouton()?.textContent).toBe('Réactiver le propriétaire et ses biens');
     await cliquer(bouton());
-    expect(envois).toEqual([{ action: 'reactiver', sujet: 'proprietaire', id: 7 }]);
+    expect(envois).toEqual([{ action: 'reactiver', sujet: 'proprietaire', id: 7, cleIdempotence: expect.stringMatching(/^proprietaire-reactiver-/) }]);
   });
 
   it('sans le droit Gestion : la fiche commune n’est pas montée, le motif est dit', async () => {
@@ -222,7 +222,7 @@ describe('🔴 « Supprimer un propriétaire »', () => {
     expect(container.querySelector('[data-question-origine]')).not.toBeNull();
     await cliquer(container.querySelector('[data-origine="recupere_proprietaire"]'));
     await cliquer(container.querySelector('[data-archiver-definitivement]'));
-    expect(envois).toEqual([{ action: 'sortir', sujet: 'proprietaire', id: 7, origine: { origine: 'recupere_proprietaire', sousOrigine: null, precision: null } }]);
+    expect(envois).toEqual([{ action: 'sortir', sujet: 'proprietaire', id: 7, cleIdempotence: expect.stringMatching(/^proprietaire-sortir-/), origine: { origine: 'recupere_proprietaire', sousOrigine: null, precision: null } }]);
     expect(apres).toHaveBeenCalled();
     await act(async () => { root.render(createElement(BlocSortie, { sujet: 'proprietaire', id: 7, sortie: { le: '2026-10-18T10:00:00Z', par: 'Arno', origine: 'Litige' }, apres, explication: '' })); });
     expect(container.querySelector('[data-origine-archivage]')?.textContent).toContain('Archivé le 18/10/2026 par Arno — Litige');
@@ -337,7 +337,7 @@ describe('🔴 « Supprimer un propriétaire »', () => {
       expect(envois).toEqual([]);
       await cliquer(document.querySelector('[data-origine="litige"]'));
       await cliquer(fin());
-      expect(envois).toEqual([{ action: 'sortir-biens', proprietaireId: 7, lotIds: [40], origine: { origine: 'litige', sousOrigine: null, precision: null }, confirmeOccupation: true }]);
+      expect(envois).toEqual([{ action: 'sortir-biens', proprietaireId: 7, cleIdempotence: expect.stringMatching(/^biens-sortir-/), lotIds: [40], origine: { origine: 'litige', sousOrigine: null, precision: null }, confirmeOccupation: true }]);
     });
 
     it('aucun bien occupé : confirmation simple, bien partagé signalé (il sort pour tous), puis origine → envoi', async () => {
@@ -355,7 +355,7 @@ describe('🔴 « Supprimer un propriétaire »', () => {
       expect((container.querySelector('[data-archiver-definitivement]') as HTMLButtonElement).disabled).toBe(true);
       await cliquer(container.querySelector('[data-sous-origine="lui_meme"]'));
       await cliquer(container.querySelector('[data-archiver-definitivement]'));
-      expect(envois).toEqual([{ action: 'sortir-biens', proprietaireId: 7, lotIds: [50], origine: { origine: 'mise_en_vente', sousOrigine: 'lui_meme', precision: null } }]);
+      expect(envois).toEqual([{ action: 'sortir-biens', proprietaireId: 7, cleIdempotence: expect.stringMatching(/^biens-sortir-/), lotIds: [50], origine: { origine: 'mise_en_vente', sousOrigine: 'lui_meme', precision: null } }]);
     });
 
     it('TOUS les biens choisis : bandeau, puis exactement le parcours de l’archivage du propriétaire', async () => {
@@ -370,7 +370,7 @@ describe('🔴 « Supprimer un propriétaire »', () => {
       expect(container.querySelector('[data-archiver-definitivement]')?.textContent).toBe('Archiver définitivement');
       await cliquer(container.querySelector('[data-origine="deces_succession"]'));
       await cliquer(container.querySelector('[data-archiver-definitivement]'));
-      expect(envois).toEqual([{ action: 'sortir-biens', proprietaireId: 7, lotIds: [40, 50, 60, 70], origine: { origine: 'deces_succession', sousOrigine: null, precision: null } }]);
+      expect(envois).toEqual([{ action: 'sortir-biens', proprietaireId: 7, cleIdempotence: expect.stringMatching(/^biens-sortir-/), lotIds: [40, 50, 60, 70], origine: { origine: 'deces_succession', sousOrigine: null, precision: null } }]);
     });
   });
 });

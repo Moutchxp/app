@@ -6,6 +6,8 @@ import { useVerrouDefilement } from '../_composants/verrouDefilement';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { EtatLecture, envoyer, useLecture } from './commun';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Confirmer et envoyer » (la validation écrit et envoie) et sa reprise si le serveur n'est pas atteint
+import { envoyerGesteMail, LignesGesteReprise, useGesteAvecReprise } from './GesteAvecReprise';
 import { CSS_MODALE_ISSUE } from './ModaleIssue';
 import { BlocsEnvois, CSS_CONFIRMATION_ENVOIS } from './ConfirmationEnvois';
 import { CSS_PARCOURS, TexteDuMail } from './ParcoursPreavisSortie';
@@ -168,6 +170,9 @@ export function ValidationSortieEdls({ l, onFermer }: { l: LignePreavisAccueil; 
      l'état des lieux » ramène au bloc « Pièces jointes au compte rendu » */
   const [alerteSansPiece, setAlerteSansPiece] = useState(false);
   const [allerAuxPieces, setAllerAuxPieces] = useState(false);
+  /* 🔴🔴 (17/12/2026) « Confirmer et envoyer » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (la fenêtre le dit) ; dix
+     minutes : « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux validations ni deux séries de mails (573) */
+  const g = useGesteAvecReprise();
   const phraseProprioTexte = phraseProprioSaisie ?? phraseProprietaires;
   const parties = useMemo(() => (encart.etat.etat === 'ok' ? partiesDeLEncart(encart.etat.data) : []), [encart.etat]);
   const mailProprietaire = parties.some((p) => p.famille === 'proprietaire' && p.email && destinataires.includes(p.cle));
@@ -245,13 +250,15 @@ export function ValidationSortieEdls({ l, onFermer }: { l: LignePreavisAccueil; 
     if (r.motif !== null) { if (estMotifMontantVingt(r.motif)) montrerErreurMontant(r.motif); else setRefus(r.motif); return; }
     setEtape({ etape: 'recap', a: r.data as Apercu });
   };
-  const confirmer = async (): Promise<void> => {
+  const confirmer = async (cleExistante: string | null = null): Promise<void> => {
     setRefus(null);
     if (!dateValidee) { setEtape({ etape: 'saisie' }); dateValideeOuDit(); return; }
     if (!montantLisible()) { setEtape({ etape: 'saisie' }); return; }
     setEnvoi(true);
-    const r = await envoyer({ action: 'valider-sortie-edls', ...corps }, { propre: true });
+    const r = await envoyerGesteMail(g, { prefixe: 'sortie-valider-edls', propre: true, cle: cleExistante, corps: { action: 'valider-sortie-edls', ...corps },
+      libelle: `État des lieux de sortie validé (${l.locataires.filter((x) => sortants.includes(x.occupationId)).map((x) => x.nom).join(', ') || l.locataires.map((x) => x.nom).join(', ')})` });
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // dix minutes sans serveur : la ligne « non abouti » le dit, « Réessayer maintenant » reprend la MÊME clé
     if (r.motif !== null) { if (estMotifMontantVingt(r.motif)) { setEtape({ etape: 'saisie' }); montrerErreurMontant(r.motif); } else setRefus(r.motif); return; }
     setEtape({ etape: 'resultat', r: r.data as Resultat });
   };
@@ -432,6 +439,8 @@ export function ValidationSortieEdls({ l, onFermer }: { l: LignePreavisAccueil; 
       })}
       {a.sansEmail.map((n) => <p key={n} className="mis-note" data-sans-email>⚠ {n} : pas d’adresse e-mail, ne recevra pas ce mail</p>)}
       {refus !== null && <p className="cev-alerte" role="alert" data-validation-refus>{refus}</p>}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+      <LignesGesteReprise g={g} onReessayer={(cle) => { void confirmer(cle); }} />
       <div className="mis-actions">
         <button type="button" className="svv-btn svv-btn-outline gst-btn mis-action" onClick={() => setEtape({ etape: 'saisie' })} disabled={envoi} data-revenir-validation>Revenir</button>
         <button type="button" className="svv-btn svv-btn-primary gst-btn mis-action" onClick={() => { if (sansPieceJointe(a)) setAlerteSansPiece(true); else void confirmer(); }} disabled={envoi || a.alertes.length > 0} data-confirmer-validation>

@@ -3,6 +3,8 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { EtatLecture, envoyer, useLecture, type EtatMail, type EtatMailsAvis } from './commun';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Confirmer » (le préavis et la sortie avec leurs mails) et sa reprise si le serveur n'est pas atteint
+import { envoyerGesteMail, LignesGesteReprise, useGesteAvecReprise } from './GesteAvecReprise';
 import { BlocsEnvois, CSS_CONFIRMATION_ENVOIS, InfoDestinataires } from './ConfirmationEnvois';
 import { CSS_MODALE_ISSUE } from './ModaleIssue';
 import { libelleMail, mailInterneSortie, mailsDepuisAvis, type MailParti } from '../../../../lib/location/confirmationEnvois';
@@ -75,6 +77,9 @@ export function ParcoursPreavisSortie({ bail, occupationId, locataires, choix, d
   const [dateSortie, setDateSortie] = useState('');
   const [tente, setTente] = useState(false);
   const [fenetre, setFenetre] = useState<Fenetre | null>(null);
+  /* 🔴🔴 (17/12/2026) « Confirmer » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (la fenêtre le dit) ; dix minutes :
+     « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux préavis, deux sorties ni deux séries de mails (573) */
+  const g = useGesteAvecReprise();
   /** 🔴 Arno (10/11/2026) — le texte modifié dans le récapitulatif, par sorte de mail ; vidé à chaque nouveau récapitulatif. */
   const [retouches, setRetouches] = useState<Retouches>({});
   const choisis = locataires.filter((l) => choix.includes(l.occupationId));
@@ -123,13 +128,15 @@ export function ParcoursPreavisSortie({ bail, occupationId, locataires, choix, d
       motifMails: d?.envoiPossible === false ? 'la mise à jour de la base (migration 457) n’est pas appliquée : aucun mail ne partira.' : null }));
   };
 
-  const confirmer = async (): Promise<void> => {
+  const confirmer = async (cleExistante: string | null = null): Promise<void> => {
     if (fenetre?.etape !== 'recap' || geste === null) return;
     const avecMails = fenetre.avecMails;
     setFenetre({ ...fenetre, envoi: true, refus: null });
     if (geste === 'preavis') {
-      const r = await envoyer({ action: 'enregistrer-preavis', occupationIds: concernes.map((l) => l.occupationId), recuLe, choix: mode,
-        motif: motif.trim() === '' ? null : motif.trim(), envoyerMails: avecMails, informerPartenaires: true, ...(avecMails ? { retouches } : {}) }, { propre: true });
+      const r = await envoyerGesteMail(g, { prefixe: 'preavis-enregistrer', propre: true, cle: cleExistante, libelle: `Préavis enregistré${avecMails ? ' avec ses mails' : ''} (${noms.join(', ')})`,
+        corps: { action: 'enregistrer-preavis', occupationIds: concernes.map((l) => l.occupationId), recuLe, choix: mode,
+          motif: motif.trim() === '' ? null : motif.trim(), envoyerMails: avecMails, informerPartenaires: true, ...(avecMails ? { retouches } : {}) } });
+      if (r.reprise === 'limite') { setFenetre({ ...fenetre, envoi: false, refus: null }); return; } // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
       if (r.motif !== null) { setFenetre({ ...fenetre, envoi: false, refus: `Le préavis n’a pas été enregistré : ${r.motif}` }); return; }
       const fin = (r.data as { dateMax?: string } | undefined)?.dateMax;
       const lus = mailsDepuisAvis(r.mails);
@@ -137,8 +144,10 @@ export function ParcoursPreavisSortie({ bail, occupationId, locataires, choix, d
         fin: { geste, noms, phrase: sort.phrase, avecMails, ...(r.mails !== undefined ? { mails: r.mails } : {}), ...(fin !== undefined ? { dateMax: fin } : {}) } });
       return;
     }
-    const r = await envoyer({ action: 'sortie-locataires', occupationId, sortants: concernes.map((l) => l.occupationId), date: dateSortie, envoyerMails: avecMails, informerPartenaires: true,
-      ...(avecMails ? { retouches } : {}) }, { propre: true });
+    const r = await envoyerGesteMail(g, { prefixe: 'sortie-locataires', propre: true, cle: cleExistante, libelle: `Sortie enregistrée${avecMails ? ' avec ses mails' : ''} (${noms.join(', ')})`,
+      corps: { action: 'sortie-locataires', occupationId, sortants: concernes.map((l) => l.occupationId), date: dateSortie, envoyerMails: avecMails, informerPartenaires: true,
+        ...(avecMails ? { retouches } : {}) } });
+    if (r.reprise === 'limite') { setFenetre({ ...fenetre, envoi: false, refus: null }); return; } // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
     if (r.motif !== null) { setFenetre({ ...fenetre, envoi: false, refus: `La sortie n’a pas été enregistrée : ${r.motif}` }); return; }
     const interne = mailInterneSortie(r.mail);
     const adhoc = mailsDepuisAvis(r.adhoc);
@@ -226,7 +235,9 @@ export function ParcoursPreavisSortie({ bail, occupationId, locataires, choix, d
       {fenetre !== null && <FenetreParcours geste={geste ?? 'preavis'} fenetre={fenetre} noms={noms} sort={sort.phrase}
         dates={geste === 'sortie' ? [['Date de sortie', dateFrPreavis(dateSortie)]] : [['Réception du recommandé', dateFrPreavis(recuLe)], ['Fin du bail au plus tard', dateMax === null ? '—' : dateFrPreavis(dateMax)]]}
         onRevenir={() => setFenetre(null)} onConfirmer={() => void confirmer()} onFermer={fermer}
-        retouches={retouches} onAppliquerTexte={(cle, r) => void appliquerTexte(cle, r)} />}
+        retouches={retouches} onAppliquerTexte={(cle, r) => void appliquerTexte(cle, r)}
+        /* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */
+        complement={<LignesGesteReprise g={g} onReessayer={(cle) => { void confirmer(cle); }} />} />}
     </div>
   );
 }
@@ -286,9 +297,11 @@ export function TexteDuMail({ texte, ouvert: ouvertInitial }: { texte: string; o
 }
 
 /** La fenêtre : le récapitulatif (« Revenir » / « Confirmer »), puis le résultat (« Fermer »). */
-function FenetreParcours({ geste, fenetre, noms, sort, dates, onRevenir, onConfirmer, onFermer, retouches = {}, onAppliquerTexte }: {
+function FenetreParcours({ geste, fenetre, noms, sort, dates, onRevenir, onConfirmer, onFermer, retouches = {}, onAppliquerTexte, complement }: {
   geste: Geste; fenetre: Fenetre; noms: string[]; sort: string; dates: [string, string][]; onRevenir: () => void; onConfirmer: () => void; onFermer: () => void;
   retouches?: Retouches; onAppliquerTexte?: (cle: string, r: Retouche | undefined) => void;
+  /** 🔴🔴 (17/12/2026) sous le récapitulatif : les lignes de la reprise (« en attente », « non abouti ») de l'écran qui confirme */
+  complement?: ReactNode;
 }) {
   const titreId = useId();
   useEffect(() => {
@@ -337,6 +350,7 @@ function FenetreParcours({ geste, fenetre, noms, sort, dates, onRevenir, onConfi
           {fenetre.sansEmail.map((n) => <p key={n} className="mis-note" data-sans-email>⚠ {n} : {MENTION_SANS_EMAIL}</p>)}
         </>}
       {fenetre.refus !== null && <p className="cev-alerte" role="alert" data-echec-enregistrement>{fenetre.refus}</p>}
+      {complement}
       <div className="mis-actions">
         <button type="button" className="svv-btn svv-btn-outline gst-btn mis-action" onClick={onRevenir} disabled={fenetre.envoi} data-revenir-parcours>Revenir</button>
         <button type="button" className="svv-btn svv-btn-primary gst-btn mis-action" onClick={onConfirmer}

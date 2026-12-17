@@ -53,6 +53,10 @@ import { ApercuFichierDrive } from '../gestion/ApercuFichierDrive';
 import { PARENT_PIECES_CONVERSATION } from '../../../../lib/gestion/piecesConversation';
 import { formulePour } from '../../../../lib/gestion/mailSyndic';
 import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Justificatif reçu » avec « Prévenir » (des mails mis en file) et sa reprise si le serveur n'est pas atteint
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
+import { LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from './GesteAvecReprise';
 import { libelleEntretien, libellePeriodicite, PERIODICITE_DEFAUT } from '../../../../lib/location/entretien';
 import { TEINTES_CATEGORIES_SUIVI } from '../../../../lib/suivis/couleursCategories';
 import { allerALaConversation, CSS_ENVELOPPE, EnveloppeLigne } from './EnveloppeConversation';
@@ -925,6 +929,9 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
   const [fichier, setFichier] = useState<File | null>(null);
   const [motif, setMotif] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  /* 🔴🔴 (17/12/2026) « Enregistrer » fabrique une clé neuve (les mails « Prévenir » partent avec elle) ; le même corps repart tant que le serveur n'est pas atteint
+     (la fenêtre le dit) ; dix minutes : « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux justificatifs ni deux séries de mails (573) */
+  const g = useGesteAvecReprise();
   const champ = useRef<HTMLInputElement | null>(null);
   /**
    * 🔴🔴 (Arno, 01/12/2026, 20h23) les pièces jointes de TOUTE la conversation de la ligne (la règle des boîtes annexes), en MINIATURES (celles de la boîte
@@ -975,7 +982,7 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
       });
     return () => { vivant = false; };
   }, [api, l.lotId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const enregistrer = async (): Promise<void> => {
+  const enregistrer = async (cleExistante: string | null = null): Promise<void> => {
     if (envoi) return;
     if (sa === 'taxe_fonciere' && montantTf.trim() !== '') {
       const v = verifierSaisieTf({ montant: montantTf, annee: anneeTf }, jourTf);
@@ -992,15 +999,23 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
         ...(remercier.size > 0 && !vacant ? { locataire: { adresses: [...remercier], ...(texteLoc ?? proposeLoc()) } } : {}),
         ...(informer.size > 0 ? { proprietaire: { adresses: [...informer], ...(textePro ?? proposePro()), joindre } } : {}),
       };
-      const r = fichier !== null
-        ? await fetch(cfg.apiEcriture, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
+      // 🔴🔴 (17/12/2026) la clé du clic dans la requête (champ du formulaire, ou du corps JSON) ; la MÊME à chaque tentative de la reprise
+      const cle = cleExistante ?? nouvelleCleGeste(`${cfg.cle}-facture-recue`);
+      const requete = (): Promise<Response> => (fichier !== null
+        ? fetch(cfg.apiEcriture, { method: 'POST', headers: { [ENTETE_CONFIRMATION]: 'propre' }, body: (() => { const f = new FormData();
           for (const [k, v] of Object.entries(cfg.corpsEcriture)) f.set(k, v);
           if (champsTf !== null) { f.set('montantAvis', champsTf.montantAvis); f.set('anneeAvis', champsTf.anneeAvis); f.set('confirmerAnnee', champsTf.confirmerAnnee ? '1' : '0'); }
-          f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); f.set('ligne', l.cle); f.set('prevenir', JSON.stringify(prevenir)); if (autresCoches.size > 0) f.set('autresLots', JSON.stringify([...autresCoches])); return f; })() })
-        : await fetch(cfg.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
-          body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir,
-            ...(autresCoches.size > 0 ? { autresLots: [...autresCoches] } : {}), ...(champsTf ?? {}) }) });
-      const d = await r.json().catch(() => ({})) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[]; realisations?: number };
+          f.set('lotId', String(l.lotId)); f.set('locataireId', String(l.locataire.locataireId)); f.set('drive', drive ? '1' : '0'); f.set('dateRealisation', date); f.set('entretienIds', JSON.stringify(ids)); f.set('fichier', fichier); f.set('ligne', l.cle); f.set('prevenir', JSON.stringify(prevenir)); if (autresCoches.size > 0) f.set('autresLots', JSON.stringify([...autresCoches])); f.set('cleIdempotence', cle); return f; })() })
+        : fetch(cfg.apiEcriture, { method: 'POST', headers: { 'Content-Type': 'application/json', [ENTETE_CONFIRMATION]: 'propre' },
+          body: corpsDe(cfg, { action: 'facture-recue', cleIdempotence: cle, lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir,
+            ...(autresCoches.size > 0 ? { autresLots: [...autresCoches] } : {}), ...(champsTf ?? {}) }) }));
+      const nbMails = (remercier.size > 0 && !vacant ? remercier.size : 0) + informer.size;
+      const i = await g.executer<AvecReprise & { statut?: number; d?: unknown }>({ cle, libelle: `Justificatif reçu${nbMails > 0 ? ` et ${nbMails} mail${nbMails > 1 ? 's' : ''} « Prévenir »` : ''} (${l.logement ?? `bien ${l.lotId}`})` },
+        async (reprise) => { const x = await requeteAvecReprise(requete, reprise); return x.issue === 'reponse' ? { essais: x.essais, statut: x.res.status, d: x.d } : { reprise: x.issue, essais: x.essais }; });
+      if (i.reprise === 'limite') return; // dix minutes sans serveur : la ligne « non abouti » le dit, « Réessayer maintenant » reprend la MÊME clé
+      if (i.reprise === 'arret') { setMotif(MOTIF_ARRET_REPRISE); return; }
+      const r = { status: i.statut ?? 0 };
+      const d = (typeof i.d === 'object' && i.d !== null ? i.d : {}) as { etat?: string; motif?: string; message?: string; data?: { nouvellesDates: { libelle: string; date: string }[]; realisations?: number };
         drive?: { chemin: string | null; etat: 'depose' | 'deja' | 'echec'; motif?: string }[] | null; mails?: { envoyes: number; echecs: number } };
       if (d.etat === 'ok' && d.data) {
         // 🔴 (01/12/2026) le Drive après l'enregistrement : un Drive en échec ne défait rien, l'écran le dit
@@ -1091,6 +1106,8 @@ function FenetreFactureRecue({ api, l, aujourdhui, onFermer, pieceInitiale = nul
           <p className="loc-muet ent-prevenir-note">Un mail par adresse cochée, envoyé seulement après « Enregistrer ». Rien n’est coché d’office.</p>
         </fieldset>
         {motif !== null && <p className="cp-refus" role="alert" data-ent-refus>{motif}</p>}
+        {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+        <LignesGesteReprise g={g} onReessayer={(cle) => { void enregistrer(cle); }} />
         {apercu !== null && <ApercuFichierDrive fichier={{ id: String(apercu.pieceId), nom: apercu.nom, typeMime: apercu.typeMime ?? '', lien: null, parentId: PARENT_PIECES_CONVERSATION, source: 'piece' }}
           etiquetteNav="Pièces de la conversation" joindreAutorise={false} estDeja={() => false} onJoindre={() => {}} onFermer={() => setApercu(null)} />}
       </div>} />

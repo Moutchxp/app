@@ -9,7 +9,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ModaleIssue } from './ModaleIssue';
 import { BoutonFaireDemande, MOT_FAIRE_DEMANDE_COMPLEMENT } from './BoutonFaireDemande';
 import { causeDeLaReponse, explicationEchec, explicationEchecDe, type CauseEchec } from '../../../../lib/location/issueEnregistrement';
-import { API, CSS_ANNEXE_CARTE, CSS_LOCATION_CREATION, CSS_LOCATION_ECRANS, EnTeteLocation, EtatLecture, envoyer, journaliserEchecPage, liste, phraseMail, useLecture } from './commun';
+import { API, CSS_ANNEXE_CARTE, CSS_LOCATION_CREATION, CSS_LOCATION_ECRANS, EnTeteLocation, EtatLecture, journaliserEchecPage, liste, phraseMail, useLecture } from './commun';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Enregistrer le bien » (le mail du nouveau mandat) et le changement de digicode, et leur reprise
+import { envoyerGesteMail, LignesGesteReprise, useGesteAvecReprise, type AvecReprise } from './GesteAvecReprise';
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { MOTIF_ARRET_REPRISE, requeteAvecReprise } from '../../../../lib/gestion/gesteReprise';
 import { LigneManques } from './LigneManques';
 import { CSS_CHAMP_ADRESSE } from '../gestion/ChampAdresseBan';
 import { AdresseBien, CSS_ADRESSE_BIEN } from './AdresseBien';
@@ -385,6 +389,12 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
   const [enregistrerApresRattachement, setEnregistrerApresRattachement] = useState(false);
   const [enregistre, setEnregistre] = useState<string | null>(null);
   const enCours = useRef(false);
+  /* 🔴🔴 (17/12/2026) « Enregistrer le bien » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (la barre du bas le dit) ; dix
+     minutes : « non abouti », « Réessayer maintenant » reprend la MÊME clé et les mêmes options — jamais deux biens ni deux mails du mandat (573) */
+  const g = useGesteAvecReprise();
+  const dernieresOptions = useRef<{ confirmeDoublon?: boolean; confirmeMandat?: boolean; apresComplement?: boolean }>({});
+  /** 🔴🔴 (17/12/2026) la reprise du changement de digicode (« Valider la mise à jour et envoyer »), distincte de celle du bien */
+  const gDigi = useGesteAvecReprise();
   /* 🔴🔴 (Arno, 05/12/2026) LES SAISIES INHABITUELLES CONFIRMÉES (« Confirmer » de la modale, ici ou dans la modale « Il manque des informations ») :
      « etage|<valeur> », « annexe-<repère>|<valeur> », « digicode|<code> ». L'indicateur part avec la valeur ; le serveur refuse sans lui. */
   const confirmes = useRef(new Set<string>());
@@ -552,6 +562,25 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
       const d = (await r.json()) as { etat?: string; data?: T; motif?: string };
       return d.etat === 'ok' && d.data !== undefined ? d.data : (d.motif ?? 'Refusé.');
     } catch { return 'Le serveur n’a pas répondu. Rien n’a été modifié.'; }
+  };
+  /* ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC : « Valider la mise à jour et envoyer » planifie le changement de digicode ET prévient (locataires,
+     propriétaires, Gestion) — la clé est fabriquée au clic et renvoyée telle quelle tant que le serveur n'est pas atteint (l'écran des destinataires dit
+     « Envoi en attente — il partira automatiquement ») ; le serveur ne refait JAMAIS un geste dont il a la clé (573). Dix minutes : « non abouti »,
+     « Réessayer maintenant » reprend la MÊME clé (`cle`). `null` : la ligne le dit, rien d'autre. */
+  const envoyerDigicodes = async (corpsGeste: Record<string, unknown>, cle?: string): Promise<IssueEnvoi | string | null> => {
+    if (digiBien === null) return 'Les digicodes ne sont pas chargés.';
+    if (digiEnvoi !== null && (digiEnvoi.commun !== null || digiEnvoi.codeBatiment !== null)) return 'Enregistrez (ou effacez) d’abord les digicodes en cours de saisie : rien n’est enregistré.';
+    const k = cle ?? nouvelleCleGeste('digicode-envoyer');
+    const body = JSON.stringify({ ...corpsGeste, immeuble: digiBien.copropriete.cle, cleIdempotence: k });
+    const i = await gDigi.executer<AvecReprise & { r?: IssueEnvoi | string }>({ cle: k, libelle: 'Changement de digicode : mails aux locataires, propriétaires ou à la Gestion' }, async (reprise) => {
+      const x = await requeteAvecReprise(() => fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }), reprise);
+      if (x.issue !== 'reponse') return { reprise: x.issue, essais: x.essais };
+      const d = (typeof x.d === 'object' && x.d !== null ? x.d : {}) as { etat?: string; data?: IssueEnvoi; motif?: string };
+      return { essais: x.essais, r: d.etat === 'ok' && d.data !== undefined ? d.data : (d.motif ?? 'Refusé.') };
+    });
+    if (i.reprise === 'limite') return null;
+    if (i.reprise === 'arret') return MOTIF_ARRET_REPRISE;
+    return i.r ?? 'Refusé.';
   };
   const gesteDigi = (action: 'digicode-corriger' | 'digicode-arbitrer', adresseCle: string, batiment: string | null, v: { digicode: boolean; code: string | null }): Promise<string | null> =>
     appelDigi({ action, adresseCle, batiment, digicode: v.digicode, code: v.code });
@@ -1146,9 +1175,13 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     for (const x of restants) confirmes.current.add(x.cle);
     return true;
   };
-  const enregistrer = async (options: { confirmeDoublon?: boolean; confirmeMandat?: boolean; apresComplement?: boolean } = {}): Promise<void> => {
+  const enregistrer = async (options: { confirmeDoublon?: boolean; confirmeMandat?: boolean; apresComplement?: boolean;
+    /** 🔴🔴 (17/12/2026) la clé d'un « Réessayer maintenant » après dix minutes sans serveur ; absente : une clé neuve (un clic volontaire) */
+    cle?: string | null } = {}): Promise<void> => {
     if (modification !== undefined) { await validerModification(); return; }
     if (enCours.current || enregistre !== null) return;
+    dernieresOptions.current = { ...(options.confirmeDoublon !== undefined ? { confirmeDoublon: options.confirmeDoublon } : {}), ...(options.confirmeMandat !== undefined ? { confirmeMandat: options.confirmeMandat } : {}),
+      ...(options.apresComplement !== undefined ? { apresComplement: options.apresComplement } : {}) };
     // 🔴🔴 (Arno, 18/11/2026) continuité : ce que l'écran du dessus exige d'abord (une carte client enregistrée, aucune carte ouverte, l'origine)
     if (continuite !== undefined && (continuite.empeche ?? null) !== null) {
       setMotif(continuite.empeche ?? null); setIssue({ sorte: 'erreur', cause: 'champs', motif: continuite.empeche ?? null }); return;
@@ -1186,7 +1219,9 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
     enCours.current = true;
     setEnvoi(true);
     // 🔴🔴 (Arno, 18/11/2026) continuité : les fiches ET le bien, en UN seul enregistrement (tout ou rien) ; ce que l'écran du dessus exige d'abord
-    const r = await envoyer({
+    // 🔴🔴 (17/12/2026) une clé par clic (la création envoie le mail du nouveau mandat) ; le même corps repart tant que le serveur n'est pas atteint
+    const r = await envoyerGesteMail(g, { prefixe: continuite !== undefined ? 'proprietaires-et-bien-creer' : 'bien-creer', cle: options.cle ?? null,
+      libelle: continuite !== undefined ? 'Création des propriétaires et du bien (mail du nouveau mandat)' : 'Création du bien (mail du nouveau mandat)', corps: {
       ...(continuite !== undefined ? { action: 'creer-proprietaires-et-bien', proprietaires: continuite.proprietairesACreer }
         : { action: 'creer-bien', proprietaireIds: proprietaires.map((p) => p.id),
           // 🔴🔴 (Arno, 13/12/2026) les copropriétaires non clients ajoutés sur place : créés avec le bien, après les propriétaires choisis
@@ -1232,9 +1267,10 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
           ...(autreAdresse ? { adresse, codePostal, commune, adresseSaisie: metaAdresseBien(avecConfirmation(`annexe-${i}`, adrAnnexe(a))) } : {}),
         };
       }) : [],
-    });
+    } });
     enCours.current = false;
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // dix minutes sans serveur : la ligne « non abouti » le dit, « Réessayer maintenant » reprend la MÊME clé
     // Arno (21/10/2026) — ANTI-DOUBLON : « Ce bien semble déjà exister » (rien n'est créé) ; « Créer quand même » repasse.
     // 🔴🔴 Arno (18/11/2026, « Mandat par bien ») — le n° est déjà celui d'un autre bien de ce propriétaire : la fenêtre (rien n'est créé)
     if (r.etat === 'mandat_a_confirmer') {
@@ -1547,7 +1583,7 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                  le code commun de l'adresse et celui du bâtiment choisi ; connus : lus, « Corriger une erreur » ; sinon : à saisir. */
               /* 🔴 (Arno, 17/11/2026 : « bloc « Accès » : bien aligner tous les champs à la verticale ») — avec l'accord d'Arno : « retire le second titre « Digicode » du bloc de saisie, qui répète celui de la ligne Oui / Non » */
               <div className="loc-acces-bloc loc-acces-digicodes" data-digicode data-digicodes-unifies>
-                <DigicodesBien donnees={digiBien} s={digiSaisie} enAttente={batimentsCrees.map((x) => x.libelle)} onChange={setDigiSaisie} batiment={b.batiment} desactive={envoi} variante="location" tente={tente}
+                <DigicodesBien donnees={digiBien} s={digiSaisie} enAttente={batimentsCrees.map((x) => x.libelle)} onChange={setDigiSaisie} batiment={b.batiment} desactive={envoi} variante="location" tente={tente} reprise={gDigi}
                   onPlusBatiment={() => (document.querySelector('[data-cbc-champ]') as HTMLInputElement | null)?.focus()}
                   onCorriger={(a, bt, v) => gesteDigi('digicode-corriger', a, bt, v)} onArbitrer={(a, bt, v) => gesteDigi('digicode-arbitrer', a, bt, v)}
                   onPlanifier={(a, appliqueLe, changements) => appelDigi({ action: 'digicode-planifier', adresseCle: a, appliqueLe, changements })}
@@ -1556,8 +1592,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
                   onRetirerBatiment={(a, batiment) => appelDigi({ action: 'digicode-retirer-batiment', adresseCle: a, batiment })}
                   onRetirerEnAttente={(l) => { setBatimentsCrees((x) => x.filter((y) => y.libelle !== l)); retraitsBatiment.retirer(l); }} retires={retraitsBatiment.retires}
                   onApercu={(a, appliqueLe, changements) => echangeDigi({ action: 'digicode-apercu-envoi', adresseCle: a, appliqueLe, changements })}
-                  onEnvoyer={async (a, appliqueLe, changements, proprietaires, options) => { const r = await echangeDigi<IssueEnvoi>({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) });
-                    if (typeof r !== 'string') setDigiRelire((n) => n + 1); return r; }} />
+                  onEnvoyer={async (a, appliqueLe, changements, proprietaires, options, cle) => { const r = await envoyerDigicodes({ action: 'digicode-planifier-envoyer', adresseCle: a, appliqueLe, changements, proprietaires, ...(options ?? {}) }, cle);
+                    if (typeof r !== 'string' && r !== null) setDigiRelire((n) => n + 1); return r; }} />
               </div>) : digiCharge ? (
               <div className="loc-acces-bloc" data-digicode data-digicodes-charge><span className="loc-acces-mot">Digicode</span><span className="loc-muet">chargement…</span></div>
             ) : (
@@ -1873,6 +1909,8 @@ export function CreationBien({ proprietairesInitiaux, continuite, modification, 
         <a className="svv-btn svv-btn-outline gst-btn" href="/admin/location/proprietaires">Annuler</a>
         <button type="submit" className="svv-btn svv-btn-primary gst-btn" disabled={envoi || enregistre !== null} aria-busy={envoi}>
           {envoi ? 'Enregistrement…' : enregistre !== null ? '✓ Bien enregistré' : 'Enregistrer le bien'}</button>
+        {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé, mêmes options) */}
+        <LignesGesteReprise g={g} onReessayer={(cle) => { void enregistrer({ ...dernieresOptions.current, cle }); }} />
       </div>
       )}
       {/* 🔴 (Arno, 17/11/2026, « Adresses uniformisées », Q9) une rue sans numéro : la même fenêtre de confirmation partout */}

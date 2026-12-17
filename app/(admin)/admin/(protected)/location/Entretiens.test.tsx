@@ -94,7 +94,7 @@ describe('🔴 « Facture reçue »', () => {
     await act(async () => { (f.querySelector('[data-ent-piece="40"]') as HTMLInputElement).click(); });
     await act(async () => { bouton('Enregistrer').click(); });
     await calmer();
-    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'facture-recue', lotId: 7, locataireId: 1, drive: true, dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40, ligne: '7-1', prevenir: {} } }]); // 🔴 (01/12/2026) + le Drive du bail ; 🔴 (20h23) la ligne, et aucun mail à prévenir (rien de coché)
+    expect(posts).toEqual([{ url: '/api/admin/location/entretiens', corps: { action: 'facture-recue', cleIdempotence: expect.stringMatching(/^entretiens-facture-recue-/), lotId: 7, locataireId: 1, drive: true, dateRealisation: '2026-11-20', entretienIds: [1], pieceId: 40, ligne: '7-1', prevenir: {} } }]); // 🔴 (01/12/2026) + le Drive du bail ; 🔴 (20h23) la ligne, et aucun mail à prévenir (rien de coché)
     expect(document.querySelector('[data-ent-fenetre-facture]')).toBeNull();
     expect(container.querySelector('[data-ent-message]')?.textContent).toBe('✓ Justificatif enregistré — Chaudière : prochaine date anniversaire le 20/11/2027');
   });
@@ -341,7 +341,7 @@ describe('🔴🔴 (Arno, 01/12/2026, option 1) le Drive du bail : « Drive » s
     const c = document.querySelector('[data-ent-drive-coche]') as HTMLInputElement;
     expect(c.checked).toBe(true);
     expect(document.querySelector('[data-ent-depot-drive]')?.textContent).toMatch(/Déposer aussi le justificatif dans le Drive du bail : 6 Entretien › Chaudière › \d{4}/);
-    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: corpsDe(cfg, { action: 'facture-recue', lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir,");
+    expect(readFileSync('app/(admin)/admin/(protected)/location/Entretiens.tsx', 'utf8')).toContain("body: corpsDe(cfg, { action: 'facture-recue', cleIdempotence: cle, lotId: l.lotId, locataireId: l.locataire.locataireId, drive, dateRealisation: date, entretienIds: ids, pieceId, ligne: l.cle, prevenir,");
   });
 });
 

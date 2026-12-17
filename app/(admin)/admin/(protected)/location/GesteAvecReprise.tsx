@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { creerCommandeReprise, type CommandeReprise } from '../../../../lib/gestion/repriseEnvoi';
 import { heureCourteFr } from '../../../../lib/gestion/fileEnvoi';
 import { motifLimiteReprise, signalerGesteNonAbouti, type RepriseGeste } from '../../../../lib/gestion/gesteReprise';
+import { nouvelleCleGeste } from '../../../../lib/gestion/gesteIdempotent';
+import { envoyer } from './commun';
 
 /**
  * ══ 🔴🔴 (Arno, 17/12/2026) LA REPRISE D'UN GESTE DE MAIL DE SERVICE, À L'ÉCRAN — CE QUE LES ÉCRANS PARTAGENT ══════════════════════════════════════
@@ -76,6 +78,34 @@ export function useGesteAvecReprise(): {
   const arreter = useCallback((): void => { commande.current?.arreter('garder'); }, []);
   const oublierNonAbouti = useCallback((): void => { setNonAbouti(null); }, []);
   return { attente, nonAbouti, executer, reessayer, arreter, oublierNonAbouti };
+}
+
+export type GesteAvecReprise = ReturnType<typeof useGesteAvecReprise>;
+/** Ce qu'`envoyerGesteMail` rend : le résultat d'`envoyer`, et la clé du geste — celle que « Réessayer maintenant » rejoue après dix minutes. */
+export type IssueGesteMail = Awaited<ReturnType<typeof envoyer>> & { cle: string };
+
+/**
+ * ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UN GESTE DE MAIL DE LA LOCATION, DE BOUT EN BOUT — ce que tous ses écrans font pareil ══════════════════════════
+ * « Tous les gestes encore non couverts reçoivent la clé par clic et la reprise automatique, sur le modèle exact du lot précédent. » Ici : la clé
+ * (NEUVE au clic, ou celle d'un « Réessayer maintenant » après dix minutes — `cle`), le corps qui la porte (`cleIdempotence`), `envoyer` avec sa
+ * reprise (5 s, 15 s, 30 s, puis 30 s, 10 min ; l'hôte des confirmations se tait sur une coupure), et ce que le geste a rendu. `libelle` : de quoi il
+ * s'agissait, pour l'alerte à l'administrateur (jamais une adresse). Le serveur ne refait JAMAIS un geste dont il a déjà la clé (573).
+ */
+export async function envoyerGesteMail(g: GesteAvecReprise, o: { prefixe: string; libelle: string; corps: Record<string, unknown>; propre?: boolean; cle?: string | null }): Promise<IssueGesteMail> {
+  const cle = o.cle ?? nouvelleCleGeste(o.prefixe);
+  const r = await g.executer({ cle, libelle: o.libelle }, (reprise) => envoyer({ ...o.corps, cleIdempotence: cle }, { ...(o.propre === true ? { propre: true } : {}), reprise }));
+  return { ...r, cle };
+}
+
+/**
+ * Les deux lignes d'un écran qui reprend : l'attente (« Réessayer maintenant », « Arrêter ») tant que le serveur n'est pas atteint, et, après dix
+ * minutes, « non abouti » dont « Réessayer maintenant » rejoue le geste avec la MÊME clé (`onReessayer(cle)`). Rien quand tout va bien.
+ */
+export function LignesGesteReprise({ g, onReessayer, quoi }: { g: GesteAvecReprise; onReessayer: (cle: string) => void; quoi?: string }) {
+  return (<>
+    {g.attente !== null && <LigneAttenteGeste attente={g.attente} onReessayer={g.reessayer} onArreter={g.arreter} quoi={quoi} />}
+    {g.nonAbouti !== null && <GesteNonAboutiLigne x={g.nonAbouti} onReessayer={() => { const x = g.nonAbouti; if (x !== null) onReessayer(x.cle); }} />}
+  </>);
 }
 
 /** « Envoi en attente — il partira automatiquement » : le serveur n'a pas répondu, la reprise court (même clé) ; le compte à rebours, à la seconde. */

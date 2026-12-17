@@ -132,7 +132,7 @@ describe('② le préavis, « Enregistrer » : récapitulatif, puis résultat SA
     expect(f.querySelector('[data-resume]')!.textContent).toMatch(/Tous les locataires du logement sont en préavis : le logement deviendra vacant le \d{2}\/\d{2}\/\d{4} \(à la sortie effective\)\./);
     expect(f.querySelector('[data-aucun-mail-prevu]')?.textContent).toBe('Aucun mail ne sera envoyé.');
     await clic(f.querySelector('[data-confirmer-parcours]'));
-    expect(posts.at(-1)).toEqual({ corps: { action: 'enregistrer-preavis', occupationIds: [11, 12], recuLe: HIER, choix: { mode: 'mois', duree: 1 }, motif: null, envoyerMails: false, informerPartenaires: true }, propre: true });
+    expect(posts.at(-1)).toEqual({ corps: { action: 'enregistrer-preavis', cleIdempotence: expect.stringMatching(/^preavis-enregistrer-/), occupationIds: [11, 12], recuLe: HIER, choix: { mode: 'mois', duree: 1 }, motif: null, envoyerMails: false, informerPartenaires: true }, propre: true });
     expect(fenetre()!.getAttribute('data-fenetre-parcours')).toBe('resultat');
     expect(fenetre()!.querySelector('[data-titre-parcours]')?.textContent).toBe('✓ Préavis enregistré');
     expect(fenetre()!.querySelector('[data-aucun-mail-envoye]')?.textContent).toBe('Aucun mail n’a été envoyé.');
@@ -234,7 +234,7 @@ describe('④ la sortie, avec chacun des deux boutons', () => {
     await clic(container.querySelector('[data-enregistrer-sans-mail]'));
     expect(fenetre()!.querySelector('[data-resume]')!.textContent).toContain('Le logement devient vacant.');
     await clic(fenetre()!.querySelector('[data-confirmer-parcours]'));
-    expect(posts.at(-1)).toEqual({ corps: { action: 'sortie-locataires', occupationId: 11, sortants: [11, 12], date: HIER, envoyerMails: false, informerPartenaires: true }, propre: true });
+    expect(posts.at(-1)).toEqual({ corps: { action: 'sortie-locataires', cleIdempotence: expect.stringMatching(/^sortie-locataires-/), occupationId: 11, sortants: [11, 12], date: HIER, envoyerMails: false, informerPartenaires: true }, propre: true });
     expect(posts.map((x) => x.corps.action)).toEqual(['apercu-sortie', 'sortie-locataires']);
     expect(fenetre()!.querySelector('[data-titre-parcours]')?.textContent).toBe('✓ Sortie enregistrée');
     expect(fenetre()!.querySelector('[data-aucun-mail-envoye]')).not.toBeNull();

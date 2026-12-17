@@ -41,6 +41,8 @@ import { BROUILLON_VIDE, heureBrouillon, type ContenuBrouillon } from '../../../
 import { AUCUN_CR, AUCUN_ENVOI_CR, LIBELLE_ETAT_CR, LIBELLE_FAMILLE_CR, quandFr, texteSaisiDuMail, type CompteRenduAffiche } from '../../../../lib/location/compteRenduPrevisite';
 import { BADGE_TEST } from '../../../../lib/location/preavisTest';
 import { ChoixInviterLocataires } from './ChoixInviterLocataires';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour les gestes qui envoient (programmer, déplacer, réaffecter, compte rendu, refus, lien du compte rendu) et leur reprise
+import { envoyerGesteMail, LignesGesteReprise, useGesteAvecReprise } from './GesteAvecReprise';
 import { phraseRecapLocataires, type ApercuLocataires, type ChoixLocataires } from '../../../../lib/location/reponsesRdv';
 
 /**
@@ -315,6 +317,13 @@ export function FenetrePrevisite({ geste, l, p, onFermer, page = false, resultat
   const [etape, setEtape] = useState<Etape>(resultatInitial ?? { etape: 'saisie' });
   const [envoi, setEnvoi] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
+  /* ══ 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC, ET LA REPRISE SI LE SERVEUR N'EST PAS ATTEINT ═══════════════════════════════════════════════
+     « Confirmer et envoyer » (programmer, déplacer, réaffecter, compte rendu, refus) et « Envoyer maintenant le lien du compte rendu » fabriquent une clé
+     NEUVE et la mettent dans la requête ; tant que le serveur n'est pas atteint, le MÊME corps repart (5 s, 15 s, 30 s, puis 30 s, 10 min) et la fenêtre
+     dit « Envoi en attente — il partira automatiquement » (« Réessayer maintenant », « Arrêter »). Le serveur ne refait JAMAIS un geste dont il a la clé
+     (573). Dix minutes : « non abouti », l'administrateur prévenu, « Réessayer maintenant » avec la MÊME clé. `dernierGeste` : lequel des deux rejouer. */
+  const g = useGesteAvecReprise();
+  const [dernierGeste, setDernierGeste] = useState<'lien' | 'confirmer' | null>(null); // un état : lu au rendu (la ligne d'attente suit le geste)
   /** 🔴 Arno (10/11/2026) — le texte modifié des mails aux locataires (confirmation, modification), par sorte. */
   const [retouches, setRetouches] = useState<Retouches>({});
   const deplacement = geste === 'deplacer';
@@ -472,9 +481,13 @@ export function FenetrePrevisite({ geste, l, p, onFermer, page = false, resultat
   const liste = useMemo(() => (collegues.etat.etat === 'ok' && Array.isArray(collegues.etat.data) ? collegues.etat.data : []), [collegues.etat]);
   // 🔴 Arno (19/11/2026) — « Envoyer maintenant le lien du compte rendu » (préavis de TEST) : l'envoi, puis la fenêtre de confirmation habituelle
   const [lienCr, setLienCr] = useState<{ envoi: boolean; phrase: string | null; question: boolean }>({ envoi: false, phrase: null, question: false });
-  const envoyerLienCr = async (): Promise<void> => {
-    setLienCr({ envoi: true, phrase: null, question: false }); setRefus(null);
-    const r = await envoyer({ action: 'envoyer-lien-compte-rendu', occupationIds: l.occupationIds }, { propre: true });
+  const envoyerLienCr = async (cleExistante: string | null = null): Promise<void> => {
+    // (17/12/2026) la question reste ouverte pendant l'envoi (ses boutons inactifs) : c'est elle qui porte la ligne d'attente d'une reprise, comme la relance d'invitation
+    setLienCr((s) => ({ envoi: true, phrase: null, question: s.question })); setRefus(null);
+    setDernierGeste('lien');
+    const r = await envoyerGesteMail(g, { prefixe: 'previsite-lien-cr', libelle: `Lien du compte rendu de pré-visite (${l.locataires.map((x) => x.nom).join(', ')})`,
+      corps: { action: 'envoyer-lien-compte-rendu', occupationIds: l.occupationIds }, propre: true, cle: cleExistante });
+    if (r.reprise === 'limite') { setLienCr({ envoi: false, phrase: null, question: false }); return; } // la ligne « non abouti » le dit (« Réessayer maintenant », même clé)
     if (r.motif !== null) { setLienCr({ envoi: false, phrase: null, question: false }); setRefus(r.motif); return; }
     setLienCr({ envoi: false, phrase: phraseLienCompteRendu(((r.data ?? {}) as { envois?: MailParti[] }).envois ?? []), question: false });
   };
@@ -550,16 +563,19 @@ export function FenetrePrevisite({ geste, l, p, onFermer, page = false, resultat
       ...(avecDate && d.locataires ? { locataires: d.locataires } : {}) });
   };
 
-  const confirmer = async (): Promise<void> => {
+  const confirmer = async (cleExistante: string | null = null): Promise<void> => {
     if (!verifierPhotos()) return;
     setEnvoi(true); setRefus(null);
     const action = geste === 'rdv' ? 'programmer-previsite' : geste === 'deplacer' ? 'deplacer-previsite' : geste === 'reaffecter' ? 'reaffecter-previsite'
       : geste === 'compte_rendu' ? 'compte-rendu-previsite' : 'refus-previsite';
-    const r = await envoyer({ action, ...corpsCommun, jour, debut, fin, destinataires: dest, corps: sansTiretsOrphelins(corps), aussiLocataires, texte: texteRefus ?? '',
-      ...(avecDate && choixLoc !== null ? { locataires: choixLoc } : {}),
-      ...(geste === 'compte_rendu' ? { photos: photosPretes, vocaux: vocauxPrets, fichiersVocaux: envoiVocaux.fichiersVocaux, presences, proprietaires: choixProprietaires } : {}),
-      ...(Object.keys(retouches).length > 0 ? { retouches } : {}) }, { propre: true });
+    setDernierGeste('confirmer');
+    const r = await envoyerGesteMail(g, { prefixe: action, libelle: `${TITRES[geste][1]} (${l.locataires.map((x) => x.nom).join(', ')})`, propre: true, cle: cleExistante,
+      corps: { action, ...corpsCommun, jour, debut, fin, destinataires: dest, corps: sansTiretsOrphelins(corps), aussiLocataires, texte: texteRefus ?? '',
+        ...(avecDate && choixLoc !== null ? { locataires: choixLoc } : {}),
+        ...(geste === 'compte_rendu' ? { photos: photosPretes, vocaux: vocauxPrets, fichiersVocaux: envoiVocaux.fichiersVocaux, presences, proprietaires: choixProprietaires } : {}),
+        ...(Object.keys(retouches).length > 0 ? { retouches } : {}) } });
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // dix minutes sans serveur : la ligne « non abouti » le dit, « Réessayer maintenant » reprend la MÊME clé
     if (r.motif !== null) { setRefus(r.motif); return; }
     const d = (r.data ?? {}) as { rdv?: { jour: string; heure: string; dureeMinutes: number }; ancien?: { jour: string; heure: string; dureeMinutes: number } | null;
       collegues?: { destinataire: string; etat: string }[]; locataires?: MailParti[]; envois?: MailParti[]; sansEmail?: string[]; statut?: StatutPrevisite | null; agenda?: string;
@@ -617,7 +633,11 @@ export function FenetrePrevisite({ geste, l, p, onFermer, page = false, resultat
         </div>
       )}
       {lienCr.question && <ModaleQuestion titre="Lien du compte rendu" question={`Envoyer maintenant le lien du compte rendu à : ${nomsLienCr.join(', ')} ?`}
-        action="Envoyer" occupe={lienCr.envoi} onAnnuler={() => setLienCr({ envoi: false, phrase: null, question: false })} onConfirmer={() => { void envoyerLienCr(); }} />}
+        action="Envoyer" occupe={lienCr.envoi} onAnnuler={() => setLienCr({ envoi: false, phrase: null, question: false })} onConfirmer={() => { void envoyerLienCr(); }}
+        /* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) — la fenêtre le dit, « Réessayer maintenant », « Arrêter » */
+        complement={lienCr.envoi && g.attente !== null ? <LignesGesteReprise g={g} onReessayer={(cle) => { void envoyerLienCr(cle); }} /> : undefined} />}
+      {/* 🔴🔴 (17/12/2026) le lien du compte rendu envoyé sans la question (préavis de test), ou dix minutes sans serveur : l'attente, puis « non abouti » (même clé) */}
+      {dernierGeste === 'lien' && !lienCr.question && <LignesGesteReprise g={g} onReessayer={(cle) => { void envoyerLienCr(cle); }} />}
       {lienCr.phrase !== null && <ModaleConfirmation phrase={lienCr.phrase} onOk={() => setLienCr({ envoi: false, phrase: null, question: false })} />}
       {deplacement && rdvActuel && <p className="mis-note pss-note-neutre" data-previsite-ancien>Rendez-vous actuel : le {creneauFr(rdvActuel)}. Chaque collègue destinataire recevra la nouvelle date à valider (statuts remis à zéro) ; les locataires, un mail de modification{choixLoc === 'non' ? ' — sauf si vous choisissez « Non » ci-dessous : ils ne recevront rien' : choixLoc === null ? ' si vous choisissez « Oui » ci-dessous' : ''}.</p>}
       {avecCollegues && (
@@ -728,6 +748,8 @@ export function FenetrePrevisite({ geste, l, p, onFermer, page = false, resultat
       {geste === 'compte_rendu' && <LignesVocauxRecap fichiers={fichiers} aussiLocataires={aussiLocataires} />}
       <BlocageEmailLocataires e={emails} />
       {refus !== null && <p className="cev-alerte" role="alert" data-previsite-refus>{refus}</p>}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) — « Réessayer maintenant », « Arrêter » ; dix minutes : non abouti, même clé */}
+      {dernierGeste === 'confirmer' && <LignesGesteReprise g={g} onReessayer={(cle) => { void confirmer(cle); }} />}
       <div className="mis-actions">
         <button type="button" className="svv-btn svv-btn-outline gst-btn mis-action" onClick={() => setEtape({ etape: 'saisie' })} disabled={envoi} data-revenir-previsite>Revenir</button>
         <button type="button" className="svv-btn svv-btn-primary gst-btn mis-action" onClick={() => { void confirmer(); }} disabled={envoi || emails.bloque} data-confirmer-previsite>

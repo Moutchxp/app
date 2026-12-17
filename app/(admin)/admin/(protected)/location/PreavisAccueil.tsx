@@ -31,6 +31,8 @@ import { estFiltreLigne, lignePasseFiltre, statutsLigne, type FiltreLigne, type 
 import { alertesRdv, colonnesRdv, invitesDeLigne, LIBELLE_ALERTE_RDV, LIBELLE_ETAT_INVITE, missionDeLigne, rdvDuStatut, ecrireModeTriRdv, LIBELLE_TRI_RDV, lireModeTriRdv, maintenantParis, MODE_TRI_RDV_DEFAUT, modeTriRdvSuivant, grouperParRdv, TITRE_GROUPE_RDV, type ModeTriRdv } from '../../../../lib/location/triRdvPreavis';
 import { Icone } from './IconesCompteRendu';
 import { useRecapEnvois } from '../gestion/RecapEnvoisTache';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour les gestes qui envoient (état des lieux planifié / déplacé / confié, validation à la main) et leur reprise
+import { envoyerGesteMail, LignesGesteReprise, useGesteAvecReprise } from './GesteAvecReprise';
 import type { ApercuEnvois, IssueGeste } from '../gestion/tachesClient';
 import { BlocPrevisite, CadreFenetreRdv, PresentationRdv, CartoucheAlerte, CartoucheStatutLigne, CartouchesPrevisite, cssFenetreRdv, CSS_PREVISITE, EnteteFenetreRdv, detailPrevisite, FiltresStatutLigne, MentionReserveLocation } from './PrevisiteAccueil';
 import { API_PREAVIS_GESTION, API_PREAVIS_LOCATION, ContextePreavis, MENTION_RESERVE_LOCATION, signalerPreavis, useContextePreavis, useRafraichissementPreavis, useVeilleRdv } from './preavisSynchro';
@@ -538,6 +540,8 @@ function ValidationRdvLocataires({ l, sorte, apres }: { l: LignePreavisAccueil; 
   const [motif, setMotif] = useState<string | null>(null);
   // 🔴 Arno (19/11/2026, règle F) — la fenêtre de confirmation après « Valider … » ou « Annuler la validation à la main »
   const [confirme, setConfirme] = useState<string | null>(null);
+  /* 🔴🔴 (17/12/2026) la validation à la main envoie le mail INTERNE (rendez-vous confirmé / refusé) : une clé par clic, la reprise si le serveur n'est pas atteint */
+  const g = useGesteAvecReprise();
   const tacheId = sorte === 'previsite' ? (l.previsite?.rdv ? l.previsite.tacheId : null) : l.edls?.tacheId ?? null;
   if (l.reponsesRdv?.disponible !== true || tacheId === null || tacheId === undefined) return null;
   // 🔴 Arno (18/11/2026, accord pour CE bouton, option 1) — « Valider le rendez-vous sans prévenir les locataires » (et son annulation) ne
@@ -547,10 +551,13 @@ function ValidationRdvLocataires({ l, sorte, apres }: { l: LignePreavisAccueil; 
     : l.edls !== null && l.edls !== undefined && `${l.edls.jour} ${(l.edls.heure ?? '00:00').slice(0, 5)}` > maintenantParis();
   const e = l.reponsesRdv[sorte];
   const main = e?.etat === 'confirme' && e.main;
-  const agir = async (): Promise<void> => {
+  const agir = async (cleExistante: string | null = null): Promise<void> => {
     setEnvoi(true); setMotif(null);
-    const r = await envoyer({ action: main ? 'annuler-validation-rdv-main' : 'valider-rdv-main', sorte, tacheId, occupationIds: l.occupationIds });
+    const r = await envoyerGesteMail(g, { prefixe: main ? 'rdv-annuler-validation-main' : 'rdv-valider-main', cle: cleExistante,
+      libelle: `${main ? 'Annulation de la validation à la main' : 'Validation à la main'} du rendez-vous (${l.locataires.map((x) => x.nom).join(', ')})`,
+      corps: { action: main ? 'annuler-validation-rdv-main' : 'valider-rdv-main', sorte, tacheId, occupationIds: l.occupationIds } });
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // dix minutes sans serveur : la ligne « non abouti » le dit, « Réessayer maintenant » reprend la MÊME clé
     if (r.motif !== null) { setMotif(r.motif); return; }
     setConfirme(phraseConfirmationRdv(main ? 'validation_annulee' : 'valide_sans_confirmation', sorte));
   };
@@ -569,6 +576,8 @@ function ValidationRdvLocataires({ l, sorte, apres }: { l: LignePreavisAccueil; 
       </div>}
       {aVenir && !ecriture && <MentionReserveLocation />}
       {motif !== null && <p className="cp-refus" role="alert">{motif}</p>}
+      {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+      <LignesGesteReprise g={g} onReessayer={(cle) => { void agir(cle); }} />
     </div>
   );
 }
@@ -840,7 +849,12 @@ function FenetreEdls({ l, e, onAnnuler, onFait }: {
   // 🔴 Arno (11/11/2026) — aucun locataire avec un e-mail : planifier / déplacer impossible (le serveur refuse aussi).
   const emails = useEmailsLocataires(l);
   /* 🔴 Arno (10/11/2026) — AVANT tout envoi : le récapitulatif (qui recevra l'invitation, et son texte) ; « Revenir » garde la saisie. */
-  const recap = useRecapEnvois();
+  /* 🔴🔴 (Arno, 17/12/2026, 2e lot) UNE CLÉ PAR CLIC : « Planifier » / « Confirmer et envoyer » fabrique une clé neuve ; tant que le serveur n'est pas atteint le
+     même corps repart et le récapitulatif dit « Envoi en attente — il partira automatiquement » ; dix minutes : « non abouti », et « Réessayer maintenant »
+     du récapitulatif reprend la MÊME clé (`cleEnAttente`) — jamais deux rendez-vous, jamais deux séries d'invitations (573). */
+  const g = useGesteAvecReprise();
+  const cleEnAttente = useRef<string | null>(null);
+  const recap = useRecapEnvois({ reprise: g });
   const titreId = useId();
   // le récapitulatif ouvert : la fenêtre de saisie s'efface (une seule fenêtre à l'écran), sa saisie reste pour « Revenir »
   const [enRecap, setEnRecap] = useState(false);
@@ -862,7 +876,13 @@ function FenetreEdls({ l, e, onAnnuler, onFait }: {
       titre: e === null ? 'État des lieux de sortie planifié' : 'Rendez-vous déplacé', apercu: {},
       lireApercu: () => lireApercuEdls({ ...corps, geste: e === null ? 'planifier' : 'deplacer' }),
       confirmer: true, ...(maintien !== null ? { maintien } : {}), ...(e === null ? { libelleConfirmer: 'Planifier' } : {}),
-      action: async () => { tenu.r = await envoyer(corps, { propre: true }); return issueEdls(tenu.r, e === null ? 'État des lieux planifié' : 'Rendez-vous déplacé'); },
+      action: async () => {
+        const r = await envoyerGesteMail(g, { prefixe: e === null ? 'edls-planifier' : 'edls-deplacer', propre: true, cle: cleEnAttente.current, corps,
+          libelle: `${e === null ? 'État des lieux de sortie planifié' : 'Rendez-vous d’état des lieux déplacé'} (${l.locataires.map((x) => x.nom).join(', ')})` });
+        cleEnAttente.current = r.reprise === 'limite' ? r.cle : null; // dix minutes sans serveur : « Réessayer maintenant » garde la clé ; une réponse : clé neuve au prochain clic
+        tenu.r = r;
+        return issueEdls(r, e === null ? 'État des lieux planifié' : 'Rendez-vous déplacé');
+      },
     });
     setEnvoi(false); setEnRecap(false);
     if (issue === null) return; // « Revenir » : rien n'est fait, la saisie reste
@@ -922,7 +942,10 @@ function FenetreReattribuer({ l, e, onAnnuler, onFait }: { l: LignePreavisAccuei
   const libelle = (id: number | null): string => (lu.etat.etat === 'ok' && Array.isArray(lu.etat.data) ? lu.etat.data.find((p) => p.id === id)?.libelle ?? '' : '');
   // 🔴 Arno (11/11/2026) — aucun locataire avec un e-mail : réaffectation impossible (le serveur refuse aussi).
   const emails = useEmailsLocataires(l);
-  const recap = useRecapEnvois();
+  // 🔴🔴 (17/12/2026) une clé par clic et la reprise dans le récapitulatif (même règle que « Planifier ») : jamais deux invitations au nouveau collègue
+  const g = useGesteAvecReprise();
+  const cleEnAttente = useRef<string | null>(null);
+  const recap = useRecapEnvois({ reprise: g });
   const valider = async (): Promise<void> => {
     setEnvoi(true); setRefus(null);
     const corps = { action: 'reattribuer-edls', occupationIds: l.occupationIds, confieA };
@@ -931,7 +954,12 @@ function FenetreReattribuer({ l, e, onAnnuler, onFait }: { l: LignePreavisAccuei
       titre: 'État des lieux confié à quelqu’un d’autre', apercu: {},
       lireApercu: () => lireApercuEdls({ ...corps, geste: 'reattribuer', jour: e.jour, debut: e.heure ?? '', fin: '' }),
       confirmer: true,
-      action: async () => { tenu.r = await envoyer(corps, { propre: true }); return issueEdls(tenu.r, 'État des lieux confié'); },
+      action: async () => {
+        const r = await envoyerGesteMail(g, { prefixe: 'edls-reattribuer', propre: true, cle: cleEnAttente.current, corps, libelle: `État des lieux confié à ${libelle(confieA) || 'un collègue'} (${l.locataires.map((x) => x.nom).join(', ')})` });
+        cleEnAttente.current = r.reprise === 'limite' ? r.cle : null;
+        tenu.r = r;
+        return issueEdls(r, 'État des lieux confié');
+      },
     });
     setEnvoi(false);
     if (issue === null) return;

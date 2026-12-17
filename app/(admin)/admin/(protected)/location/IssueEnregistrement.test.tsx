@@ -114,8 +114,11 @@ describe('🔴 « Nouveau bien » — jamais de silence', () => {
     await clic(modale()!.querySelector('[data-fermer-issue]')!);
     reponseCreation = async () => { throw new TypeError('Failed to fetch'); };
     await soumettre();
-    expect(texte('[data-echec-pourquoi]')).toMatch(/^Le serveur n’a pas répondu ou a rencontré une erreur technique\./);
-    expect(texte('[data-echec-faire]')).toMatch(/Vérifiez votre connexion et réessayez/);
+    // 🔴🔴 (Arno, 17/12/2026) le serveur n'est pas ATTEINT : plus de modale d'échec — la création (qui envoie le mail du nouveau mandat) REPREND d'elle-même
+    //    avec la même clé (5 s, 15 s, 30 s…) et la barre du bas le dit ; un refus DU serveur (ci-dessus) reste une modale
+    expect(modale()).toBeNull();
+    expect(container.querySelector('[data-geste-attente="1"]')).not.toBeNull();
+    expect(container.textContent).toContain('Envoi en attente — il partira automatiquement');
   });
 
   it('pendant l’enregistrement : « Enregistrement… », DOUBLE CLIC sans effet (un seul envoi)', async () => {

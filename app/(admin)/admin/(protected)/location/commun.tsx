@@ -4,7 +4,7 @@ import { LienRetour } from '../_composants/NavigationRetour';
 import { useCallback, useEffect, useState } from 'react';
 import { MOTIF_SANS_MIGRATION } from '../../../../lib/gestion/annuaireEdition';
 import { causeDeLaReponse, MOTIF_DROIT, type CauseEchec } from '../../../../lib/location/issueEnregistrement';
-import { ENTETE_CONFIRMATION } from '../../../../lib/location/confirmationEnregistrement';
+import { ENTETE_CONFIRMATION, VALEUR_CONFIRMATION_REPRISE } from '../../../../lib/location/confirmationEnregistrement';
 // 🔴🔴 (Arno, 17/12/2026) la reprise d'un geste qui porte une clé : tant que le serveur n'est pas atteint, le même corps repart (module partagé avec le composeur)
 import { MOTIF_ARRET_REPRISE, motifLimiteReprise, requeteAvecReprise, type RepriseGeste } from '../../../../lib/gestion/gesteReprise';
 import type { GestesCartes } from '../gestion/CartesPersonnes';
@@ -112,7 +112,9 @@ export async function envoyer(corps: Record<string, unknown>,
   mails?: EtatMailsAvis; adhoc?: EtatMailsAvis;
   /** 🔴🔴 (17/12/2026) le geste est passé par la reprise SANS réponse du serveur : la limite des dix minutes, ou un arrêt demandé (`essais` tentatives). */
   reprise?: 'limite' | 'arret'; essais?: number }> {
-  const entetes = { 'Content-Type': 'application/json', ...(o.propre === true ? { [ENTETE_CONFIRMATION]: 'propre' } : {}) };
+  // 🔴🔴 (17/12/2026, 2e lot) un geste repris SANS modale propre : l'hôte des confirmations garde ses fenêtres (succès, refus) mais se tait sur une coupure
+  const entetes = { 'Content-Type': 'application/json',
+    ...(o.propre === true ? { [ENTETE_CONFIRMATION]: 'propre' } : o.reprise !== undefined ? { [ENTETE_CONFIRMATION]: VALEUR_CONFIRMATION_REPRISE } : {}) };
   const body = JSON.stringify(corps);
   let res: Response;
   let d: ReponseLocation | null;

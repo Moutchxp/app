@@ -584,7 +584,7 @@ describe('planifier l’état des lieux de sortie (migration 385 appliquée)', (
     await act(async () => { (document.querySelector('[data-inviter-locataires="oui"]') as HTMLButtonElement).click(); }); // 🔴 (18/11/2026) le choix obligatoire
     await act(async () => { (document.querySelector('button[data-valider-edls]') as HTMLButtonElement).click(); });
     await act(async () => { (document.querySelector('[data-ok-confirmation]') as HTMLButtonElement | null)?.click(); }); // 🔴 (19/11/2026, règle F) la fenêtre de confirmation : « OK »
-    expect(posts.at(-1)).toEqual({ action: 'planifier-edls', occupationIds: [11, 12], jour: '2099-11-05', debut: '10:00', fin: '11:00', confieA: 4, commentaire: '', locataires: 'oui' });
+    expect(posts.at(-1)).toEqual({ action: 'planifier-edls', cleIdempotence: expect.stringMatching(/^edls-planifier-/), occupationIds: [11, 12], jour: '2099-11-05', debut: '10:00', fin: '11:00', confieA: 4, commentaire: '', locataires: 'oui' });
     const ligne = container.querySelector('[data-ligne-preavis="C"]')!;
     // 🔴 (15/11/2026) le statut « RDV état des lieux fixé » (violet) remplace la pastille « EDLS planifié » ; le détail le dit toujours
     expect(ligne.querySelector('[data-statut-ligne]')?.textContent).toBe('RDV état des lieux fixé');
@@ -705,7 +705,7 @@ describe('planifier l’état des lieux de sortie (migration 385 appliquée)', (
     await act(async () => { (document.querySelector('[data-ok-confirmation]') as HTMLButtonElement | null)?.click(); });
     // le déplacement de la tâche existante (jamais « planifier » une seconde fois) ; commentaire inchangé : non envoyé ; « Non » : rien aux locataires
     expect(posts.filter((x) => x.action === 'planifier-edls')).toEqual([]);
-    expect(posts.at(-1)).toEqual({ action: 'deplacer-edls', occupationIds: [11, 12], jour: '2099-11-05', debut: '14:00', fin: '15:00', confieA: 4, locataires: 'non' });
+    expect(posts.at(-1)).toEqual({ action: 'deplacer-edls', cleIdempotence: expect.stringMatching(/^edls-deplacer-/), occupationIds: [11, 12], jour: '2099-11-05', debut: '14:00', fin: '15:00', confieA: 4, locataires: 'non' });
     expect(document.querySelector('[data-fenetre-edls]')).toBeNull();
     // le cartouche et le statut de la ligne suivent
     expect(container.querySelector('[data-ligne-depliee="C"] [data-edls-cartouche]')?.textContent).toBe('RDV fixé — le 05/11/2099 de 14h00 à 15h00');
@@ -725,7 +725,7 @@ describe('planifier l’état des lieux de sortie (migration 385 appliquée)', (
     await act(async () => { (document.querySelector('[data-inviter-locataires="oui"]') as HTMLButtonElement).click(); });
     await act(async () => { (document.querySelector('button[data-valider-edls]') as HTMLButtonElement).click(); });
     await act(async () => { (document.querySelector('[data-ok-confirmation]') as HTMLButtonElement | null)?.click(); });
-    expect(posts.at(-1)).toEqual({ action: 'deplacer-edls', occupationIds: [11, 12], jour: '2099-11-05', debut: '10:00', fin: '11:00', confieA: 4, locataires: 'oui', commentaire: 'clés en agence' });
+    expect(posts.at(-1)).toEqual({ action: 'deplacer-edls', cleIdempotence: expect.stringMatching(/^edls-deplacer-/), occupationIds: [11, 12], jour: '2099-11-05', debut: '10:00', fin: '11:00', confieA: 4, locataires: 'oui', commentaire: 'clés en agence' });
   });
   // ══ 🔴🔴 Arno (28/11/2026, 00h45) — les deux cases de rendez-vous : la même présentation, le cartouche sans le nom (il est sur la ligne du dessous) ══
   it('🔴 00h45 — cases « Pré-visite » et « État des lieux » : le MÊME composant (mêmes zones, même ordre) ; le cartouche vert sans le nom ; aucun bouton retiré', async () => {
@@ -784,7 +784,7 @@ describe('planifier l’état des lieux de sortie (migration 385 appliquée)', (
     await act(async () => { (document.querySelector('[data-inviter-locataires="oui"]') as HTMLButtonElement).click(); }); // 🔴 (18/11/2026) le choix obligatoire
     await act(async () => { (document.querySelector('button[data-valider-edls]') as HTMLButtonElement).click(); });
     await act(async () => { (document.querySelector('[data-ok-confirmation]') as HTMLButtonElement | null)?.click(); }); // 🔴 (19/11/2026, règle F) la fenêtre de confirmation : « OK »
-    expect(posts.at(-1)).toEqual({ action: 'deplacer-edls', occupationIds: [11, 12], jour: '2099-11-06', debut: '14:00', fin: '15:30', confieA: 4, locataires: 'oui' });
+    expect(posts.at(-1)).toEqual({ action: 'deplacer-edls', cleIdempotence: expect.stringMatching(/^edls-deplacer-/), occupationIds: [11, 12], jour: '2099-11-06', debut: '14:00', fin: '15:30', confieA: 4, locataires: 'oui' });
     expect(container.querySelector('[data-ligne-preavis="C"] .pva-textes')?.getAttribute('title')).toContain('EDLS le 06/11/2099 à 14h00 — confié à Claire Test — en attente de confirmation');
     expect(document.querySelector('[data-edls-bilan]')?.textContent).toContain('mail à Claire Test : préparé (essai)');
   });
@@ -802,7 +802,7 @@ describe('planifier l’état des lieux de sortie (migration 385 appliquée)', (
     expect(optionsConfier()).toEqual(['Arno Test']);   // la liste verte du formulaire « réattribuer »
     await act(async () => { (document.querySelector('button[data-valider-reattribution]') as HTMLButtonElement).click(); });
     await act(async () => { (document.querySelector('[data-ok-confirmation]') as HTMLButtonElement | null)?.click(); }); // 🔴 (19/11/2026, règle F) la fenêtre de confirmation : « OK »
-    expect(posts.at(-1)).toEqual({ action: 'reattribuer-edls', occupationIds: [11, 12], confieA: 3 });
+    expect(posts.at(-1)).toEqual({ action: 'reattribuer-edls', cleIdempotence: expect.stringMatching(/^edls-reattribuer-/), occupationIds: [11, 12], confieA: 3 });
     expect(container.querySelector('[data-ligne-preavis="C"] .pva-textes')?.getAttribute('title')).toContain('confié à Arno Test — en attente de confirmation');
   });
 
@@ -1284,7 +1284,10 @@ describe('🔴🔴 Arno (11/11/2026, 468) — « Valider l’état des lieux de 
       await act(async () => { (document.querySelector('[data-sans-piece-valider]') as HTMLButtonElement).click(); });
       await attendre();
       expect(envoisValider()).toHaveLength(1);
-      expect({ ...envoisValider()[0], action: 'apercu-validation-sortie' }).toEqual(apercu);
+      // 🔴🔴 (17/12/2026) la validation porte en plus sa clé par clic (l'aperçu, une lecture, n'en a pas) : même demande, clé mise à part
+      const { cleIdempotence: cleValidation, ...resteValidation } = envoisValider()[0] as Record<string, unknown>;
+      expect(cleValidation).toMatch(/^sortie-valider-edls-/);
+      expect({ ...resteValidation, action: 'apercu-validation-sortie' }).toEqual(apercu);
       expect(document.querySelector('[data-alerte-sans-piece]')).toBeNull();
     } finally { piecesApercu = ['salon.jpg']; }
   });
@@ -2152,7 +2155,7 @@ describe('🔴🔴 Arno (14/11/2026, 473) — le PRÉAVIS DE TEST à l’écran'
     expect(container.querySelector('[data-panneau-preavis-test]')!.textContent).toContain('ne partent qu’à votre adresse');
     await act(async () => { (container.querySelector('[data-creer-preavis-test]') as HTMLButtonElement).click(); });
     await attendre();
-    expect(posts.at(-1)).toEqual({ action: 'creer-preavis-test' });
+    expect(posts.at(-1)).toEqual({ action: 'creer-preavis-test', cleIdempotence: expect.stringMatching(/^preavis-test-creer-/) });
     expect(container.querySelector('[data-preavis-bilan]')!.textContent).toContain('Préavis de test créé');
   });
   it('un compte non administrateur ne voit pas le bouton', async () => {

@@ -5,6 +5,8 @@ import { PastilleBloc } from '../_composants/PastilleBloc'; // 🔴 (Arno, 29/11
 import { ListeChoix } from './ListeChoix';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CSS_LOCATION_CREATION, CSS_LOCATION_ECRANS, EnTeteLocation, EtatLecture, envoyer, journaliserEchecPage, liste, useLecture } from './commun';
+// 🔴🔴 (Arno, 17/12/2026, 2e lot) une clé par clic pour « Enregistrer » / « Confirmer » (le mail du mandat après le premier locataire) et sa reprise
+import { envoyerGesteMail, LignesGesteReprise, useGesteAvecReprise } from './GesteAvecReprise';
 import { LigneManques } from './LigneManques';
 import { etageFr } from '../../../../lib/location/sortieLocataires';
 import { CSS_CARTES } from '../gestion/CartesPersonnes';
@@ -157,6 +159,9 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
   const [issue, setIssue] = useState<{ sorte: 'succes'; titre: string; lignes: [string, string][]; notes: string[]; lien: string; bailId: number | null; mails: MailParti[] }
     | { sorte: 'erreur'; cause: CauseEchec; motif: string | null } | { sorte: 'quitter' } | null>(null);
   const enCours = useRef(false);
+  /* 🔴🔴 (17/12/2026) « Confirmer » fabrique une clé neuve ; le même corps repart tant que le serveur n'est pas atteint (la barre du bas le dit) ; dix minutes :
+     « non abouti », « Réessayer maintenant » reprend la MÊME clé — jamais deux baux ni deux mails du mandat (573) */
+  const g = useGesteAvecReprise();
   /** Relance la fenêtre « Envoi ADHOC & MONGA » du bail créé (depuis la modale de succès). */
   const [envoiCle, setEnvoiCle] = useState(0);
   const echec = (cause: CauseEchec, motifDit: string, journal = true): void => {
@@ -377,7 +382,7 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
   // La liste de la barre du bas, dans l'ordre des messages d'avant (le bien loué à choisir garde sa phrase propre).
   const manquesLigne: string[] = nbLocataires === 0 ? ['au moins un locataire (client)'] : bien === null ? []
     : !dateEntreeSaisie ? ['la date d’entrée dans les lieux'] : Object.values(manque).map((m) => m.replace(/\s*[.?]$/, ''));
-  const enregistrer = async (): Promise<void> => {
+  const enregistrer = async (cleExistante: string | null = null): Promise<void> => {
     if (enCours.current || fait !== null) return;
     if (nbLocataires === 0) {
       echec('champs', etat.contacts.length > 0 ? 'Un contact n’est pas un client : ajoutez au moins une carte « Locataire (client) ».'
@@ -420,7 +425,8 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
     // ② LA CONFIRMATION : l'entrée des locataires, les fiches autonomes, la réintégration — une seule transaction.
     enCours.current = true;
     setEnvoi(true);
-    const r = await envoyer({
+    // 🔴🔴 (17/12/2026) une clé par clic (l'enregistrement envoie le mail du mandat du premier locataire) ; le même corps repart tant que le serveur n'est pas atteint
+    const r = await envoyerGesteMail(g, { prefixe: 'locataires-creer', cle: cleExistante, libelle: `Enregistrement de ${nbLocataires} locataire${nbLocataires > 1 ? 's' : ''} (mail du mandat)`, corps: {
       action: 'creer-locataires', cartes: etat.clients, existants: etat.existants.map((x) => x.id), contacts: etat.contacts,
       lotId: bien.id, entree: entree === '' ? null : entree, lotIds: coches ?? [bien.id],
       ...(avecConditions ? { conditions: versEnvoiConditions(saisieConditions) } : {}),
@@ -428,9 +434,10 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
       ...(avecConditions && typeof montantHono === 'string' ? { honorairesSaisis: honoSaisie.valeur } : {}),
       ...(avecEntretien ? { entretien: { aPrevoir: envoiEntretien.entretienAPrevoir, entretiens: envoiEntretien.entretiens } } : {}),
       ...(avecRattachements && etat.contacts.length > 0 ? { rattachements: rattachementsAEnvoyer() } : {}),
-    });
+    } });
     enCours.current = false;
     setEnvoi(false);
+    if (r.reprise === 'limite') return; // dix minutes sans serveur : la ligne « non abouti » le dit, « Réessayer maintenant » reprend la MÊME clé
     if (r.motif !== null) { echec(r.cause ?? 'saisie', r.motif, false); setRecap(null); return; }
     const d = r.data as { locataireIds?: number[]; reintegrations?: string[]; entretienRefus?: string | null; contactsRefus?: string | null;
       dateBaremeSupposee?: boolean; drive?: { ok: boolean; motif?: string }; bailId?: number | null } | undefined;
@@ -744,6 +751,8 @@ export function CreationLocataire({ bienInitial = null, enPlace = false }: { bie
             reste inactif sans eux. */}
         <button type="submit" form={idForm} className="svv-btn svv-btn-primary gst-btn" disabled={envoi || fait !== null || bien === null || !dateEntreeSaisie}
           aria-disabled={incomplet || undefined} data-enregistrer-locataire>{envoi && !intentionEnvoi ? 'Enregistrement…' : recap === null ? 'Enregistrer' : 'Confirmer'}</button>
+        {/* 🔴🔴 (17/12/2026) le serveur n'a pas été atteint : la reprise court (même clé) ; dix minutes : non abouti, « Réessayer maintenant » (même clé) */}
+        <LignesGesteReprise g={g} onReessayer={(cle) => { void enregistrer(cle); }} />
       </div>
     </div>
   );
