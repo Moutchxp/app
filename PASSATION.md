@@ -47,7 +47,8 @@ puis la décision d'Arno : les trois bandes restées sous le bloc y entrent, plu
 d'Arno : 12 px au-dessus du bloc, un libellé lisible pour chaque mail de la Location (recette) — § 3 et § 6 ; puis dans la nuit du 17 au 18/12, Gestion :
 l'alerte du créateur quand un collaborateur modifie son événement — « Vu » élément par élément (migration 576, recette) — § 2, § 3 et § 6 ; puis le
 matin du 18/12, les trois décisions d'Arno sur cette alerte : « Vu » aussi en « Toutes les modifications tiers », la modification du créateur vaut « Vu »,
-la liste de la fiche du bien comme l'écran Événements (recette, aucune migration) — § 3 et § 6.
+la liste de la fiche du bien comme l'écran Événements (recette, aucune migration) — § 3 et § 6 ; puis la décision d'Arno sur le cadre : sur la fiche
+du bien, il reste quand le bloc est déplié, jusqu'au dernier « Vu » (recette, aucune migration) — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -3006,7 +3007,26 @@ en bas) ».
   `npm run verif:build` ✅ (Turbopack 55 s, webpack 81 s, migrations rejouées 10 s ; `.captures/verif-build/2026-12-18-0825-*`) ; `/admin/login` 200
   sans erreur ; lint des fichiers touchés : les mêmes remarques qu'avant, aucune nouvelle ; aucune trace de l'itest en recette. Mac éveillé (`caffeinate`).
 - **À voir avec Arno** (rien n'est fait) : sur la fiche du bien, le cadre rouge reste effacé quand le bloc est déplié (règle du 13/12, du temps où ouvrir
-  valait « vu ») ; sur l'écran Événements, il reste. Le garder aussi, déplié, sur la fiche du bien ?
+  valait « vu ») ; sur l'écran Événements, il reste. Le garder aussi, déplié, sur la fiche du bien ? **Décidé le 18/12 au matin : oui** (section suivante).
+
+### 18/12/2026 (matin, 2) — LOT « Le cadre de l'alerte reste sur le bloc déplié de la fiche du bien » (recette uniquement, FAIT — aucune migration)
+
+Arno : « sur la fiche du bien, le cadre rouge de l'événement en alerte RESTE quand le bloc est déplié, jusqu'au dernier « Vu » (même règle que l'écran
+Événements). La règle du 13/12 « déplier = cadre retiré » ne vaut plus, puisque seul « Vu » éteint l'alerte. Rien d'autre ne change. »
+
+- **Commit** (hash recopié de `git log`) : **`58b4fe23` feat(gestion): Le cadre de l'alerte reste sur le bloc déplié du bien** — `EvenementsDuBien` :
+  le cadre suit l'alerte (règle du « Vu », 576), déplié ou non, pour les en cours comme dans l'Historique ; le dernier « Vu » de la frise l'éteint.
+  RIEN D'AUTRE : la phrase de détail (« 1 commentaire modifié par … ») reste dite sur la ligne repliée seulement ; sans la 576 (la règle de la visite),
+  déplié, pas de cadre, comme avant. Épreuves : `evenementsDuBienAlerte.test.tsx` (déplié, replié, redéplié, éteint au dernier « Vu » ; l'Historique ;
+  sans la 576), `nouveautesColleguesAlerte.test.tsx` (le cadre reste à l'ouverture).
+- **Vérification à l'écran** (`ecran-decisions.mjs cadre`, après `donnees-essai.ts collegue-note` : la collègue complète encore sa note ; sortie
+  `ecran-decisions-cadre.sortie.txt` ; captures `C1`–`C4`) : bien _TEST 858, comptes 11 et 12, 1 280 et 390 px, clair et sombre — **tout OK** : chez la
+  collègue, ni cadre ni message ; chez le créateur, l'événement d'essai en tête, DÉPLIÉ ET CERCLÉ (contour plein de 3 px, rouge de la charte en clair
+  et en sombre), le message en bas ; replié puis redéplié, le cadre reste ; « Vu » sur la note : déplié, plus de cadre ni de message, la place reprise ;
+  un « Vu » de plus en base. Écritures : les visites (58, 63) et ce « Vu » ; aucune erreur de console.
+- **Contrôles** : `npm test` ENTIER vert — **2 281 fichiers, 32 812 tests, 21 ignorés** (128 s, `tsc` compris) ; golden **11/11** ; `npm run
+  verif:build` ✅ (Turbopack 53 s, webpack 79 s, migrations rejouées 9 s ; `.captures/verif-build/2026-12-18-0955-*`) ; `/admin/login` 200 sans erreur ;
+  lint des fichiers touchés : les mêmes remarques qu'avant, aucune nouvelle. Mac éveillé (`caffeinate`).
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -3375,6 +3395,13 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 ---
 
 ## 6. État courant & prochaine action
+
+### Dépôt (18/12/2026, matin, 2)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit **`58b4fe23`** (le cadre de l'alerte reste sur le bloc déplié de la
+  fiche du bien, § 3 « 18/12/2026 (matin, 2) ») — après la passation `3219abc0`. `origin/main` = **`7312700d`** : **32 commits en avance, NON poussés**.
+  Aucune migration : la 576 reste en RECETTE seulement (avec la 574 et la 575) ; production à la 573 ; **prochain numéro libre : 577**.
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
 
 ### Dépôt (18/12/2026, matin)
 
