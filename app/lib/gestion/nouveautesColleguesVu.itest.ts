@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
  * Les gestes sont rejoués par les VRAIES fonctions (`ajouterEtapeManuelle`, `noterModificationEtape`, `enregistrerVisite`, `marquerVu`) et relus par celles
  * des écrans (`resumesNouveautes` : la liste ; `nouveautesDeLaFrise` : la fiche), sur la base de RECETTE, dans UNE transaction ANNULÉE (rien n'est écrit).
  * Dans une transaction, `now()` ne bouge pas : une action « plus tard » est posée à un instant écrit (`+ 1 seconde`), comme la route l'aurait posée ensuite.
+ * Décision d'Arno du 18/12/2026 : « quand le créateur modifie lui-même un élément changé par un collègue, cela compte comme « Vu » pour cet élément ».
  * À lancer seul :
  *   npx vitest run --config vitest.integration.config.ts app/lib/gestion/nouveautesColleguesVu.itest.ts
  */
@@ -33,7 +34,7 @@ vi.mock('../db/client', () => {
 const { Client } = await import('pg');
 const { enregistrerVisite, marquerVu, noterModificationEtape, nouveautesDeLaFrise, resumesNouveautes, ACTION_JOURNAL_VU } = await import('./nouveautesColleguesRepo');
 const { ajouterEtapeManuelle } = await import('./mongaEtapeRepo');
-const { remonterLesAlertes } = await import('./nouveautesCollegues');
+const { nombreDElementsTiers, remonterLesAlertes, seuilDeLElement } = await import('./nouveautesCollegues');
 
 const URL_BASE = process.env.SUIVIS_ITEST_URL ?? 'postgresql://localhost:5432/svav_recette';
 const c = new Client({ connectionString: URL_BASE });
@@ -79,10 +80,13 @@ describe('🔴🔴 l’alerte du créateur sur la base de recette (transaction a
     expect(pret).toBe(true);
   });
 
-  it('CRÉATEUR EXCLU : ce que le créateur fait dans son propre événement (une note, puis sa modification) ne déclenche rien', async () => {
+  it('CRÉATEUR EXCLU : ce que le créateur fait dans son propre événement (une note ; une autre, puis sa modification) ne déclenche rien', async () => {
     if (!pret) return;
     noteCreateur = await note(e1, CREATEUR, 'note du créateur');
-    await noterModificationEtape(noteCreateur, CREATEUR, 'modification');
+    /* (Arno, 18/12/2026) la modification du créateur vaut « Vu » pour SON élément : elle porte ici sur une autre note que celle que la collègue modifie
+       ensuite — dans la transaction, `now()` est figé, et deux modifications du même élément auraient le même instant (« MODIFIER, C'EST VOIR » plus bas). */
+    const autre = await note(e1, CREATEUR, 'autre note du créateur');
+    await noterModificationEtape(autre, CREATEUR, 'modification');
     expect(await resume(CREATEUR, e1)).toBeUndefined();
   });
 
@@ -172,6 +176,44 @@ describe('🔴🔴 l’alerte du créateur sur la base de recette (transaction a
     expect(await marquerVu(e1, noteCollegue, `m${m}`, CREATEUR)).toMatchObject({ etat: 'ok' });
     expect(await resume(CREATEUR, e1)).toBeUndefined();
     expect(await nVus()).toBe(avant + 1);
+  });
+
+  it('🔴🔴 MODIFIER, C’EST VOIR (Arno, 18/12/2026) : le créateur modifie lui-même l’élément changé par la collègue — vu, pour CET élément seulement, rien de plus n’est écrit ; une modification de la collègue faite APRÈS rallume', async () => {
+    if (!pret) return;
+    // dans la transaction, `now()` est figé : chaque modification est posée à son instant, dans l'ordre où elle est faite (comme la route l'aurait notée)
+    const modifier = async (etape: number, qui: { id: number; libelle: string }, secondes: number): Promise<void> => {
+      await c.query(`INSERT INTO gestion_etape_modification (etape_id, par, par_libelle, geste, le)
+        VALUES ($1, $2, $3, 'modification', now() + make_interval(secs => $4))`, [etape, qui.id, qui.libelle, secondes]);
+    };
+    const instant = async (secondes: number): Promise<string> => (await val<{ t: string }>(
+      `SELECT to_char((now() + make_interval(secs => $1)) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS t`, [secondes])).t;
+    const compte = async (sql: string): Promise<number> => Number((await val<{ n: string }>(sql, [e1])).n);
+    const nVus = () => compte('SELECT count(*)::text AS n FROM gestion_etape_vu WHERE evenement_id = $1');
+    const nJournal = () => compte(`SELECT count(*)::text AS n FROM gestion_journal WHERE entite = 'evenement' AND entite_id = $1 AND action = '${ACTION_JOURNAL_VU}'`);
+    // la collègue modifie les deux notes : deux éléments à voir
+    await modifier(noteCreateur, COLLEGUE, 2);
+    await modifier(noteCollegue, COLLEGUE, 2);
+    expect((await resume(CREATEUR, e1))?.commentaires).toBe(2);
+    const vusAvant = await nVus();
+    const journalAvant = await nJournal();
+    // le créateur modifie SA note, après elle : cette note est vue ; celle de la collègue reste à voir
+    await modifier(noteCreateur, CREATEUR, 3);
+    const r = await resume(CREATEUR, e1);
+    expect(r).toMatchObject({ commentaires: 1, gestes: ['modification'], parVu: true });
+    expect(r?.derniere).toBe(await instant(2));
+    const f = await nouveautesDeLaFrise(e1, CREATEUR, [noteCreateur, noteCollegue]);
+    const parVu = f?.parVu;
+    expect(parVu?.vus[String(noteCreateur)]).toBe(await instant(3));
+    expect(f !== null && parVu !== undefined ? nombreDElementsTiers(f, 'non_vues', (id) => seuilDeLElement(parVu, id)) : -1).toBe(1);
+    // rien de plus n'est écrit : ni « Vu », ni journal (sa modification est la trace : qui, quand)
+    expect(await nVus()).toBe(vusAvant);
+    expect(await nJournal()).toBe(journalAvant);
+    // il modifie aussi la note de la collègue : plus rien à voir
+    await modifier(noteCollegue, CREATEUR, 4);
+    expect(await resume(CREATEUR, e1)).toBeUndefined();
+    // la collègue la modifie de nouveau, APRÈS lui : l'alerte revient, sur cet élément
+    await modifier(noteCollegue, COLLEGUE, 5);
+    expect(await resume(CREATEUR, e1)).toMatchObject({ commentaires: 1, gestes: ['modification'], derniere: await instant(5), parVu: true });
   });
 
   it('« VU » REFUSÉ, sans rien écrire : par la collègue, sur l’élément d’un autre événement, sur l’ajout du créateur lui-même', async () => {

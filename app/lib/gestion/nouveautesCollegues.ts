@@ -19,6 +19,8 @@
  * événement qui n'a pas été créé par lui, alors le créateur de l'événement reçoit une alerte ». Avec la 576, ouvrir la fiche ne vaut plus « vu » :
  *   · « non vue » = une action d'un collègue faite APRÈS ce que le créateur a vu de CET élément — son « Vu » (par élément, par version) — et après
  *     ce que ses visites d'avant la 576 avaient déjà montré (personne ne retrouve d'alerte sur ce qu'il avait vu) ; jamais avant la mise en service ;
+ *   · (Arno, 18/12/2026) « quand le créateur modifie lui-même un élément changé par un collègue, cela compte comme « Vu » pour cet élément » : sa
+ *     modification (déjà notée : qui, quand) le dit vu jusqu'à son instant ; rien de plus n'est écrit ;
  *   · un élément vu, de nouveau ajouté / modifié par un collègue, redevient non vu ; « Vu » se dit élément par élément (pas de « tout marquer vu ») ;
  *   · la liste (le créateur seul) : la carte en alerte est cerclée de rouge, remontée EN TÊTE — le plus récemment modifié d'abord, quel que soit le
  *     tri — et porte en bas « Événement modifié par un collaborateur » ; le dernier « Vu » l'éteint, elle reprend sa place.
@@ -35,7 +37,8 @@ export interface ActionTiers { geste: GesteTiers; par: string; le: string; versi
 
 /**
  * 🔴🔴 (576) le « vu » par élément : `seuil` — ce qui était déjà vu pour tout l'événement (la mise en service, les visites d'avant la 576) ;
- * `vus` — par élément (id), l'instant de la dernière version que le créateur a dite « Vu ».
+ * `vus` — par élément (id), l'instant jusqu'où le créateur l'a vu : la dernière version qu'il a dite « Vu », ou (Arno, 18/12/2026) sa propre
+ * modification de l'élément — la plus récente des deux.
  */
 export interface VusParElement { seuil: string; vus: Record<string, string> }
 

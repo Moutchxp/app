@@ -20,7 +20,19 @@ import { plusTard, type ActionTiers, type GesteTiers, type NouveautesFrise, type
  * 🔴🔴 « VU », ÉLÉMENT PAR ÉLÉMENT (Arno, 17/12/2026, migration 576) — l'alerte du créateur ne s'éteint plus à la visite : un élément est vu quand
  * le créateur a dit « Vu » sur sa dernière version (`gestion_etape_vu`, `marquerVu`). Ce que ses visites d'AVANT la mise en service de la 576
  * (`gestion_etape_vu_depart`) avaient montré reste vu (`sqlSeuilVisites`). Sans la 576 : la règle de la visite, au caractère près.
+ * 🔴🔴 MODIFIER, C'EST VOIR (Arno, 18/12/2026) : « quand le créateur modifie lui-même un élément changé par un collègue, cela compte comme « Vu »
+ * pour cet élément ». Sa modification est déjà notée (`gestion_etape_modification` : qui, quand — `noterModificationEtape`) : l'élément est vu
+ * jusqu'à son instant (`sqlVuJusqua`), rien de plus n'est écrit. Une action d'un collègue faite APRÈS le rallume, comme après un « Vu ».
  */
+
+/**
+ * (576, Arno 18/12/2026) JUSQU'OÙ LA SESSION `par` A VU L'ÉLÉMENT `etape` : sa dernière version dite « Vu », ou sa propre modification de l'élément —
+ * la plus récente des deux. Un instant SQL exact (à la microseconde) ; `-infinity` : rien. Le créateur seul reçoit des nouveautés : `par` est lui.
+ */
+function sqlVuJusqua(etape: string, par: string): string {
+  return `greatest(coalesce((SELECT max(x.version_le) FROM gestion_etape_vu x WHERE x.etape_id = ${etape} AND x.par = ${par}), '-infinity'::timestamptz),
+                   coalesce((SELECT max(gm.le) FROM gestion_etape_modification gm WHERE gm.etape_id = ${etape} AND gm.par = ${par}), '-infinity'::timestamptz))`;
+}
 
 /**
  * (576) LE SEUIL COMMUN DU « VU » d'un événement `alias`, pour le compte `$par` : la mise en service de la 556, ou la dernière visite de la fiche
@@ -143,7 +155,8 @@ export async function noterModificationEtape(etapeId: number, auteur: Auteur, ge
 /**
  * CE QUE LA FRISE MONTRE AU CRÉATEUR : par élément (`etapeIds`, ceux de la frise), les actions des collègues — ajouts et modifications, avec
  * leur auteur, leur instant et leur version. `null` : la session n'est pas le créateur (personne d'autre ne voit rien), ou sans la 556.
- * (576) `parVu` : le seuil commun (mise en service, visites d'avant la 576) et, par élément, la dernière version dite « Vu » par la session.
+ * (576) `parVu` : le seuil commun (mise en service, visites d'avant la 576) et, par élément, la dernière version dite « Vu » par la session — ou
+ * (Arno, 18/12/2026) sa propre modification de l'élément, si elle est plus récente.
  */
 export async function nouveautesDeLaFrise(evenementId: number, moi: Auteur, etapeIds: readonly number[]): Promise<NouveautesFrise | null> {
   const moiId = numero(moi.id);
@@ -174,9 +187,13 @@ export async function nouveautesDeLaFrise(evenementId: number, moi: Auteur, etap
     (actions[r.etape] ??= []).push({ geste: r.geste, par: nomDe(r), le: r.le, ...(typeof r.version === 'string' ? { version: r.version } : {}) });
   }
   if (parVu) {
+    /* par élément, jusqu'où il est vu : sa dernière version dite « Vu », ou (Arno, 18/12/2026) la propre modification du créateur — la plus récente */
     const { rows: v } = await query<{ etape: string; jusqua: string }>(
-      `SELECT v.etape_id::text AS etape, ${iso('max(v.version_le)')} AS jusqua FROM gestion_etape_vu v
-        WHERE v.etape_id = ANY($1::bigint[]) AND v.par = $2 GROUP BY v.etape_id`, [ids, moiId]);
+      `SELECT a.etape::text AS etape, ${iso('max(a.le)')} AS jusqua
+         FROM (SELECT v.etape_id AS etape, v.version_le AS le FROM gestion_etape_vu v WHERE v.etape_id = ANY($1::bigint[]) AND v.par = $2
+               UNION ALL
+               SELECT gm.etape_id, gm.le FROM gestion_etape_modification gm WHERE gm.etape_id = ANY($1::bigint[]) AND gm.par = $2) a
+        GROUP BY a.etape`, [ids, moiId]);
     for (const r of v) vus[r.etape] = r.jusqua;
   }
   return avecVu({ depuis: ev[0].depuis, actions });
@@ -186,8 +203,9 @@ export async function nouveautesDeLaFrise(evenementId: number, moi: Auteur, etap
  * LES LIGNES À CERCLER, pour la session : parmi `evenementIds`, ceux dont elle est le CRÉATRICE ou le créateur et qui ont au moins une
  * action d'un collègue NON VUE (après sa dernière visite, jamais avant la mise en service) sur un élément vivant de leur frise.
  * Rend, par événement : les commentaires (points d'information) et les étapes (carrés) concernés, leurs auteurs, ajoutés ou modifiés.
- * 🔴🔴 (576) « non vue » = après le « Vu » de la session sur CET élément (sa dernière version vue) et après ses visites d'AVANT la 576 ; le
- * résumé dit alors aussi l'instant de la plus récente action non vue (`derniere` : l'ordre de la remontée en tête) et `parVu`.
+ * 🔴🔴 (576) « non vue » = après le « Vu » de la session sur CET élément (sa dernière version vue) — ou (Arno, 18/12/2026) après sa propre
+ * modification de l'élément — et après ses visites d'AVANT la 576 ; le résumé dit alors aussi l'instant de la plus récente action non vue
+ * (`derniere` : l'ordre de la remontée en tête) et `parVu`.
  */
 export async function resumesNouveautes(moi: Auteur, evenementIds: readonly number[]): Promise<Map<number, ResumeNouveautes>> {
   const out = new Map<number, ResumeNouveautes>();
@@ -195,10 +213,9 @@ export async function resumesNouveautes(moi: Auteur, evenementIds: readonly numb
   const ids = [...new Set(evenementIds.filter((x) => Number.isInteger(x) && x > 0))];
   if (moiId === null || ids.length === 0 || !(await nouveautesColleguesDisponibles())) return out;
   const parVu = await vusParElementDisponibles();
-  /* (576) le seuil d'un élément : le seuil commun, ou la dernière version de CET élément dite « Vu » par la session */
-  const seuilElement = parVu
-    ? `greatest(ev.seuil, coalesce((SELECT max(x.version_le) FROM gestion_etape_vu x WHERE x.etape_id = m.id AND x.par = $2), '-infinity'::timestamptz))`
-    : 'ev.seuil';
+  /* (576) le seuil d'un élément : le seuil commun, ou la dernière version de CET élément dite « Vu » par la session, ou (Arno, 18/12/2026) sa propre
+     modification de l'élément — la plus récente */
+  const seuilElement = parVu ? `greatest(ev.seuil, ${sqlVuJusqua('m.id', '$2')})` : 'ev.seuil';
   const { rows } = await query<{ evenement: string; etape: string; type: string; geste: GesteTiers; prenom: string | null; nom: string | null; libelle: string | null; le?: string }>(
     `WITH ev AS (
        SELECT e.id, ${sqlSeuilVisites('e', '$2', parVu)} AS seuil

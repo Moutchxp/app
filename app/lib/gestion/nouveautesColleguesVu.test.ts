@@ -116,6 +116,28 @@ describe('🔴🔴 (576) la frise du créateur : chaque action porte sa version 
     expect(requetes[2].p).toEqual([[566, 567], 11]);
   });
 
+  /* 🔴🔴 Arno (18/12/2026) : « quand le créateur modifie lui-même un élément changé par un collègue, cela compte comme « Vu » pour cet élément ». */
+  it('MODIFIER, C’EST VOIR : jusqu’où un élément est vu se lit dans les « Vu » du créateur ET dans ses propres modifications (la plus récente) ; rien n’est écrit', async () => {
+    reponses.push(
+      [{ createur: '11', depuis: '2026-12-13T18:17:00.000Z', seuil_vu: '2026-12-14T08:00:00.000Z' }],
+      [{ etape: '567', geste: 'modification', prenom: 'Essai', nom: '_TEST Collègue', libelle: 'x', le: '2026-12-17T22:00:00.000Z', version: 'm42' }],
+      [{ etape: '567', jusqua: '2026-12-17T23:00:00.000Z' }], // sa propre modification, après celle de la collègue
+    );
+    const f = await nouveautesDeLaFrise(53, CREATEUR, [567]);
+    expect(f?.parVu?.vus).toEqual({ 567: '2026-12-17T23:00:00.000Z' });
+    expect(nombreDElementsTiers(f as NouveautesFrise, 'non_vues', (id) => seuilDeLElement(f?.parVu as NonNullable<NouveautesFrise['parVu']>, id))).toBe(0);
+    expect(requetes[2].sql).toContain('FROM gestion_etape_vu v WHERE v.etape_id = ANY($1::bigint[]) AND v.par = $2');
+    expect(requetes[2].sql).toContain('FROM gestion_etape_modification gm WHERE gm.etape_id = ANY($1::bigint[]) AND gm.par = $2');
+    expect(requetes[2].p).toEqual([[567], 11]);
+    // la ligne de la liste : le seuil de chaque élément lit les deux, pour la session (le créateur)
+    reponses.push([]);
+    expect((await resumesNouveautes(CREATEUR, [53])).size).toBe(0);
+    expect(requetes[3].sql).toContain('FROM gestion_etape_vu x WHERE x.etape_id = m.id AND x.par = $2');
+    expect(requetes[3].sql).toContain('FROM gestion_etape_modification gm WHERE gm.etape_id = m.id AND gm.par = $2');
+    expect(requetes[3].p).toEqual([[53], 11]);
+    expect(ecritures()).toEqual([]);
+  });
+
   it('pas le créateur : rien (personne d’autre ne voit rien) ; sans la 576 : la frise d’avant, sans `parVu`', async () => {
     reponses.push([{ createur: '11', depuis: '2026-12-13T18:17:00.000Z', seuil_vu: '2026-12-14T08:00:00.000Z' }]);
     expect(await nouveautesDeLaFrise(53, { id: 12, libelle: 'collegue@exemple.test' }, [566])).toBeNull();
