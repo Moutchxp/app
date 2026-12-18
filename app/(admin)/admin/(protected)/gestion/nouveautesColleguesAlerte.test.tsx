@@ -17,6 +17,7 @@ import type { NouveautesFrise, ResumeNouveautes } from '../../../../lib/gestion/
  * « Événement modifié par un collaborateur ». » — « Fiche de l'événement ouverte par le créateur : comportement actuel conservé […]. NOUVEAU : un bouton
  * « Vu » sur chacun de ces éléments ; un clic retire le cercle de cet élément et décrémente « Non vues (N) ». Pas de bouton « tout marquer vu ». » —
  * « Quand tous les éléments sont vus : « Non vues (0) » repasse en trame blanche, le cadre rouge et le message disparaissent de la liste ».
+ * Décision d'Arno du 18/12/2026 : « le bouton « Vu » apparaît aussi en mode « Toutes les modifications tiers », sur les éléments pas encore vus ».
  * Routes simulées, tout est « _TEST ». La règle en base (déclencheur, créateur exclu, réapparition) : `nouveautesColleguesVu.itest.ts`.
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -160,13 +161,42 @@ describe('🔴🔴 la fiche de l’événement ouverte par le créateur : « Vu 
     expect(e?.getAttribute('role')).toBe('alert');
   });
 
-  it('« Toutes les modifications tiers » : les trois cerclés, sans « Vu » (le geste est celui des non vues)', async () => {
+  /* 🔴🔴 Arno (18/12/2026) : « le bouton « Vu » apparaît aussi en mode « Toutes les modifications tiers », sur les éléments pas encore vus ». */
+  it('« Toutes les modifications tiers » : les trois cerclés ; « Vu » sur les éléments PAS ENCORE VUS seulement (sous le carré, dans la fenêtre épinglée du point) — la note déjà vue n’en a pas', async () => {
     await monterFrise();
     await clic(hote.querySelector('[data-mode-nouveautes="toutes"]'));
     expect(point(101).classList.contains('fav-point--tiers')).toBe(true);
     expect(point(102).classList.contains('fav-point--tiers')).toBe(true);
     expect(carre(201).classList.contains('fav-carre--tiers')).toBe(true);
-    expect(hote.querySelectorAll('[data-vu-element]')).toHaveLength(0);
+    expect(vuSousLeCarre(201)?.textContent).toBe(`Vu — Marquer comme vu : modifié par ${COLLEGUE} le 17/12 à 22h00`);
+    expect(hote.querySelectorAll('[data-vu-element]')).toHaveLength(1); // le carré ; un point le porte dans sa fenêtre épinglée
+    // la note DÉJÀ VUE, épinglée : sa fenêtre dit qui l'a ajoutée (le mode montre tout), sans « Vu »
+    await clic(point(102));
+    expect(hote.querySelector('.fav-zone [data-bulle-tiers]')?.textContent).toBe(`Ajouté par ${COLLEGUE} le 16/12 à 11h00`);
+    expect(hote.querySelector('.fav-zone [data-vu-element]')).toBeNull();
+    // la note NON VUE, épinglée : « Vu » dans sa fenêtre
+    await clic(point(101));
+    expect(hote.querySelector('.fav-zone [data-vu-place="bulle"] [data-vu-element="101"]')).not.toBeNull();
+  });
+
+  it('« Vu » en « Toutes les modifications tiers » : la version montrée est enregistrée ; le cercle RESTE (le mode montre tout), le bouton s’en va, « Non vues (1) » ; « Désactivé » : ni cercle ni « Vu »', async () => {
+    await monterFrise();
+    await clic(hote.querySelector('[data-mode-nouveautes="toutes"]'));
+    await clic(vuSousLeCarre(201));
+    expect(envoisVu).toEqual([{ etapeId: 201, version: 'm77' }]);
+    expect(carre(201).classList.contains('fav-carre--tiers')).toBe(true);
+    expect(carre(201).closest('li')?.querySelector('[data-mention-tiers]')?.textContent).toBe(`modifié par ${COLLEGUE}`);
+    expect(vuSousLeCarre(201)).toBeNull();
+    expect(hote.querySelector('[data-mode-nouveautes="toutes"]')?.getAttribute('aria-checked')).toBe('true');
+    expect(nonVues().textContent).toBe('Non vues (1)');
+    expect(signaux.at(-1)).toEqual({ evenementId: 60, nonVues: 1, vuJusqua: null });
+    // de retour en « Non vues » : le carré vu n'y est plus cerclé, la note non vue l'est toujours
+    await clic(nonVues());
+    expect(carre(201).classList.contains('fav-carre--tiers')).toBe(false);
+    expect(point(101).classList.contains('fav-point--tiers')).toBe(true);
+    // « Désactivé » : rien en rouge, aucun « Vu »
+    await clic(hote.querySelector('[data-mode-nouveautes="desactive"]'));
+    expect(hote.querySelectorAll('.fav-point--tiers, .fav-carre--tiers, [data-vu-element]')).toHaveLength(0);
   });
 
   it('sans la 576 (pas de `parVu`) : aucun « Vu », la règle d’avant (la visite) ; pas le créateur : rien du tout', async () => {

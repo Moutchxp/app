@@ -204,7 +204,10 @@ const ContexteNouveautes = createContext<(id: number) => ActionTiers | null>(() 
 /**
  * 🔴🔴 (Arno, 17/12/2026, migration 576) — « un bouton « Vu » sur chacun de ces éléments ; un clic retire le cercle de cet élément et décrémente
  * « Non vues (N) ». Pas de bouton « tout marquer vu ». » Pour un élément (son id) : l'action non vue qu'il marque (sa version), l'envoi en cours,
- * l'erreur, le geste — `null` : pas de bouton (pas le créateur, rien de non vu, un autre mode que « Non vues », ou la base sans la 576).
+ * l'erreur, le geste — `null` : pas de bouton (pas le créateur, rien de non vu, le mode « Désactivé », ou la base sans la 576).
+ * 🔴🔴 (Arno, 18/12/2026) « le bouton « Vu » apparaît aussi en mode « Toutes les modifications tiers », sur les éléments pas encore vus » : là, un
+ * élément déjà vu garde son cercle (le mode montre tout ce que les collègues ont fait) mais n'a pas de « Vu » ; « Vu » dit, le cercle reste, le
+ * bouton s'en va et « Non vues (N) » décompte.
  */
 interface VuDeLElement { action: ActionTiers; enCours: boolean; erreur: string | null; dire: () => void }
 const ContexteVu = createContext<(id: number) => VuDeLElement | null>(() => null);
@@ -547,7 +550,8 @@ export function FriseAvancement({
       const nonVues = nombreDElementsTiers(nouveautes, 'non_vues', seuilDe);
       return {
         actionDe: (id: number): ActionTiers | null => actionAMontrer(nouveautes.actions[String(id)], mode, seuilDe(String(id))),
-        aVoir: (id: number): ActionTiers | null => (mode === 'non_vues' ? actionAMontrer(nouveautes.actions[String(id)], 'non_vues', seuilDe(String(id))) : null),
+        /* 🔴🔴 (Arno, 18/12/2026) « Vu » en « Non vues » ET en « Toutes les modifications tiers », sur les éléments pas encore vus ; jamais en « Désactivé » */
+        aVoir: (id: number): ActionTiers | null => (mode === 'desactive' ? null : actionAMontrer(nouveautes.actions[String(id)], 'non_vues', seuilDe(String(id)))),
         nbNonVues: nonVues,
         nbToutes: nombreDElementsTiers(nouveautes, 'toutes', seuilDe),
         vuJusqua: nonVues === 0 ? derniereActionTiers(nouveautes) : null,
@@ -1593,7 +1597,8 @@ function Point({
 /**
  * 🔴🔴 (Arno, 17/12/2026, migration 576) — LE BOUTON « VU » D'UN ÉLÉMENT. Sous le carré (après « ajouté par … ») et dans la fenêtre épinglée d'un
  * point ou d'un carré. Il marque vue la version montrée ; il ne modifie rien de l'élément. La descente du pointeur ne démarre pas le glisser de la
- * carte. Au lecteur d'écran : ce qu'il marque (« Marquer comme vu : ajouté par … le … »).
+ * carte. Au lecteur d'écran : ce qu'il marque (« Marquer comme vu : ajouté par … le … »). En « Non vues » comme en « Toutes les modifications
+ * tiers » (Arno, 18/12/2026), sur un élément pas encore vu seulement.
  */
 function BoutonVu({ id, place }: { id: number; place: 'carre' | 'bulle' }) {
   const vu = useContext(ContexteVu)(id);
