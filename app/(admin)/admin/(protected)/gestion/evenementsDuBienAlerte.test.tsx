@@ -13,8 +13,11 @@ import type { ResumeNouveautes } from '../../../../lib/gestion/nouveautesCollegu
  * « la liste des événements de la fiche du bien suit la même règle que l'écran Événements (remontée en tête et message rouge « Événement modifié par
  * un collaborateur » en bas) ». La règle (migration 576, lot du 17/12/2026) : vue du CRÉATEUR seulement ; les événements en alerte passent en tête,
  * le plus récemment modifié d'abord, quel que soit l'ordre ; en bas du bloc, le message rouge ; le dernier « Vu » de sa frise l'éteint et il reprend
- * sa place. Sans la 576 : ni remontée ni message (le cadre d'avant). Le cadre de la fiche du bien reste ce qu'il était : effacé quand le bloc est
- * déplié (sa frise montre alors les éléments en rouge). Routes simulées, tout est « _TEST ».
+ * sa place. Sans la 576 : ni remontée ni message (le cadre d'avant).
+ * Décision d'Arno du 18/12/2026 (suite) : « sur la fiche du bien, le cadre rouge de l'événement en alerte RESTE quand le bloc est déplié, jusqu'au
+ * dernier « Vu » (même règle que l'écran Événements). La règle du 13/12 « déplier = cadre retiré » ne vaut plus, puisque seul « Vu » éteint l'alerte.
+ * Rien d'autre ne change. » — la phrase de détail reste dite sur la ligne repliée seulement ; sans la 576, déplié : pas de cadre, comme avant.
+ * Routes simulées, tout est « _TEST ».
  */
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const json = (corps: unknown, status = 200) => ({ ok: status < 400, status, json: async () => corps }) as unknown as Response;
@@ -89,13 +92,36 @@ describe('🔴🔴 la liste des événements de la fiche du bien, vue du créate
       expect(message(id)?.classList.contains('evb-alerte-collaborateur')).toBe(true);
     }
     for (const id of [31, 34]) expect(message(id)).toBeNull();
-    // replié : le cadre et la phrase de détail d'avant reviennent, le message reste EN BAS
+    // replié : la phrase de détail d'avant revient (le cadre est déjà là), le message reste EN BAS
     await clic(li(32).querySelector(':scope > .evb-tete'));
     expect(li(32).classList.contains('evb-item--tiers')).toBe(true);
     expect(li(32).querySelector('[data-evb-tiers]')?.textContent).toBe(`1 commentaire modifié par ${COLLEGUE}`);
     expect(li(32).lastElementChild).toBe(message(32));
     // il n'a pas bougé en se repliant
     expect(enCours().map(idDe)).toEqual([33, 32, 31, 34]);
+  });
+
+  /* 🔴🔴 Arno (18/12/2026) : « le cadre rouge de l'événement en alerte RESTE quand le bloc est déplié, jusqu'au dernier « Vu » ». */
+  it('LE CADRE RESTE DÉPLIÉ : cerclé déplié (par défaut), replié, redéplié ; un « Vu » qui laisse des non vues ne l’éteint pas ; le dernier « Vu », si — déplié', async () => {
+    await monter();
+    for (const id of [33, 32]) {
+      expect(li(id).querySelector(':scope > .evb-tete')?.getAttribute('aria-expanded')).toBe('true');
+      expect(li(id).classList.contains('evb-item--tiers')).toBe(true);
+      expect(li(id).querySelector(':scope > [data-evb-tiers]')).toBeNull(); // la phrase de détail : sur la ligne repliée seulement, comme avant
+    }
+    for (const id of [31, 34]) expect(li(id).classList.contains('evb-item--tiers')).toBe(false);
+    await clic(li(33).querySelector(':scope > .evb-tete'));   // replier
+    expect(li(33).classList.contains('evb-item--tiers')).toBe(true);
+    await clic(li(33).querySelector(':scope > .evb-tete'));   // redéplier
+    expect(li(33).querySelector(':scope > .evb-tete')?.getAttribute('aria-expanded')).toBe('true');
+    expect(li(33).classList.contains('evb-item--tiers')).toBe(true);
+    await signaler({ evenementId: 33, nonVues: 1, vuJusqua: null });
+    expect(li(33).classList.contains('evb-item--tiers')).toBe(true);
+    await signaler({ evenementId: 33, nonVues: 0, vuJusqua: '2026-12-17T22:00:00.000Z' });
+    expect(li(33).querySelector(':scope > .evb-tete')?.getAttribute('aria-expanded')).toBe('true');
+    expect(li(33).classList.contains('evb-item--tiers')).toBe(false);
+    expect(message(33)).toBeNull();
+    expect(li(32).classList.contains('evb-item--tiers')).toBe(true); // l'autre, toujours en alerte, garde le sien
   });
 
   it('EXTINCTION : le dernier « Vu » de sa frise éteint le message, et l’événement reprend sa place ; un « Vu » qui laisse des non vues, non', async () => {
@@ -118,6 +144,12 @@ describe('🔴🔴 la liste des événements de la fiche du bien, vue du créate
     expect(message(42)?.textContent).toBe(MESSAGE);
     expect(li(42).lastElementChild).toBe(message(42));
     expect(message(41)).toBeNull();
+    // (Arno, 18/12/2026) déplié, le clos en alerte garde aussi son cadre, jusqu'au dernier « Vu »
+    await clic(li(42).querySelector(':scope > .evb-tete'));
+    expect(li(42).querySelector(':scope > .evb-tete')?.getAttribute('aria-expanded')).toBe('true');
+    expect(li(42).classList.contains('evb-item--tiers')).toBe(true);
+    await signaler({ evenementId: 42, nonVues: 0, vuJusqua: '2026-12-16T08:00:00.000Z' });
+    expect(li(42).classList.contains('evb-item--tiers')).toBe(false);
   });
 
   it('LES AUTRES COLLÈGUES (le serveur n’envoie rien) : l’ordre de toujours, aucun message ; SANS LA 576 : le cadre d’avant, sans remontée ni message', async () => {
@@ -130,6 +162,9 @@ describe('🔴🔴 la liste des événements de la fiche du bien, vue du créate
     await monter();
     expect(enCours().map(idDe)).toEqual([31, 33, 32, 34]);
     expect(hote.querySelectorAll('[data-alerte-collaborateur]')).toHaveLength(0);
+    // sans la 576 (la règle de la visite), rien ne change : déplié, pas de cadre
+    expect(li(32).querySelector(':scope > .evb-tete')?.getAttribute('aria-expanded')).toBe('true');
+    expect(li(32).classList.contains('evb-item--tiers')).toBe(false);
     // le cadre d'avant (la règle de la visite) : sur le clos replié, jamais ouvert — sans message ; l'Historique garde son ordre
     await clic(hote.querySelector('[data-historique-evenements] .evb-histo-tete'));
     expect(historique().map(idDe)).toEqual([41, 42]);

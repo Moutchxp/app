@@ -597,10 +597,14 @@ export function EvenementsDuBien({
       {liste.length > 0 && <ul className="evb-liste">
         {enCours.map((e) => {
           const ouvert = deplies.has(e.id);
-          /* 🔴🔴 (Arno, 13/12/2026) un bloc DÉPLIÉ est la fiche de l'événement ouverte (sa frise montre les nouveautés en rouge) : sa ligne n'est pas cerclée. */
+          /* 🔴🔴 (Arno, 13/12/2026) un bloc DÉPLIÉ est la fiche de l'événement ouverte (sa frise montre les nouveautés en rouge) : la phrase de détail n'est
+             dite que sur la ligne repliée.
+             🔴🔴 (Arno, 18/12/2026) LE CADRE ROUGE, LUI, RESTE quand le bloc est déplié, jusqu'au dernier « Vu » — même règle que l'écran Événements : « déplier
+             = cadre retiré » ne vaut plus, puisque seul « Vu » éteint l'alerte. Sans la 576 (la règle de la visite), rien ne change : déplié, pas de cadre. */
           const tiers = ouvert ? null : nouveautesDe(e);
+          const cadre = tiers !== null || alerteDe(e) !== null;
           return (
-            <li key={e.id} className={`evb-item${e.clos ? ' evb-item--clos' : ''}${tiers !== null ? ' evb-item--tiers' : ''}`}
+            <li key={e.id} className={`evb-item${e.clos ? ' evb-item--clos' : ''}${cadre ? ' evb-item--tiers' : ''}`}
               ref={(el) => { ancres.current.set(e.id, el); }}>
               <button
                 type="button" className="evb-tete" aria-expanded={ouvert}
@@ -717,8 +721,10 @@ export function EvenementsDuBien({
                 const texteComplet = [e.objet, e.reference, motCategorie(e.categorie ?? null), duAu,
                   ...(e.ouvreur !== undefined ? [texteOuvertPar(e.ouvreur)] : [])].join(' · ');
                 const tiersClos = deplie ? null : nouveautesDe(e);
+                /* 🔴🔴 (Arno, 18/12/2026) le cadre reste quand le bloc est déplié, jusqu'au dernier « Vu » (sous la règle du « Vu ») ; la phrase, repliée seulement */
+                const cadreClos = tiersClos !== null || alerteDe(e) !== null;
                 return (
-                  <li key={e.id} className={`evb-item evb-item--clos${tiersClos !== null ? ' evb-item--tiers' : ''}`} data-evenement-historique={e.id}
+                  <li key={e.id} className={`evb-item evb-item--clos${cadreClos ? ' evb-item--tiers' : ''}`} data-evenement-historique={e.id}
                     ref={(el) => { ancres.current.set(e.id, el); }}>
                     <button type="button" className="evb-tete evb-tete--clos" aria-expanded={deplie} {...(deplie ? {} : { title: texteComplet })}
                       onClick={() => setHistoriqueDeplies((x) => { const n = new Set(x); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; })}>

@@ -294,7 +294,8 @@ describe('🔴🔴 la liste de la fiche du bien, sous la règle du « Vu »', ()
     await attendre();
     await clic(hote.querySelector('[data-historique-evenements] .evb-histo-tete'));
     expect(itemDe(21).classList.contains('evb-item--tiers')).toBe(true);
-    await clic(itemDe(21).querySelector(':scope > .evb-tete'));   // déplier : la frise s'affiche, la visite part (le cadre se retire pendant qu'elle est ouverte, comme avant)
+    await clic(itemDe(21).querySelector(':scope > .evb-tete'));   // déplier : la frise s'affiche, la visite part
+    expect(itemDe(21).classList.contains('evb-item--tiers')).toBe(true); // (Arno, 18/12/2026) le cadre RESTE, déplié, jusqu'au dernier « Vu »
     await clic(itemDe(21).querySelector(':scope > .evb-tete'));   // replier : sous la règle du « Vu », le cadre est toujours là
     expect(itemDe(21).classList.contains('evb-item--tiers')).toBe(true);
     await signaler({ evenementId: 21, nonVues: 0, vuJusqua: '2026-12-17T21:00:00.000Z' });
