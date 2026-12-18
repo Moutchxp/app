@@ -45,7 +45,9 @@ seule) — § 3 et § 6 ; puis, le même soir, la fiche du bien (Gestion) : le b
 avec la boîte mail de son module, puis les tâches, la gestion du bien et les modifications de la fiche (recette, aucune migration) — § 2, § 3 et § 6 ;
 puis la décision d'Arno : les trois bandes restées sous le bloc y entrent, plus aucune bande hors de lui (recette) — § 3 et § 6 ; puis deux retouches
 d'Arno : 12 px au-dessus du bloc, un libellé lisible pour chaque mail de la Location (recette) — § 3 et § 6 ; puis dans la nuit du 17 au 18/12, Gestion :
-l'alerte du créateur quand un collaborateur modifie son événement — « Vu » élément par élément (migration 576, recette) — § 2, § 3 et § 6.
+l'alerte du créateur quand un collaborateur modifie son événement — « Vu » élément par élément (migration 576, recette) — § 2, § 3 et § 6 ; puis le
+matin du 18/12, les trois décisions d'Arno sur cette alerte : « Vu » aussi en « Toutes les modifications tiers », la modification du créateur vaut « Vu »,
+la liste de la fiche du bien comme l'écran Événements (recette, aucune migration) — § 3 et § 6.
 > Entre le 05/12 et
 > le 10/12, ce fichier n'a pas été tenu : ce qui s'est passé est dans `docs/MISE_EN_PROD_2026-12.md`,
 > `docs/MISE_EN_PROD_2026-12-07.md`, `docs/AUDIT_SECURITE_2026-12.md` et `docs/PLAN_CORRECTION_RELEVE_2026-12.md`.
@@ -2960,13 +2962,51 @@ journalisé, rien d'effacé ; 6. épreuves et vérification à l'écran.
   4 déclencheurs ; tables vides, mise en service datée ; UPDATE / DELETE / TRUNCATE refusés ; 2e passe), effacer-copie-prod. À lancer par Arno.
 - **À décider par Arno** (rien n'est fait) : ① « Vu » n'apparaît qu'en mode « Non vues » ; ② la modification par le créateur d'un élément modifié par un
   collègue ne vaut pas « Vu » ; ③ la liste de la fiche du bien garde son cercle (règle du « Vu ») mais n'a pas le message du bas ni la remontée — à
-  ajouter ? ④ en recette, un autre événement du compte 11 (données d'essai de la 556) est aussi en alerte : c'est la règle.
+  ajouter ? ④ en recette, un autre événement du compte 11 (données d'essai de la 556) est aussi en alerte : c'est la règle. **① ② ③ décidés le 18/12 au
+  matin : oui pour les trois** (section suivante).
 - **Contrôles** : `npm test` ENTIER vert sur l'état final — **2 280 fichiers, 32 803 tests, 21 ignorés** (129,6 s, `tsc` compris) ; chaque commit
   intermédiaire éprouvé SEUL par `npm test` entier dans un arbre jetable (`.captures/evenements-alerte/verifier-commit.sh`, retiré ensuite) : `d7427cbe`
   2 279 fichiers / 32 776 tests, `33ca3071` 2 280 / 32 788 (`56f5f4ca` = l'état final ; `3b03cdb5` n'ajoute que l'itest) ; golden **11/11** et
   `nouveautesColleguesVu.itest.ts` **10/10** (lancés seuls ; le golden sur la base du `.env`) ; `npm run verif:build` ✅ (Turbopack 54 s, webpack 78 s,
   migrations rejouées 12 s : 565 sur une base vide, 574-575-576 rejouées ; `.captures/verif-build/2026-12-18-0054-*`) ; preuve de construction
   `/admin/login` 200 sans erreur ; lint des fichiers touchés : les mêmes remarques qu'avant le lot, aucune nouvelle. Mac éveillé (`caffeinate`).
+
+### 18/12/2026 (matin) — LOT « Alerte du créateur : les trois décisions d'Arno » (recette uniquement, FAIT — aucune migration ; part avec 574, 575 et 576)
+
+Arno, oui pour les trois questions de la nuit : 1) « le bouton « Vu » apparaît aussi en mode « Toutes les modifications tiers », sur les éléments pas
+encore vus » ; 2) « quand le créateur modifie lui-même un élément changé par un collègue, cela compte comme « Vu » pour cet élément » ; 3) « la liste des
+événements de la fiche du bien suit la même règle que l'écran Événements (remontée en tête et message rouge « Événement modifié par un collaborateur »
+en bas) ».
+
+- **Commits** (hash recopiés de `git log`), un par point :
+  - **`ad0d7bbd` feat(gestion): « Vu » aussi en mode « Toutes les modifications tiers »** — point 1, `FriseAvancement` : « Vu » dans tout mode sauf
+    « Désactivé », sur un élément pas encore vu seulement ; en « Toutes », un élément déjà vu garde son cercle sans « Vu » ; « Vu » dit, le cercle reste
+    (le mode montre tout), le bouton s'en va, « Non vues (N) » décompte ;
+  - **`900e3e9b` feat(gestion): La modification du créateur vaut « Vu » pour l'élément** — point 2, LU et non écrit : sa modification est déjà notée
+    (`gestion_etape_modification` : qui, quand) ; l'élément est vu jusqu'à son instant, dans la frise (`parVu.vus`) comme dans la liste
+    (`sqlVuJusqua`) ; ni « Vu » ni journal de plus ; une action d'un collègue faite APRÈS le rallume. La frise se relit après « Enregistrer » : le
+    cercle s'éteint aussitôt. Épreuve en base de recette (transaction annulée) ; l'épreuve « créateur exclu » modifie une autre note (`now()` figé) ;
+  - **`f5b7a0a7` feat(gestion): Alerte du créateur dans la liste de la fiche du bien** — point 3, `EvenementsDuBien` : remontée en tête de chaque
+    liste (en cours ; Historique), le plus récemment modifié d'abord ; le message rouge en bas du bloc, déplié ou non (les en cours sont dépliés à
+    l'ouverture de la fiche) ; le dernier « Vu » l'éteint et l'événement reprend sa place ; le cadre ne change pas (effacé quand le bloc est déplié,
+    règle du 13/12) ; sans la 576 : rien. **Défaut existant corrigé au passage** : replié, l'en-tête rouge descend de 12 px (marge négative) et
+    recouvrait la première ligne de la phrase des nouveautés — depuis le 13/12 ; suivi d'une ligne, il garde sa marge (captures `B0-*` avant, `B3-*` après).
+- **Vérification à l'écran** (`.captures/evenements-alerte/ecran-decisions.mjs`, phases `bien-avant`, `toutes`, `modifier`, `apres` ; sorties
+  `ecran-decisions-*.sortie.txt` ; captures `B0`–`B4`, `T1`–`T2`, `M1`–`M4`, `A1`) : événement d'essai 58 et un SECOND événement _TEST, 63 (« … second
+  événement (ordre de la liste) », `donnees-essai.ts second-evenement`, par le compte 11) sur le bien _TEST 858, comptes 11 et 12, 1 280 et 390 px, clair
+  et sombre — **tout OK** : liste du bien chez la collègue, l'ordre de toujours sans message ; chez le créateur, l'événement d'essai en tête, le message en
+  bas (déplié, replié) ; « Toutes (2) » : le devis déjà vu cerclé sans « Vu », la note non vue avec « Vu » ; « Vu » : le cercle reste, « Non vues (0) »,
+  la liste reprend son ordre ; la collègue reprécise le devis (`donnees-essai.ts collegue-devis`) : l'alerte revient ; le créateur modifie le devis par
+  le crayon : le cercle s'éteint, « Non vues (0) » en trame blanche, plus de message, aucun « Vu » de plus en base ; fiche rouverte : l'état tient ;
+  écran Événements : sans alerte. Écritures : les visites (58, 63), un « Vu » (58), la modification du devis par le créateur ; aucune erreur de console.
+- **Migration : aucune** (la 576 suffit) ; la répétition `.captures/migrations-574-576/` est inchangée.
+- **Contrôles** : `npm test` ENTIER vert sur l'état final — **2 281 fichiers, 32 811 tests, 21 ignorés** (130,4 s, `tsc` compris) ; chaque commit
+  intermédiaire éprouvé seul dans un arbre jetable (`verifier-commit.sh`, retiré) : `ad0d7bbd` 2 280 fichiers / 32 799 tests, `900e3e9b` 2 280 / 32 800
+  (26 ignorés dans l'arbre : deux épreuves attendent des fichiers locaux non suivis) ; golden **11/11** et `nouveautesColleguesVu.itest.ts` **11/11** ;
+  `npm run verif:build` ✅ (Turbopack 55 s, webpack 81 s, migrations rejouées 10 s ; `.captures/verif-build/2026-12-18-0825-*`) ; `/admin/login` 200
+  sans erreur ; lint des fichiers touchés : les mêmes remarques qu'avant, aucune nouvelle ; aucune trace de l'itest en recette. Mac éveillé (`caffeinate`).
+- **À voir avec Arno** (rien n'est fait) : sur la fiche du bien, le cadre rouge reste effacé quand le bloc est déplié (règle du 13/12, du temps où ouvrir
+  valait « vu ») ; sur l'écran Événements, il reste. Le garder aussi, déplié, sur la fiche du bien ?
 
 ### Chantier du 04/12/2026 — formulaire de bien (Location) : parti en production le 06/12
 
@@ -3335,6 +3375,14 @@ Le corpus est **`docs/FRAICHEUR_CONTROLE_MIXTE_ET_PERMIS.md`** (session des 25-2
 ---
 
 ## 6. État courant & prochaine action
+
+### Dépôt (18/12/2026, matin)
+
+- Branche **`main`**. HEAD = le commit `docs(passation)` de ce fichier, qui suit les 3 commits des décisions d'Arno sur l'alerte du créateur (§ 3,
+  « 18/12/2026 (matin) ») : **`ad0d7bbd`**, **`900e3e9b`**, **`f5b7a0a7`** — après la passation `1ec8fd8f`. `origin/main` = **`7312700d`** : **30 commits
+  en avance, NON poussés**. Aucune migration : la 576 reste en RECETTE seulement (avec la 574 et la 575) ; production à la 573 ; **prochain numéro
+  libre : 577**.
+- Working tree propre, hors les non-suivis habituels (ci-dessous).
 
 ### Dépôt (18/12/2026, nuit)
 
