@@ -17,7 +17,9 @@ import { FormulaireCarte } from './CarteVive';
  */
 import { SelecteurUrgence } from './SelecteurUrgence';
 import { ecouterElementsVus, ecouterVisites } from './visiteEvenement';
-import { enAlerte, nomsDesAuteurs, phraseNouveautes, resumeASignaler, type ResumeNouveautes } from '../../../../lib/gestion/nouveautesCollegues';
+import {
+  enAlerte, MESSAGE_ALERTE_COLLABORATEUR, nomsDesAuteurs, phraseNouveautes, remonterLesAlertes, resumeASignaler, type ResumeNouveautes,
+} from '../../../../lib/gestion/nouveautesCollegues';
 import { ModaleIssue } from '../location/ModaleIssue';
 import { motCategorie } from '../../../../lib/gestion/evenementQualite';
 import {
@@ -204,6 +206,11 @@ export function EvenementsDuBien({
   const nouveautesDe = (e: EvenementDuBien): ResumeNouveautes | null => (e.nouveautesTiers?.parVu === true
     ? (enAlerte(e.nouveautesTiers, vusDeLaPage.get(e.id)) ? e.nouveautesTiers : null)
     : (!visites.has(e.id) && resumeASignaler(e.nouveautesTiers) ? e.nouveautesTiers : null));
+  /* 🔴🔴 (Arno, 18/12/2026) « la liste des événements de la fiche du bien suit la même règle que l'écran Événements (remontée en tête et message rouge
+     « Événement modifié par un collaborateur » en bas) ». L'instant de la plus récente action non vue d'un événement en alerte — sous la règle du « Vu »
+     seulement (sans la 576 : ni remontée ni message, comme l'écran Événements) —, `null` sinon. Déplié ou non : un bloc ne saute pas quand on le
+     déplie ; le dernier « Vu » de sa frise l'éteint, et il reprend sa place. */
+  const alerteDe = (e: EvenementDuBien): string | null => (enAlerte(e.nouveautesTiers, vusDeLaPage.get(e.id)) ? e.nouveautesTiers.derniere : null);
   /**
    * 🔴 LOT EVENEMENT-MINIMALISTE, POINT 3 — L'ÉVÉNEMENT DONT ON MODIFIE LES INFORMATIONS, et son détail chargé.
    * `null` = aucun. Le détail n'est lu qu'AU CLIC sur « Modifier » : une fiche de bien n'a pas à payer une
@@ -537,8 +544,9 @@ export function EvenementsDuBien({
      🔴🔴 (Arno, 13/12/2026) LES EN COURS : par leur DERNIÈRE ouverture OU RÉOUVERTURE (`ordreDesEnCours`) — un événement qu'on vient de
      rouvrir « remonte dans la catégorie "Événement(s) en cours" en première position, puisqu'il s'agit du nouvel événement le plus
      récent ». Jamais rouvert : sa date d'ouverture, l'ordre du 10/12 à l'identique. L'Historique (les clos) garde l'ordre d'ouverture. */
-  const enCours = ordreDesEnCours(liste.filter((e) => !e.clos));
-  const historique = ordreHistorique(liste);
+  /* 🔴🔴 (Arno, 18/12/2026) puis les événements EN ALERTE passent EN TÊTE de leur liste (le plus récemment modifié d'abord), quel que soit cet ordre */
+  const enCours = remonterLesAlertes(ordreDesEnCours(liste.filter((e) => !e.clos)), alerteDe);
+  const historique = remonterLesAlertes(ordreHistorique(liste), alerteDe);
   /* Le nombre n'est écrit que s'il est SU : ni pendant la lecture, ni après une lecture ratée (voir `lectureRatee`). */
   const compteConnu = evenements !== null && !lectureRatee;
   /* Le titre et son compteur. Seul change ce qui les entoure quand le bouton est là.
@@ -685,6 +693,8 @@ export function EvenementsDuBien({
                   onEtatEvenement={() => { void charger(); onEtatEvenement?.(); }}
                 />
               )}
+              {/* 🔴🔴 (Arno, 18/12/2026) EN BAS DU BLOC, en rouge, comme sur l'écran Événements — déplié ou non, tant qu'il reste à voir */}
+              {alerteDe(e) !== null && <p className="evb-alerte-collaborateur" data-alerte-collaborateur="">{MESSAGE_ALERTE_COLLABORATEUR}</p>}
             </li>
           );
         })}
@@ -771,6 +781,8 @@ export function EvenementsDuBien({
                         </p>
                       </div>
                     )}
+                    {/* 🔴🔴 (Arno, 18/12/2026) en bas du bloc, comme pour un événement en cours */}
+                    {alerteDe(e) !== null && <p className="evb-alerte-collaborateur" data-alerte-collaborateur="">{MESSAGE_ALERTE_COLLABORATEUR}</p>}
                   </li>
                 );
               })}
@@ -963,6 +975,11 @@ const CSS_EVENEMENTS_DU_BIEN = `
    tout cadre intérieur ; la phrase rouge sous l'en-tête. */
 .evb-item--tiers{outline:3px solid var(--color-svv-red);outline-offset:2px}
 .evb-tiers{margin:6px 2px 0;color:var(--color-svv-red);font-weight:700;font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}
+/* (Arno, 18/12/2026) le message rouge en bas du bloc en alerte, comme sur l ecran Evenements */
+.evb-alerte-collaborateur{margin:6px 2px 0;color:var(--color-svv-red);font-weight:700;font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}
+/* (18/12/2026) DEFAUT CORRIGE : replie, l en-tete descend de 12 px (10 au telephone) pour remplir le bas du bloc ; SUIVI de la phrase des
+   nouveautes ou du message, il en recouvrait la premiere ligne. Suivi de quelque chose, il garde sa marge ; seul, rien ne change. */
+.evb-item > .evb-tete[aria-expanded="false"]:not(:last-child){margin-bottom:0}
 .evb-item--clos{opacity:.85}
 .evb-tete{display:flex;flex-direction:column;gap:2px;width:100%;min-height:44px;padding:2px;
   font:inherit;text-align:left;background:none;border:0;cursor:pointer;color:var(--color-svv-ink)}
